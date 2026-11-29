@@ -50,6 +50,7 @@ import com.aicode.R
 import com.aicode.core.theme.Spacing
 import com.aicode.core.theme.semanticColors
 import com.aicode.feature.plugin.domain.PluginPage
+import com.aicode.feature.plugin.presentation.web.PluginWebWorkspace
 import java.util.concurrent.atomic.AtomicReference
 
 /**
