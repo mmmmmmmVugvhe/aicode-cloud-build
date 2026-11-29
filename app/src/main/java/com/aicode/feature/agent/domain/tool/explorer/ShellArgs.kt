@@ -119,8 +119,10 @@ fun headLinesOf(seg: List<String>): Int? = when {
  */
 fun buildSearchCommand(tokens: List<String>, home: String = "/root"): String? {
     val (rgTokens, pipeSegments) = splitPipes(tokens) ?: return null
+    if (!readOnlySearchArguments(rgTokens)) return null
     val args = mutableListOf(
         "rg",
+        "--no-config",
         "--line-number",
         "--no-heading",
         "--with-filename",
@@ -134,6 +136,37 @@ fun buildSearchCommand(tokens: List<String>, home: String = "/root"): String? {
         command += " | " + seg.joinToString(" ")
     }
     return command
+}
+
+/** Reject search options which launch helper processes. Inspect already-parsed words so quoting
+ * cannot split an option name; option values and paths after -- remain literal data. */
+private fun readOnlySearchArguments(tokens: List<String>): Boolean {
+    val valueOptions = setOf(
+        "--regexp", "--file", "--glob", "--iglob", "--type", "--type-not", "--type-add", "--type-clear",
+        "--ignore-file", "--max-count", "--max-depth", "--max-filesize", "--max-columns", "--threads",
+        "--context", "--after-context", "--before-context", "--context-separator", "--encoding", "--engine",
+        "--color", "--colors", "--replace", "--path-separator", "--sort", "--sortr", "--hyperlink-format",
+        "--field-match-separator", "--field-context-separator"
+    )
+    var skipValue = false
+    for (token in tokens) {
+        if (skipValue) { skipValue = false; continue }
+        if (token == "--") break
+        if (token.startsWith("--")) {
+            val name = token.substringBefore('=')
+            if (name == "--pre" || name == "--pre-glob" || name == "--hostname-bin" || name == "--search-zip") return false
+            if ('=' !in token && name in valueOptions) skipValue = true
+        } else if (token.startsWith('-') && token != "-") {
+            for ((index, option) in token.drop(1).withIndex()) {
+                if (option == 'z') return false
+                if (option in "efgtTrjdmMABCE") {
+                    if (index == token.length - 2) skipValue = true
+                    break
+                }
+            }
+        }
+    }
+    return true
 }
 
 /** 把 `~`/`~/` 开头的路径参数展开为 [home] 路径，避免被单引号包裹后 shell 不展开 `~`。 */

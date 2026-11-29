@@ -59,6 +59,25 @@ jobs:
       - name: Grant execute permission for gradlew
         run: chmod +x ./gradlew
 
+      - name: Run team orchestration regression tests
+        run: >-
+          ./gradlew :app:testArmsoloBetaUnitTest --stacktrace
+          --tests 'com.aicode.feature.agent.domain.team.*'
+          --tests 'com.aicode.feature.agent.domain.subagent.SubAgentEventBusTest'
+          --tests 'com.aicode.feature.agent.domain.tool.explorer.ShellArgsTest'
+          -PAICODE_VERSION_CODE=${{ inputs.version_code }}
+          -PAICODE_VERSION_NAME=${{ inputs.version_name }}
+
+      - name: Upload team test reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: team-regression-reports-${{ inputs.version_name }}
+          path: |
+            app/build/test-results/testArmsoloBetaUnitTest/
+            app/build/reports/tests/testArmsoloBetaUnitTest/
+          if-no-files-found: ignore
+
       - name: Build armsolo beta APK
         run: >-
           ./gradlew :app:assembleArmsoloBeta --stacktrace

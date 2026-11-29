@@ -35,11 +35,14 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -741,6 +744,12 @@ fun AIChatPanel(
     val subAgentCards by viewModel.subAgentCards.collectAsStateWithLifecycle()
 
     val currentSessionId by viewModel.currentSessionId.collectAsStateWithLifecycle()
+    val teamRuns by viewModel.teamRuns.collectAsStateWithLifecycle()
+    val teamControlError by viewModel.teamControlError.collectAsStateWithLifecycle()
+    val activeExternalSession by viewModel.activeExternalSession.collectAsStateWithLifecycle()
+    val currentTeam = remember(teamRuns, currentSessionId, activeExternalSession) {
+        if (activeExternalSession == null) findTeamForSession(teamRuns, currentSessionId) else null
+    }
     // 工具卡片入场调度：只排本次浏览期间新追加到尾部的 TOOL 消息，逐个错开淡入。
     // 换会话时调度器重建，新会话的存量消息不入场。
     val entryScheduler = remember(currentSessionId) { MessageEntryScheduler() }
@@ -963,12 +972,14 @@ fun AIChatPanel(
     // 余额/待办面板展开状态：展开时叠加面板联动折叠，避免输入框被双重顶开
     var dashboardExpanded by rememberSaveable { mutableStateOf(false) }
     var todoExpanded by rememberSaveable { mutableStateOf(false) }
+    var teamExpanded by rememberSaveable(currentSessionId) { mutableStateOf(false) }
     // ProviderDashboardBar 仅在有面板脚本的 provider 下渲染（见 ChatInputBar）。无该栏时
     // dashboardExpanded 可能残留 true：面板曾展开后随 provider 切换/脚本移除而卸载，LaunchedEffect
     // 上报链路中断无法复位，直接拿它做 forceCollapse 会把授权/询问/计划面板永久压成收起态。
     // 故叠加可见性，只在面板当前可见且展开时才折叠叠加面板。
     val dashboardBarVisible = activeProvider?.dashboardScriptPath?.isNotBlank() == true
-    val dashboardCollapseActive = (dashboardExpanded && dashboardBarVisible) || (todoExpanded && currentTodoItems.isNotEmpty())
+    val dashboardCollapseActive = (dashboardExpanded && dashboardBarVisible) ||
+        (todoExpanded && currentTodoItems.isNotEmpty()) || (teamExpanded && currentTeam != null)
 
     fun buildDashboardContext(
         lastInput: Int = 0,
@@ -1583,6 +1594,19 @@ fun AIChatPanel(
         }
     }
 
+    teamControlError?.let { message ->
+        AlertDialog(
+            onDismissRequest = viewModel::clearTeamControlError,
+            title = { Text(stringResource(R.string.team_workflow_control_error)) },
+            text = { Text(message) },
+            confirmButton = {
+                TextButton(onClick = viewModel::clearTeamControlError) {
+                    Text(stringResource(R.string.team_workflow_dismiss))
+                }
+            }
+        )
+    }
+
     CompositionLocalProvider(
         LocalMarkdownImageTransformer provides markdownImageTransformer,
         LocalImageViewer provides imageViewerState,
@@ -1844,6 +1868,31 @@ fun AIChatPanel(
                 }
             }
 
+            currentTeam?.let { team ->
+                val teamSessionStates by viewModel.agentStates.collectAsStateWithLifecycle()
+                val rootSessions by viewModel.sessions.collectAsStateWithLifecycle()
+                val subSessions by viewModel.subSessionsByParent.collectAsStateWithLifecycle()
+                val teamSessionsById = remember(rootSessions, subSessions) {
+                    (rootSessions + subSessions.values.flatten()).associateBy { it.id }
+                }
+                TeamDashboard(
+                    team = team,
+                    currentSessionId = currentSessionId,
+                    sessionsById = teamSessionsById,
+                    sessionStates = teamSessionStates,
+                    onOpenSession = viewModel::selectSession,
+                    onPause = viewModel::pauseTeam,
+                    onResume = viewModel::resumeTeam,
+                    onStop = viewModel::stopTeam,
+                    forceCollapse = pendingPermission != null || pendingQuestion != null ||
+                        planApproval != null || imeVisible,
+                    onExpandedChange = { teamExpanded = it },
+                    modifier = Modifier
+                        .padding(horizontal = Spacing.lg)
+                        .graphicsLayer { alpha = floatingPanelAlpha }
+                )
+            }
+
             ChatInputBar(
                 value = inputText,
                 onValueChange = viewModel::updateInputDraft,
@@ -1894,7 +1943,8 @@ fun AIChatPanel(
                 todoItems = currentTodoItems,
                 sessionId = currentSessionId.orEmpty(),
                 onTodoExpandedChange = { todoExpanded = it },
-                forceCollapseDashboard = pendingPermission != null || pendingQuestion != null || planApproval != null || imeVisible,
+                forceCollapseDashboard = pendingPermission != null || pendingQuestion != null ||
+                    planApproval != null || imeVisible || (teamExpanded && currentTeam != null),
                 onDashboardExpandedChange = { dashboardExpanded = it },
                 onRefreshDashboard = {
                     activeProvider?.let {

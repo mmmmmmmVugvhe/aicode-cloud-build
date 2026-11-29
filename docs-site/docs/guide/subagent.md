@@ -35,6 +35,65 @@
 
 是否需要派发确认由当前模式和已有授权决定；需要确认时按提示授权。子代理启动后在后台工作，主会话可以继续处理不依赖它结果的主线，也可接收你的其它指令。
 
+## 小浣熊极速团队（高消耗）
+
+::: warning 默认关闭，仅小浣熊可选
+在**小浣熊插件面板**打开「极速团队（高消耗）」，并在聊天中选择该插件提供的模型，再开始新的团队任务。还需要安装支持团队工作流的新版 AiCode；仅升级插件不能让旧版宿主获得团队调度能力。普通子代理和其他供应商的会话沿用原有行为。
+:::
+
+极速团队适合需要拆分、执行、返工和统一验收的复杂目标。它会建立三个角色：
+
+- **A：主会话**。保留与你交流的入口，可以了解进度、追加约束、向 B 协调或暂停、停止团队。团队占用同一工作区期间，A 的写入工具会受运行时限制，避免与执行任务同时改动文件。
+- **B：协调会话**。维护任务拆分、依赖、派工和验收，并根据执行与独立审查证据决定返工或接受。B 不修改项目文件、不执行 Shell，也不能用一句「完成」绕过验收。
+- **C：执行或独立审查会话**。执行者按约定范围完成工作、运行获准的验证并提交证据；独立审查者使用另一个只读会话核对产出与原始工具记录。审查者不执行命令或测试，测试证据由执行者实际运行后提供。
+
+开启后，可在主会话说「用极速团队完成这个目标，先拆分任务，再按依赖执行并独立审查」。只有在可用、已启用的小浣熊团队能力下才会建立团队；不要将普通子代理卡片当作团队已经启动。
+
+### 面板、状态与会话跳转
+
+团队建立后，A、B 和所属 C 会话的**聊天输入区上方**都会显示同一项目的可折叠面板：
+
+- 摘要显示项目状态、**已验收任务数 / 总任务数**、当前 C 运行数、并发上限和 C 派工预算。C 的执行、逐项审查与最终集成审查都会消耗派工预算，B 的唤醒不计入。
+- 展开后可以查看各任务的状态、执行轮次、实际记录的执行模型、依赖以及失败、阻塞或返工原因；继续展开任务行，可进入已有执行和独立审查会话。尚未派发或已不可用的会话入口会禁用，不会另开一个会话代替。
+- 点 A、B 或 C 的入口可直接切换会话，查看完整工具记录、产出和审查证据。当前所在会话会单独标注。
+- 详情区域限高并可滚动；键盘或审批面板出现时会收起团队详情，给输入和审批留出空间。
+
+| 状态 | 表示什么、如何处理 |
+| --- | --- |
+| 待执行 | 尚未派工，可能在等依赖验收；返工任务也可能重新进入此状态 |
+| 执行中 | 任务执行尚未收尾；是否仍在实时运行以面板 C 运行数和会话内容为准 |
+| 待验收 | 执行产出已返回，仍要独立审查、由 B 核验证据并验收 |
+| 已验收 | 该项任务通过当前产出的审查与验收；不代表整个项目完成 |
+| 失败 / 阻塞 | 查看面板原因和 B 会话，补充证据、解决依赖或在预算内安排返工 |
+
+**已验收 x/y 与项目完成是两件事。** 即使全部任务已验收，仍须独立的最终集成审查，并由 B 核对最终产出与证据后验收项目。面板会区分「等待集成审查」「等待项目验收」和「项目完成」。逐项审查与最终审查都绑定对应版本的产出；旧版本结论、重复回调或执行者自报成功不能替代当前版本的独立验收。
+
+### 并行、模型与预算
+
+首版使用**共享工作区**：写入任务串行，只读执行和独立只读审查可按依赖并行。不同任务声明了不同文件范围，也不代表任意 Shell 命令都被隔离到各自目录；它不是容器或独立工作树级别的写入沙箱。既有 PLAN、工具权限与手动停止约束继续生效。
+
+默认最多同时运行 **3 个 C 会话**、每任务最多 **3 轮执行**、每项目最多 **40 次 C 派工**。插件配置允许的范围分别为 1–3、1–3、1–60；审查、返工和最终审查都要预留预算。模型只能从当前小浣熊提供的可用列表中选择；轻量、均衡候选不可用时继承主会话模型，实际分配以面板和会话记录为准，不承诺固定的模型名或节省比例。
+
+团队会增加协调、独立审查、返工和最终集成审查的模型请求与 Token 消耗，不保证比单代理更快或更便宜。到达轮次或派工预算后，应查看 B 的阻塞说明并处理，不会无限重试。开关与预算在**建立团队时确定**；中途修改插件配置用于后续新团队，不重写已有团队的策略。
+
+### 暂停、停止与恢复
+
+- **暂停**：在展开的面板点「暂停」，停止继续调度并等待当前 B / C 收尾。已经写入的文件不会自动回滚；看到「已暂停」也应核对会话与文件状态。
+- **停止团队**：确认后结束调度并取消当前 B / C 运行。保留已有记录与文件改动；已停止或已完成的团队不能恢复。
+- **恢复**：仅已暂停的团队可恢复；B / C 尚未收尾时按钮禁用。先在 B 会话核对中断任务、文件改动和验证记录，处理阻塞，再确认恢复。恢复推进待办，**不保证把中断的工具操作无损重放**。
+- **App 或进程中断后**：团队记录会持久保留；重新载入时，未完成运行按暂停处理，等待核对与手动恢复，不会凭旧的「执行中」状态自动认定成功。模型请求或外部命令是否已经产生副作用，需要结合原始记录和实际文件确认。
+- 操作被拒绝或恢复失败时，聊天页会显示可关闭的错误提示；请按提示检查 B 会话、活动运行和剩余预算。不要通过连续点击恢复或改写状态文件绕过问题。
+
+关闭插件中的开关可停用后续新团队；已有团队使用启动时策略，需要在其面板中单独暂停或停止。
+
+::: details English: Raccoon fast team
+Fast team is **off by default**, available only for the Raccoon provider, and requires a compatible AiCode host as well as the plugin. Enable it in the Raccoon plugin panel before starting a new team. A stays available for conversation; B coordinates and accepts work; C runs tasks and separate read-only reviews. Write tasks share a workspace and run serially; read-only tasks may run in parallel. This is not a Shell write sandbox.
+
+The collapsible panel above the input shows accepted tasks, live C runs, models, dependencies, reasons and budgets, with links to existing A/B/C sessions. Accepted tasks alone do not complete the project: a separate integration review and final acceptance are required. Defaults are 3 concurrent C sessions, 3 attempts per task and 40 C dispatches; reviews use dispatch budget, B does not. Team policies are fixed at creation. Additional coordination and reviews cost tokens and may increase latency.
+
+Only a paused team can resume, after B/C have stopped and you have checked interrupted work. Stop and completion are terminal. Interrupted teams reload paused; recovery preserves records but does not promise lossless replay or roll back files. Changing the plugin switch affects new teams; control an existing team in its panel.
+:::
+
 ## 侧边栏中的位置与管理
 
 侧边栏会话列表清晰展示了主会话与子代理的父子归属关系：

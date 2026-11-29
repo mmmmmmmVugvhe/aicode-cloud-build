@@ -1,5 +1,9 @@
 package com.aicode.feature.agent.domain.subagent
 
+import kotlinx.coroutines.flow.take
+import kotlinx.coroutines.flow.toList
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -10,6 +14,16 @@ import org.junit.Test
  * 用户就会在没有任何子代理运行时被告知「已达上限」，直到进程重启。
  */
 class SubAgentEventBusTest {
+
+    @Test
+    fun eventsAreQueuedBeforeCollectorStartsWithoutDroppingLifecycleMessages() = runBlocking {
+        val bus = SubAgentEventBus()
+        repeat(512) { index ->
+            bus.emit(SubAgentEvent("sub", "parent", SubAgentEventType.PROGRESS, index.toString()))
+        }
+        val received = withTimeout(2000) { bus.events.take(512).toList() }
+        assertEquals((0 until 512).map(Int::toString), received.map { it.detail })
+    }
 
     private fun spawn(bus: SubAgentEventBus, id: String) = bus.emit(
         SubAgentEvent(subSessionId = id, parentSessionId = "parent", type = SubAgentEventType.SPAWNED)

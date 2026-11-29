@@ -89,6 +89,11 @@ data class AgentContext(
      * 系统提示词与工具集都按其配置组装（见 [com.aicode.feature.agent.domain.prompt.SystemPromptProvider]）。
      */
     val agentDefinition: AgentDefinition? = null,
+    /** Server-side opt-in snapshot. Prompts cannot enable team execution. */
+    val teamPolicy: com.aicode.feature.agent.domain.team.TeamExecutionPolicy? = null,
+    val teamProviderId: String? = null,
+    val teamModel: String = "",
+    val teamInstructions: String? = null,
     val turn: WorkflowTurnContext? = null
 ) {
     /**

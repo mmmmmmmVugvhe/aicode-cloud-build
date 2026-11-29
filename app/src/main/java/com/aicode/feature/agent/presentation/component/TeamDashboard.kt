@@ -1,0 +1,530 @@
+package com.aicode.feature.agent.presentation.component
+
+import androidx.annotation.StringRes
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.aicode.R
+import com.aicode.core.theme.Radius
+import com.aicode.core.theme.Spacing
+import com.aicode.core.theme.semanticColors
+import com.aicode.core.ui.ExpandableChevronIcon
+import com.aicode.feature.agent.domain.model.ChatSession
+import com.aicode.feature.agent.domain.team.TeamRun
+import com.aicode.feature.agent.domain.team.TeamStatus
+import com.aicode.feature.agent.domain.team.TeamTask
+import com.aicode.feature.agent.domain.team.TeamTaskStatus
+import com.aicode.feature.agent.presentation.AgentUIState
+
+internal fun findTeamForSession(runs: List<TeamRun>, sessionId: String?): TeamRun? {
+    if (sessionId == null) return null
+    return runs.filter { run ->
+        sessionId == run.rootSessionId || sessionId == run.coordinatorSessionId ||
+            sessionId == run.finalReviewSessionId || sessionId in run.dispatchedSessionIds ||
+            run.tasks.any { task ->
+                sessionId == task.sessionId || sessionId == task.reviewSessionId ||
+                    sessionId == task.activeSessionId
+            }
+    }.maxByOrNull { it.updatedAt }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun TeamDashboard(
+    team: TeamRun,
+    currentSessionId: String?,
+    sessionsById: Map<String, ChatSession>,
+    sessionStates: Map<String, AgentUIState>,
+    onOpenSession: (String) -> Unit,
+    onPause: (String) -> Unit,
+    onResume: (String) -> Unit,
+    onStop: (String) -> Unit,
+    modifier: Modifier = Modifier,
+    forceCollapse: Boolean = false,
+    onExpandedChange: (Boolean) -> Unit = {}
+) {
+    var expanded by rememberSaveable(team.id) { mutableStateOf(false) }
+    var confirmResume by rememberSaveable(team.id) { mutableStateOf(false) }
+    var confirmStop by rememberSaveable(team.id) { mutableStateOf(false) }
+    val effectiveExpanded = expanded && !forceCollapse
+    LaunchedEffect(effectiveExpanded) { onExpandedChange(effectiveExpanded) }
+
+    val workerSessionIds = buildSet {
+        addAll(team.dispatchedSessionIds)
+        team.tasks.forEach { task ->
+            task.sessionId?.let { add(it) }
+            task.reviewSessionId?.let { add(it) }
+            task.activeSessionId?.let { add(it) }
+        }
+        team.finalReviewSessionId?.let { add(it) }
+        remove(team.rootSessionId)
+        remove(team.coordinatorSessionId)
+    }
+    fun isRunning(id: String?): Boolean = sessionStates[id].let {
+        it is AgentUIState.Loading || it is AgentUIState.Streaming
+    }
+    val runningWorkers = workerSessionIds.count(::isRunning)
+    val teamIsSettling = runningWorkers > 0 || isRunning(team.coordinatorSessionId)
+    val canPause = team.status == TeamStatus.RUNNING
+    val canResume = team.status == TeamStatus.PAUSED && !teamIsSettling
+    val canStop = team.status == TeamStatus.RUNNING || team.status == TeamStatus.PAUSED
+    val acceptedCount = team.tasks.count { it.status == TeamTaskStatus.ACCEPTED }
+    val statusColor = teamStatusColor(team.status)
+    // Match the provider dashboard's bounded details, leaving room for chat and input.
+    val detailsMaxHeight = LocalConfiguration.current.screenHeightDp.dp * 0.4f
+
+    Surface(
+        modifier = modifier.fillMaxWidth().padding(bottom = Spacing.xs),
+        shape = RoundedCornerShape(Radius.lg),
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+    ) {
+        Column(modifier = Modifier.padding(Spacing.md), verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(Radius.sm))
+                    .clickable(role = Role.Button) { expanded = !effectiveExpanded }
+                    .heightIn(min = Spacing.xl * 2)
+                    .padding(vertical = Spacing.xs),
+                horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = stringResource(R.string.team_workflow_title),
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.weight(1f)
+                )
+                TeamStatusLabel(
+                    stringResource(
+                        if (team.status == TeamStatus.RUNNING && team.tasks.isEmpty()) {
+                            R.string.team_workflow_status_starting
+                        } else teamStatusLabel(team.status)
+                    ),
+                    statusColor
+                )
+                ExpandableChevronIcon(
+                    expanded = effectiveExpanded,
+                    contentDescription = stringResource(
+                        if (effectiveExpanded) R.string.team_workflow_collapse else R.string.team_workflow_expand
+                    ),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            Text(
+                text = team.goal,
+                style = MaterialTheme.typography.bodySmall,
+                maxLines = if (effectiveExpanded) 2 else 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.md)) {
+                Text(
+                    stringResource(R.string.team_workflow_accepted_count, acceptedCount, team.tasks.size),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.semanticColors.success
+                )
+                Text(
+                    stringResource(R.string.team_workflow_running_count, runningWorkers, team.maxParallel),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Text(
+                    stringResource(R.string.team_workflow_dispatch_budget, team.dispatchCount, team.maxDispatches),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            if (!effectiveExpanded && team.tasks.isNotEmpty() && acceptedCount == team.tasks.size && !team.finalAccepted) {
+                Text(
+                    stringResource(finalReviewLabel(team)),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            AnimatedVisibility(visible = effectiveExpanded) {
+                Column(
+                    modifier = Modifier.heightIn(max = detailsMaxHeight).verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(Spacing.sm)
+                ) {
+                    Text(
+                        stringResource(R.string.team_workflow_roles_hint),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    TeamSessionLink(
+                        label = stringResource(R.string.team_workflow_role_a),
+                        sessionId = team.rootSessionId,
+                        currentSessionId = currentSessionId,
+                        sessionsById = sessionsById,
+                        onOpenSession = onOpenSession
+                    )
+                    TeamSessionLink(
+                        label = stringResource(R.string.team_workflow_role_b),
+                        sessionId = team.coordinatorSessionId,
+                        currentSessionId = currentSessionId,
+                        sessionsById = sessionsById,
+                        onOpenSession = onOpenSession
+                    )
+                    Text(
+                        stringResource(R.string.team_workflow_attempt_budget, team.maxAttempts, team.revision),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Text(
+                        stringResource(R.string.team_workflow_shared_workspace_hint),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.xs)) {
+                        TextButton(onClick = { onPause(team.id) }, enabled = canPause) {
+                            Text(stringResource(R.string.team_workflow_pause))
+                        }
+                        TextButton(onClick = { confirmResume = true }, enabled = canResume) {
+                            Text(stringResource(R.string.team_workflow_resume))
+                        }
+                        TextButton(
+                            onClick = { confirmStop = true },
+                            enabled = canStop,
+                            colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)
+                        ) {
+                            Text(stringResource(R.string.team_workflow_stop))
+                        }
+                    }
+                    if (team.status == TeamStatus.PAUSED) {
+                        Text(
+                            stringResource(
+                                if (teamIsSettling) R.string.team_workflow_settling
+                                else R.string.team_workflow_resume_hint
+                            ),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.semanticColors.warning
+                        )
+                    }
+                    Text(
+                        stringResource(finalReviewLabel(team)),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (team.finalAccepted) MaterialTheme.semanticColors.success
+                        else MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    team.finalReviewSessionId?.let { reviewId ->
+                        TeamSessionLink(
+                            label = stringResource(R.string.team_workflow_final_review_session),
+                            sessionId = reviewId,
+                            currentSessionId = currentSessionId,
+                            sessionsById = sessionsById,
+                            onOpenSession = onOpenSession
+                        )
+                    }
+                    if (team.finalReviewCompleted && !team.finalReviewSucceeded && team.finalReviewOutput.isNotBlank()) {
+                        Text(
+                            team.finalReviewOutput,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.semanticColors.warning,
+                            maxLines = 6,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    team.events.lastOrNull()?.reason?.takeIf { it.isNotBlank() }?.let { reason ->
+                        Text(
+                            stringResource(R.string.team_workflow_latest_reason, reason),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    if (team.tasks.isEmpty()) {
+                        Text(
+                            stringResource(R.string.team_workflow_no_tasks),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    team.tasks.forEach { task ->
+                        key(task.id) {
+                            TeamTaskRow(task, team, currentSessionId, sessionsById, onOpenSession)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if (confirmResume && team.status == TeamStatus.PAUSED) {
+        AlertDialog(
+            onDismissRequest = { confirmResume = false },
+            title = { Text(stringResource(R.string.team_workflow_resume_title)) },
+            text = { Text(stringResource(R.string.team_workflow_resume_hint)) },
+            confirmButton = {
+                TextButton(
+                    enabled = canResume,
+                    onClick = { confirmResume = false; onResume(team.id) }
+                ) { Text(stringResource(R.string.team_workflow_resume_confirm)) }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmResume = false }) {
+                    Text(stringResource(R.string.team_workflow_cancel))
+                }
+            }
+        )
+    }
+    if (confirmStop && canStop) {
+        AlertDialog(
+            onDismissRequest = { confirmStop = false },
+            title = { Text(stringResource(R.string.team_workflow_stop)) },
+            text = { Text(stringResource(R.string.team_workflow_stop_hint)) },
+            confirmButton = {
+                TextButton(onClick = { confirmStop = false; onStop(team.id) }) {
+                    Text(stringResource(R.string.team_workflow_stop))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmStop = false }) {
+                    Text(stringResource(R.string.team_workflow_cancel))
+                }
+            }
+        )
+    }
+}
+
+@Composable
+private fun TeamTaskRow(
+    task: TeamTask,
+    team: TeamRun,
+    currentSessionId: String?,
+    sessionsById: Map<String, ChatSession>,
+    onOpenSession: (String) -> Unit
+) {
+    var expanded by rememberSaveable(team.id, task.id) { mutableStateOf(false) }
+    Surface(shape = RoundedCornerShape(Radius.mdLarge), color = MaterialTheme.semanticColors.mutedSurface) {
+        Column(modifier = Modifier.fillMaxWidth().padding(Spacing.sm), verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(Radius.sm))
+                    .clickable(role = Role.Button) { expanded = !expanded }
+                    .heightIn(min = Spacing.xl * 2)
+                    .padding(vertical = Spacing.xs),
+                horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = task.title,
+                    style = MaterialTheme.typography.bodySmall,
+                    fontWeight = FontWeight.Medium,
+                    maxLines = if (expanded) Int.MAX_VALUE else 2,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+                TeamStatusLabel(stringResource(taskStatusLabel(task.status)), taskStatusColor(task.status))
+                ExpandableChevronIcon(
+                    expanded = expanded,
+                    contentDescription = stringResource(
+                        if (expanded) R.string.team_workflow_collapse else R.string.team_workflow_expand
+                    ),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            Text(
+                stringResource(R.string.team_workflow_task_attempt, task.attempt, team.maxAttempts),
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Text(
+                stringResource(
+                    R.string.team_workflow_worker_model,
+                    task.model.ifBlank { stringResource(R.string.team_workflow_model_unrecorded) }
+                ),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = if (expanded) Int.MAX_VALUE else 2,
+                overflow = TextOverflow.Ellipsis
+            )
+            val waitingOn = task.dependencies.filter { id ->
+                team.tasks.none { it.id == id && it.status == TeamTaskStatus.ACCEPTED }
+            }
+            val reason = task.decisionReason.takeIf { it.isNotBlank() }
+                ?: when {
+                    task.status == TeamTaskStatus.FAILED -> stringResource(R.string.team_workflow_failure_unrecorded)
+                    waitingOn.isNotEmpty() && (task.status == TeamTaskStatus.PENDING || task.status == TeamTaskStatus.BLOCKED) ->
+                        stringResource(
+                            R.string.team_workflow_waiting_dependencies,
+                            waitingOn.joinToString { id -> team.tasks.find { it.id == id }?.title ?: id }
+                        )
+                    task.status == TeamTaskStatus.BLOCKED -> stringResource(R.string.team_workflow_block_unrecorded)
+                    else -> null
+                }
+            reason?.let {
+                Text(
+                    it,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (task.status == TeamTaskStatus.FAILED || task.status == TeamTaskStatus.BLOCKED) {
+                        MaterialTheme.semanticColors.warning
+                    } else MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = if (expanded) Int.MAX_VALUE else 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            if (expanded) {
+                if (task.dependencies.isNotEmpty()) {
+                    Text(
+                        stringResource(
+                            R.string.team_workflow_dependencies,
+                            task.dependencies.joinToString { id -> team.tasks.find { it.id == id }?.title ?: id }
+                        ),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                TeamSessionLink(
+                    label = stringResource(R.string.team_workflow_role_c_worker),
+                    sessionId = task.sessionId,
+                    currentSessionId = currentSessionId,
+                    sessionsById = sessionsById,
+                    onOpenSession = onOpenSession
+                )
+                TeamSessionLink(
+                    label = stringResource(R.string.team_workflow_role_c_reviewer),
+                    sessionId = task.reviewSessionId,
+                    currentSessionId = currentSessionId,
+                    sessionsById = sessionsById,
+                    onOpenSession = onOpenSession
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun TeamSessionLink(
+    label: String,
+    sessionId: String?,
+    currentSessionId: String?,
+    sessionsById: Map<String, ChatSession>,
+    onOpenSession: (String) -> Unit
+) {
+    val session = sessionsById[sessionId]
+    Column {
+        TextButton(
+            onClick = { sessionId?.let(onOpenSession) },
+            enabled = session != null && sessionId != currentSessionId
+        ) {
+            Text(
+                when {
+                    sessionId == currentSessionId -> stringResource(R.string.team_workflow_current_session, label)
+                    sessionId == null -> stringResource(R.string.team_workflow_session_pending, label)
+                    session == null -> stringResource(R.string.team_workflow_session_unavailable, label)
+                    else -> label
+                }
+            )
+        }
+        session?.model?.takeIf { it.isNotBlank() }?.let { model ->
+            Text(
+                stringResource(R.string.team_workflow_session_model, model),
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = Spacing.md)
+            )
+        }
+    }
+}
+
+@Composable
+private fun TeamStatusLabel(text: String, color: Color) {
+    Surface(
+        modifier = Modifier.widthIn(max = Spacing.xxl * 4),
+        shape = RoundedCornerShape(Radius.xs),
+        color = color.copy(alpha = 0.12f)
+    ) {
+        Text(
+            text,
+            color = color,
+            style = MaterialTheme.typography.labelSmall,
+            modifier = Modifier.padding(horizontal = Spacing.sm, vertical = Spacing.xs)
+        )
+    }
+}
+
+@StringRes
+private fun teamStatusLabel(status: TeamStatus): Int = when (status) {
+    TeamStatus.RUNNING -> R.string.team_workflow_status_running
+    TeamStatus.PAUSED -> R.string.team_workflow_status_paused
+    TeamStatus.STOPPED -> R.string.team_workflow_status_stopped
+    TeamStatus.COMPLETED -> R.string.team_workflow_status_completed
+}
+
+@StringRes
+private fun taskStatusLabel(status: TeamTaskStatus): Int = when (status) {
+    TeamTaskStatus.PENDING -> R.string.team_workflow_task_pending
+    TeamTaskStatus.RUNNING -> R.string.team_workflow_task_running
+    TeamTaskStatus.AWAITING_REVIEW -> R.string.team_workflow_task_review
+    TeamTaskStatus.ACCEPTED -> R.string.team_workflow_task_accepted
+    TeamTaskStatus.FAILED -> R.string.team_workflow_task_failed
+    TeamTaskStatus.BLOCKED -> R.string.team_workflow_task_blocked
+}
+
+@StringRes
+private fun finalReviewLabel(team: TeamRun): Int = when {
+    team.finalAccepted -> R.string.team_workflow_final_accepted
+    team.status == TeamStatus.STOPPED -> R.string.team_workflow_final_stopped
+    team.status == TeamStatus.PAUSED -> R.string.team_workflow_final_paused
+    team.finalReviewActive -> R.string.team_workflow_final_reviewing
+    team.finalReviewCompleted && team.finalReviewSucceeded -> R.string.team_workflow_final_awaiting_acceptance
+    team.finalReviewCompleted -> R.string.team_workflow_final_changes_requested
+    team.tasks.isNotEmpty() && team.tasks.all { it.status == TeamTaskStatus.ACCEPTED } ->
+        R.string.team_workflow_final_awaiting_review
+    else -> R.string.team_workflow_final_awaiting_tasks
+}
+
+@Composable
+private fun teamStatusColor(status: TeamStatus): Color = when (status) {
+    TeamStatus.RUNNING -> MaterialTheme.semanticColors.info
+    TeamStatus.PAUSED -> MaterialTheme.semanticColors.warning
+    TeamStatus.STOPPED -> MaterialTheme.colorScheme.onSurfaceVariant
+    TeamStatus.COMPLETED -> MaterialTheme.semanticColors.success
+}
+
+@Composable
+private fun taskStatusColor(status: TeamTaskStatus): Color = when (status) {
+    TeamTaskStatus.PENDING -> MaterialTheme.colorScheme.onSurfaceVariant
+    TeamTaskStatus.RUNNING, TeamTaskStatus.AWAITING_REVIEW -> MaterialTheme.semanticColors.info
+    TeamTaskStatus.ACCEPTED -> MaterialTheme.semanticColors.success
+    TeamTaskStatus.FAILED -> MaterialTheme.colorScheme.error
+    TeamTaskStatus.BLOCKED -> MaterialTheme.semanticColors.warning
+}

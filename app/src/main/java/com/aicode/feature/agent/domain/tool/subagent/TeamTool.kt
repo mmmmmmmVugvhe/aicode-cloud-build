@@ -1,0 +1,78 @@
+package com.aicode.feature.agent.domain.tool.subagent
+
+import com.aicode.feature.agent.domain.model.AgentContext
+import com.aicode.feature.agent.domain.team.TeamRuntime
+import com.aicode.feature.agent.domain.team.TeamTaskInput
+import com.aicode.feature.agent.domain.tool.AbstractContextualTool
+import com.aicode.feature.agent.domain.tool.ParameterType
+import com.aicode.feature.agent.domain.tool.ToolCapability
+import com.aicode.feature.agent.domain.tool.ToolParameter
+import com.aicode.feature.agent.domain.tool.ToolResult
+import kotlinx.coroutines.CancellationException
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.*
+import javax.inject.Inject
+
+/** The only mutation interface for durable A → B → C teams. Caller identity comes from context. */
+class TeamTool @Inject constructor(private val runtime: TeamRuntime) : AbstractContextualTool() {
+    override val name = "team"
+    override val description = "Opt-in Raccoon Fast Team. A starts/reads/messages/pauses/resumes/stops. Only the assigned B plans a bounded DAG, decides independently reviewed matching versions, requests final_review and completes. Runtime dispatches C; never spawn nested agents manually. Empty write_paths means read-only. Read actual persisted status; completed sessions are not accepted work."
+    override val capabilities = setOf(ToolCapability.MODIFY_SESSION_STATE)
+    override fun effectiveCapabilities(args: Map<String, JsonElement>) =
+        if (args["action"]?.jsonPrimitive?.content == "read") emptySet() else capabilities
+    override val parameters = listOf(
+        ToolParameter("action", ParameterType.STRING, "Team operation", enum = listOf("start", "read", "plan", "decide", "rework", "final_review", "complete", "message", "pause", "resume", "stop")),
+        ToolParameter("run_id", ParameterType.STRING, "Team id; omit to select the caller's team", false),
+        ToolParameter("goal", ParameterType.STRING, "Full goal for A to start", false),
+        ToolParameter("tasks", ParameterType.ARRAY, "New DAG tasks; each prompt must include explicit acceptance criteria", false, itemsSchema = mapOf(
+            "type" to "object", "properties" to mapOf(
+                "id" to mapOf("type" to "string"), "title" to mapOf("type" to "string"),
+                "prompt" to mapOf("type" to "string"),
+                "dependencies" to mapOf("type" to "array", "items" to mapOf("type" to "string")),
+                "write_paths" to mapOf("type" to "array", "items" to mapOf("type" to "string")),
+                "tier" to mapOf("type" to "string", "enum" to listOf("light", "standard", "strong"))
+            ), "required" to listOf("id", "title", "prompt", "dependencies", "write_paths")
+        )),
+        ToolParameter("task_id", ParameterType.STRING, "Task to decide/rework", false),
+        ToolParameter("accept", ParameterType.BOOLEAN, "Explicit B decision after independent review", false),
+        ToolParameter("reason", ParameterType.STRING, "Decision, rework or control reason", false),
+        ToolParameter("evidence", ParameterType.STRING, "Concrete acceptance evidence", false),
+        ToolParameter("version", ParameterType.STRING, "Exact reviewed artifact fingerprint", false),
+        ToolParameter("message", ParameterType.STRING, "Direction from A to B", false)
+    ).associateBy { it.name }
+    private val json = Json { encodeDefaults = true }
+
+    override suspend fun executeWithContext(args: Map<String, JsonElement>, context: AgentContext): ToolResult {
+        return try {
+            runtime.initialize()
+            val caller = requireNotNull(context.sessionId) { "Session context is required" }
+            fun text(key: String): String = args[key]?.jsonPrimitive?.contentOrNull.orEmpty()
+            fun required(key: String): String = text(key).also { require(it.isNotBlank()) { "$key is required" } }
+            val action = required("action")
+            val run = if (action == "start") runtime.start(context, required("goal")) else {
+                val id = text("run_id").ifBlank { runtime.owningRun(caller)?.id.orEmpty() }
+                val existing = runtime.runs.value.firstOrNull { it.id == id } ?: error("Unknown team")
+                require(caller == existing.rootSessionId || caller == existing.coordinatorSessionId || caller in existing.dispatchedSessionIds) { "This team belongs to a different session" }
+                if (action in setOf("message", "pause", "resume", "stop")) require(caller == existing.rootSessionId) { "Only A may control this team" }
+                when (action) {
+                    "read" -> existing
+                    "plan" -> {
+                        val tasks = args["tasks"] as? JsonArray ?: error("tasks must be an array")
+                        runtime.addTasks(id, caller, TeamTaskInput.parse(tasks))
+                    }
+                    "decide" -> runtime.decide(id, caller, required("task_id"), args["accept"]?.jsonPrimitive?.booleanOrNull ?: error("accept must be a boolean"), required("reason"), text("evidence"), text("version"))
+                    "rework" -> runtime.rework(id, caller, required("task_id"), required("reason"))
+                    "final_review" -> runtime.finalReview(id, caller)
+                    "complete" -> runtime.complete(id, caller, required("version"), required("evidence"))
+                    "message" -> runtime.message(id, caller, required("message"))
+                    "pause" -> runtime.pause(id, text("reason").ifBlank { "Paused by A" })
+                    "resume" -> runtime.resume(id)
+                    "stop" -> runtime.stop(id, text("reason").ifBlank { "Stopped by A" })
+                    else -> error("Unknown team action: $action")
+                }
+            }
+            ToolResult.Success(json.parseToJsonElement(json.encodeToString(run)))
+        } catch (cancelled: CancellationException) { throw cancelled }
+        catch (error: Exception) { ToolResult.Error(error.message ?: "Team operation failed", "TEAM_OPERATION_REJECTED") }
+    }
+}

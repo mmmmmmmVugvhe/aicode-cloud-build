@@ -50,6 +50,56 @@ class ShellArgsTest {
         assertEquals(emptyList<String>(), parseShellWords("   "))
     }
 
+    @Test
+    fun buildSearchCommand_rejectsHelperProgramsAndCompressedSearch() {
+        for (args in listOf(
+            "--pre /bin/rm -e x src", "--pre=/bin/rm -e x src",
+            "--p''re=/bin/rm -e x src", "--pr\"e\" /bin/rm -e x src",
+            "--hostname-bin /bin/rm -e x src", "--hostname-bin=/bin/rm -e x src",
+            "--host''name-bin=/bin/rm -e x src", "--pre-glob '*.kt' -e x src",
+            "--search-zip -e x src", "--search-zip=true -e x src",
+            "-z -e x src", "-nz -e x src", "-niz -e x src", "-zn -e x src",
+            "-nzefoo src", "--no-pre --pre=/bin/rm -e x src"
+        )) assertNull(args, buildSearchCommand(parseShellWords(args)!!))
+    }
+
+    @Test
+    fun buildSearchCommand_keepsOptionValuesAndLiteralPaths() {
+        for (args in listOf(
+            "-e '--pre=/bin/rm' src", "--regexp '--search-zip' src",
+            "--regexp=--pre=/bin/rm src", "-e--hostname-bin=/bin/rm src",
+            "-ne--search-zip src", "-ne --pre=/bin/rm src",
+            "-g '*.zip' -e x src", "-g*.ktz -e x src",
+            "--glob '*z' -e x src", "-r --pre=literal -e x src",
+            "-e x -- --pre=/bin/rm --hostname-bin=/bin/rm --search-zip -nz"
+        )) assertTrue(args, buildSearchCommand(parseShellWords(args)!!) != null)
+    }
+
+    @Test
+    fun buildSearchCommand_checksOptionsAfterPatternValues() {
+        for (args in listOf(
+            "-e '--pre=literal' --pre=/bin/rm src",
+            "--regexp '--search-zip' --hostname-bin=/bin/rm src",
+            "-ne--pre=literal -z src", "-g '*.ktz' --search-zip -e x src"
+        )) assertNull(args, buildSearchCommand(parseShellWords(args)!!))
+    }
+
+    @Test
+    fun buildSearchCommand_alwaysDisablesEnvironmentConfiguration() {
+        for (args in listOf("-e x src", "--files src", "-n x src | head -5")) {
+            assertTrue(args, buildSearchCommand(parseShellWords(args)!!)!!.startsWith("rg --no-config "))
+        }
+    }
+
+    @Test
+    fun buildSearchCommand_shellMetacharactersRemainQuotedData() {
+        assertEquals(
+            "rg --no-config --line-number --no-heading --with-filename --color never " +
+                "'-e' '\$(id); `whoami` > /tmp/result' 'src/name'\"'\"'s.kt'",
+            buildSearchCommand(listOf("-e", "\$(id); `whoami` > /tmp/result", "src/name's.kt"))
+        )
+    }
+
     // ---------- splitPipes ----------
 
     @Test
@@ -123,7 +173,7 @@ class ShellArgsTest {
             parseShellWords("-n \"fun main\" ~/workspace/app")!!
         )!!
         assertEquals(
-            "rg --line-number --no-heading --with-filename --color never '-n' 'fun main' '/root/workspace/app'",
+            "rg --no-config --line-number --no-heading --with-filename --color never '-n' 'fun main' '/root/workspace/app'",
             command
         )
     }
@@ -136,12 +186,12 @@ class ShellArgsTest {
             home = "/home/alice"
         )!!
         assertEquals(
-            "rg --line-number --no-heading --with-filename --color never '-n' 'fun main' '/home/alice/workspace/app'",
+            "rg --no-config --line-number --no-heading --with-filename --color never '-n' 'fun main' '/home/alice/workspace/app'",
             command
         )
         // 裸 ~ 也展开为 home
         assertEquals(
-            "rg --line-number --no-heading --with-filename --color never '-n' 'x' '/home/alice'",
+            "rg --no-config --line-number --no-heading --with-filename --color never '-n' 'x' '/home/alice'",
             buildSearchCommand(parseShellWords("-n x ~")!!, home = "/home/alice")
         )
     }

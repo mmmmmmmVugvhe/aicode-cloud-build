@@ -43,6 +43,7 @@ import com.aicode.feature.agent.domain.tool.skill.LoadSkillTool
 import com.aicode.feature.agent.domain.tool.question.AskUserQuestionTool
 import com.aicode.feature.agent.domain.tool.todo.TodoTool
 import com.aicode.feature.agent.domain.tool.subagent.TaskTool
+import com.aicode.feature.agent.domain.tool.subagent.TeamTool
 import com.aicode.feature.agent.domain.tool.subagent.MessageParentTool
 import com.aicode.feature.agent.domain.subagent.SubAgentEventBus
 import com.aicode.feature.agent.domain.prompt.SystemPromptProvider
@@ -387,6 +388,7 @@ object AgentModule {
         todoTool: TodoTool,
         memoryTool: MemoryTool,
         taskTool: TaskTool,
+        teamTool: TeamTool,
         messageParentTool: MessageParentTool,
         browserTool: BrowserTool
     ): ToolRegistry {
@@ -412,6 +414,7 @@ object AgentModule {
             register("todo", todoTool)
             register("memory", memoryTool)
             register("task", taskTool)
+            register("team", teamTool)
             register("messageParent", messageParentTool)
             register("browser", browserTool)
         }
