@@ -257,7 +257,8 @@
       reset: function (instanceId, url) { return call('webView.command', { instanceId: instanceId, command: 'reset', url: url }); },
       close: function (instanceId) { return call('webView.command', { instanceId: instanceId, command: 'close' }); },
       workspace: function (options) { return call('webView.workspace', options); },
-      workspaceCommand: function (options) { return call('webView.workspaceCommand', options); }
+      workspaceCommand: function (options) { return call('webView.workspaceCommand', options); },
+      workspaceLabel: function (options) { return call('webView.workspaceLabel', options); }
     },
     terminal: {
       run: function (command, options) {

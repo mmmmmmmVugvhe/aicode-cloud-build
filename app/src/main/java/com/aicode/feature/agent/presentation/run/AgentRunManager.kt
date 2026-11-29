@@ -595,7 +595,9 @@ class AgentRunManager @Inject constructor(
                 persistUserMessage = persistUserMessage
             )
             val currentList = _queuedRequests.value[sid] ?: emptyList()
-            _queuedRequests.value = _queuedRequests.value + (sid to (currentList + req))
+            _queuedRequests.value = _queuedRequests.value + (
+                sid to ContinuationRequestPolicy.append(currentList, req)
+            )
         } else {
             executeAgentRequestStream(
                 request = request,

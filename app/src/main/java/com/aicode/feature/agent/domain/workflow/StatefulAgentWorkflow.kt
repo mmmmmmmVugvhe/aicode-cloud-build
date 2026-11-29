@@ -514,16 +514,30 @@ class StatefulAgentWorkflow @Inject constructor(
                 if (taskSucceeded) subagentGuard = subagentGuard.recordSuccessfulTaskCreation()
                 if (!taskSucceeded && state.subagentNudgeEnabled) {
                     outcomes.filterNot { it.isError }.forEach { outcome ->
-                        if (outcome.call.name == "readFile") {
-                            val result = runCatching {
-                                kotlinx.serialization.json.Json.parseToJsonElement(outcome.result).jsonObject
-                            }.getOrNull()
-                            val path = (result?.get("data") as? kotlinx.serialization.json.JsonObject)
-                                ?.get("path")?.jsonPrimitive?.contentOrNull
-                                ?: outcome.call.arguments["path"]?.jsonPrimitive?.contentOrNull
-                                ?: outcome.call.arguments["args"]?.jsonPrimitive?.contentOrNull
-                            if (path != null) subagentGuard = subagentGuard.recordSuccessfulRead(path)
+                        // 不只 readFile：把 search/list/Bash/terminal/读写工具的成功结果也折算成工作模块，
+                        // 否则 DeepSeek 惯用的 search/list/Bash 探索永远不触发派遣提醒。
+                        val candidates = LinkedHashSet<String>()
+                        val args = outcome.call.arguments
+                        val arg = { key: String -> args[key]?.jsonPrimitive?.contentOrNull }
+                        when (outcome.call.name) {
+                            "readFile", "viewImage", "editFile", "writeFile", "sendFile" ->
+                                arg("path")?.let(candidates::add)
+                            "list" -> arg("args")?.split(Regex("\\s+"))
+                                ?.firstOrNull { it.isNotBlank() && !it.startsWith("-") }?.let(candidates::add)
+                            "search" -> Regex("((?:/|~/)[^\\s:\"']+):\\d+").findAll(outcome.result).take(20)
+                                .forEach { candidates.add(it.groupValues[1]) }
+                            "Bash", "terminal" -> arg("command")?.let { cmd ->
+                                Regex("((?:/|~/)[^\\s:\"'|>&;]+)").findAll(cmd).take(20)
+                                    .forEach { candidates.add(it.groupValues[1]) }
+                            }
                         }
+                        val result = runCatching {
+                            kotlinx.serialization.json.Json.parseToJsonElement(outcome.result).jsonObject
+                        }.getOrNull()
+                        ((result?.get("data") as? kotlinx.serialization.json.JsonObject)
+                            ?.get("path") as? kotlinx.serialization.json.JsonPrimitive)?.contentOrNull
+                            ?.let(candidates::add)
+                        candidates.forEach { subagentGuard = subagentGuard.recordSuccessfulRead(it) }
                     }
                 }
                 newState = state.copy(

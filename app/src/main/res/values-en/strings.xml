@@ -56,7 +56,7 @@
     <string name="subagent_card_status_dispatched">Dispatched</string>
     <string name="subagent_card_status_running">Running</string>
     <string name="subagent_card_progress_updated">Progress: %1$s</string>
-    <string name="subagent_card_status_completed">Completed</string>
+    <string name="subagent_card_status_completed">Turn finished</string>
     <string name="subagent_card_status_failed">Failed</string>
     <string name="subagent_card_status_stopped">Stopped</string>
     <string name="subagent_card_expand">Show full summary</string>
@@ -2409,4 +2409,5 @@
     <string name="plugin_web_workspace_refresh">Refresh page</string>
     <string name="plugin_web_workspace_close">Close page</string>
     <string name="plugin_web_workspace_operation_failed">Operation failed. Return to the plugin to check the instance and try again.</string>
+    <string name="plugin_web_workspace_label_copy">Copy %1$s</string>
 </resources>

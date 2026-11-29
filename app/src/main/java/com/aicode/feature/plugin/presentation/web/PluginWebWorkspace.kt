@@ -35,7 +35,9 @@ internal data class PluginWebWorkspaceState(
     val focusId: Int? = null,
     val focused: Boolean = false,
     val pendingDeletionIds: List<Int> = emptyList(),
-    val deletionErrors: Map<Int, String> = emptyMap()
+    val deletionErrors: Map<Int, String> = emptyMap(),
+    /** 插件为每个实例推送的简短文字（如接码号码/验证码），显示在实例标题旁，点按复制。 */
+    val labels: Map<Int, String> = emptyMap()
 )
 
 internal object PluginWebWorkspace {
@@ -113,8 +115,10 @@ internal object PluginWebWorkspace {
         request: PluginWebWorkspaceRequest
     ): JsonObject {
         val ids = request.instances.map { it.instanceId }
+        val previous = mutableState.value
+        val carried = if (previous.pluginId == pluginId) previous.labels.filterKeys { it in ids } else emptyMap()
         mutableState.value = PluginWebWorkspaceState(pluginId, pageKey, ids, request.columns,
-            request.focusId ?: ids.first(), focused = request.focusId != null)
+            request.focusId ?: ids.first(), focused = request.focusId != null, labels = carried)
         updateCleanupState(context, pluginId)
         context.startActivity(Intent(context, PluginWebWorkspaceActivity::class.java)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP))
@@ -185,6 +189,19 @@ internal object PluginWebWorkspace {
     fun columns(columns: Int) {
         require(columns in 2..4)
         mutableState.value = mutableState.value.copy(columns = columns, focused = false)
+    }
+
+    /** 插件推送实例旁文字（如接码号码/验证码）；空串清除，超长截断，只作用于当前可见实例。 */
+    fun setLabels(pluginId: String, updates: Map<Int, String>) {
+        val current = mutableState.value
+        if (current.pluginId != pluginId) return
+        val next = current.labels.toMutableMap()
+        updates.forEach { (id, raw) ->
+            if (id !in current.instanceIds) return@forEach
+            val text = raw.trim().take(MAX_LABEL)
+            if (text.isEmpty()) next.remove(id) else next[id] = text
+        }
+        if (next != current.labels) mutableState.value = current.copy(labels = next)
     }
 
     fun attach(context: Context, pluginId: String, instanceId: Int, parent: ViewGroup) {
@@ -414,7 +431,8 @@ internal object PluginWebWorkspace {
         if (current.pluginId != pluginId) return
         val remaining = current.instanceIds - ids.toSet()
         mutableState.value = current.copy(instanceIds = remaining,
-            focusId = current.focusId?.takeIf { it in remaining } ?: remaining.firstOrNull())
+            focusId = current.focusId?.takeIf { it in remaining } ?: remaining.firstOrNull(),
+            labels = current.labels.filterKeys { it in remaining })
     }
 
     private fun restore(context: Context, pluginId: String, id: Int): PluginWebWorkspaceInstance? {
@@ -473,5 +491,6 @@ internal object PluginWebWorkspace {
     private fun key(pluginId: String, id: Int) = PluginWebWorkspaceRules.profileName(pluginId, id)
     private fun idsJson(ids: List<Int>) = JsonArray(ids.map(::JsonPrimitive))
     private const val MAX_CACHED = 32
+    private const val MAX_LABEL = 64
     private const val PREFS = "plugin_web_workspace"
 }

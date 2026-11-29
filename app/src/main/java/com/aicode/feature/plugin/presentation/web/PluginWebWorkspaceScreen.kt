@@ -1,6 +1,7 @@
 package com.aicode.feature.plugin.presentation.web
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
@@ -13,16 +14,23 @@ import androidx.compose.material.icons.filled.Fullscreen
 import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.ClipEntry
+import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import android.content.ClipData
 import com.aicode.R
 import com.aicode.core.theme.Radius
 import com.aicode.core.theme.Spacing
+import kotlinx.coroutines.launch
 
 @Composable
 internal fun PluginWebWorkspaceScreen(onBack: () -> Unit, onCommand: (String, List<Int>) -> Unit) {
@@ -130,7 +138,7 @@ private fun WorkspacePages(state: PluginWebWorkspaceState, onCommand: (String, L
                 Row(Modifier.fillMaxWidth().height(tileHeight), horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
                     row.forEach { id ->
                         key(state.pluginId, id) {
-                            WorkspaceTile(state.pluginId, id, !state.focused, Modifier.weight(1f), onCommand, onDelete)
+                            WorkspaceTile(state.pluginId, id, !state.focused, state.labels[id].orEmpty(), Modifier.weight(1f), onCommand, onDelete)
                         }
                     }
                     repeat(columns - row.size) { Box(Modifier.weight(1f)) }
@@ -141,16 +149,18 @@ private fun WorkspacePages(state: PluginWebWorkspaceState, onCommand: (String, L
 }
 
 @Composable
-private fun WorkspaceTile(pluginId: String, id: Int, preview: Boolean, modifier: Modifier,
+private fun WorkspaceTile(pluginId: String, id: Int, preview: Boolean, label: String, modifier: Modifier,
                           onCommand: (String, List<Int>) -> Unit, onDelete: (Int) -> Unit) {
     var menu by remember { mutableStateOf(false) }
+    val clipboard = LocalClipboard.current
+    val scope = rememberCoroutineScope()
     Surface(modifier, shape = RoundedCornerShape(Radius.mdLarge),
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
         color = MaterialTheme.colorScheme.surfaceContainerLow) {
         Column {
             Row(Modifier.fillMaxWidth().height(40.dp).padding(start = Spacing.sm),
                 verticalAlignment = Alignment.CenterVertically) {
-                Row(Modifier.weight(1f).fillMaxHeight().clickable(enabled = preview,
+                Row(Modifier.fillMaxHeight().clickable(enabled = preview,
                     onClickLabel = stringResource(R.string.plugin_web_workspace_focus)
                 ) { PluginWebWorkspace.focus(id) }, verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(Spacing.xs)) {
@@ -158,6 +168,27 @@ private fun WorkspaceTile(pluginId: String, id: Int, preview: Boolean, modifier:
                         else stringResource(R.string.plugin_web_workspace_instance, id + 1),
                         style = MaterialTheme.typography.labelMedium)
                     if (preview) Icon(Icons.Default.Fullscreen, null, Modifier.size(14.dp))
+                }
+                Spacer(Modifier.width(Spacing.xs))
+                if (label.isNotEmpty()) {
+                    Row(Modifier.weight(1f).clip(RoundedCornerShape(6.dp))
+                        .background(MaterialTheme.colorScheme.primaryContainer)
+                        .clickable(onClickLabel = stringResource(R.string.plugin_web_workspace_label_copy, label)) {
+                            scope.launch {
+                                clipboard.setClipEntry(ClipEntry(ClipData.newPlainText("plugin-web-label", label)))
+                            }
+                        }
+                        .padding(horizontal = Spacing.xs, vertical = 2.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(label, Modifier.weight(1f), style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                            maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Icon(Icons.Outlined.ContentCopy, null, Modifier.size(12.dp),
+                            tint = MaterialTheme.colorScheme.onPrimaryContainer)
+                    }
+                } else {
+                    Spacer(Modifier.weight(1f))
                 }
                 Box {
                     IconButton(onClick = { menu = true }, modifier = Modifier.size(36.dp)) {

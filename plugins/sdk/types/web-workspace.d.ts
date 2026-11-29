@@ -31,6 +31,12 @@ export interface WebWorkspaceCommandResult {
   cleanupPendingInstanceIds?: number[];
 }
 
+/** 插件为网页工作台实例推送的旁注文字（如接码号码/验证码）；宿主显示在标题旁，点按复制。 */
+export interface WebWorkspaceLabelOptions {
+  /** 实例编号（0..15）→ 文字；空串表示清除，宿主侧超长截断。 */
+  labels: Record<number, string>;
+}
+
 export interface WebWorkspaceChanged {
   action: 'opened' | 'refreshed' | 'closed' | 'deleted' | 'focused';
   instanceIds: number[];

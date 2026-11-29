@@ -14,7 +14,7 @@
 
 export type { JsonObject, JsonPrimitive, JsonValue } from './common';
 import type { WebWorkspaceChanged, WebWorkspaceCommandOptions, WebWorkspaceCommandResult,
-  WebWorkspaceOptions, WebWorkspaceResult } from './web-workspace';
+  WebWorkspaceLabelOptions, WebWorkspaceOptions, WebWorkspaceResult } from './web-workspace';
 export type * from './web-workspace';
 
 /** 宿主失败时 reject 的错误；`code` 为稳定错误码，例如 `FILE_EXISTS`、`STALE_CONTEXT`。 */
@@ -825,6 +825,8 @@ export interface AicodeBridge {
     workspace(options: WebWorkspaceOptions): Promise<WebWorkspaceResult>;
     /** refresh/close 保留登录；delete 移除槽位，reset 由插件保留槽位。delete/reset 立即隔离旧 Profile；被系统占用的旧资料延后安全启动清理。 */
     workspaceCommand(options: WebWorkspaceCommandOptions): Promise<WebWorkspaceCommandResult>;
+    /** 为实例推送旁注文字（如接码号码/验证码），宿主显示在标题旁并支持点按复制；空串清除。 */
+    workspaceLabel(options: WebWorkspaceLabelOptions): Promise<{ ok: boolean }>;
     /** 打开一个具有独立进程和存储的原生网页实例。 */
     open(options: { instanceId: number; url: string; callbackScheme?: string }): Promise<{ opened: boolean }>;
     /** 刷新当前网页实例。 */

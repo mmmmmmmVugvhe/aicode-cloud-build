@@ -95,6 +95,18 @@ internal object PluginWebWorkspaceRules {
         val items = params["instanceIds"] as? JsonArray ?: invalid("instanceIds required")
         return items.map { instanceId(it as? JsonPrimitive) }.also(::requireIds)
     }
+
+    /** 解析 { labels: { "<id>": "<text>" } }，每个实例文字为字符串，空串表示清除。 */
+    fun labels(params: JsonObject): Map<Int, String> {
+        val obj = params["labels"] as? JsonObject ?: invalid("labels required")
+        return obj.map { (key, value) ->
+            val id = key.toIntOrNull() ?: invalid("invalid label instance id")
+            if (id !in 0 until PluginWebSessionBus.MAX_INSTANCES) invalid("invalid label instance id")
+            val text = (value as? JsonPrimitive)?.takeIf { it.isString }?.contentOrNull
+                ?: invalid("label text must be a string")
+            id to text
+        }.toMap()
+    }
 }
 
 private fun invalid(message: String): Nothing = throw PluginHostException("PARAM_INVALID", message)

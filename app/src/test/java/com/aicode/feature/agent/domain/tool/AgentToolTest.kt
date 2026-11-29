@@ -81,6 +81,7 @@ class AgentToolTest {
             agentDefinitionRepository = mockk(relaxed = true),
             aiProviderRepository = mockk(relaxed = true),
             subagentTierSettings = mockk(relaxed = true),
+            runStateStore = com.aicode.feature.agent.domain.session.AgentRunStateStore(),
             appContext = mockk(relaxed = true)
         )
 

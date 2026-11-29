@@ -9,6 +9,8 @@ import com.aicode.feature.agent.data.local.dao.ChatSessionDao
 import com.aicode.feature.agent.domain.model.AgentContext
 import com.aicode.feature.agent.domain.model.AgentMode
 import com.aicode.feature.agent.domain.model.ReasoningEffort
+import com.aicode.feature.agent.domain.session.AgentRunSnapshot
+import com.aicode.feature.agent.domain.session.AgentRunStateStore
 import com.aicode.feature.agent.domain.session.SessionUseCase
 import com.aicode.feature.agent.domain.subagent.AgentDefinition
 import com.aicode.feature.agent.domain.subagent.AgentDefinitionRepository
@@ -68,6 +70,7 @@ class TaskTool @Inject constructor(
     private val agentDefinitionRepository: AgentDefinitionRepository,
     private val aiProviderRepository: AIProviderRepository,
     private val subagentTierSettings: SubagentTierSettingsRepository,
+    private val runStateStore: AgentRunStateStore,
     @param:ApplicationContext private val appContext: Context
 ) : AbstractContextualTool() {
 
@@ -90,7 +93,7 @@ class TaskTool @Inject constructor(
         }
     }
 
-    override val description = "管理子代理：创建、发消息、读取结果、停止、删除、列出。子代理拥有独立上下文，按所选代理的工具集工作，不能嵌套创建子代理；全局最多同时运行 5 个（所有会话共享名额）。任务完成后会通知主会话，无需轮询；运行中也可能主动发消息。用 send 可追加指令或继续追问已完成的子代理。创建时可用 tier 按任务难度选择模型档位（light 只读探索与机械活 / standard 单文件修改与常规修复 / strong 跨模块重构与疑难排查）；档位是否可用取决于用户在设置里的配置，未配置时按继承处理。"
+    override val description = "把可独立并行的有界工作交给子代理（代码库探索/调研/批量定位/独立模块修改/独立验证），比主代理串行处理更快。**触发条件：任务涉及 ≥2 个彼此独立、边界清晰的模块或工作流时，本轮应优先实际调用 task 创建 1–2 个子任务，再并行推进主线**；简单、紧密耦合或强依赖的任务自己完成，不要只口头宣布分工。最小创建示例：{\"action\":\"create\",\"description\":\"短标题\",\"prompt\":\"目标/边界/交付标准\"}；用 tasks 数组可一次建多个。子代理有独立上下文，按所选代理的工具集工作，不能嵌套创建；全局最多同时运行 5 个（所有会话共享名额）。任务完成会通知主会话，无需轮询；运行中也可能主动发消息，用 send 可追加指令或继续追问。read/list 的 completed 只表示本轮流程结束，是否达成目标须核对 lastOutput；failed、stopped、unknown 不得当成成功。手动继续会启动新一轮，可用 startedAt/finishedAt 区分。创建时可用 tier 选档（light 只读探索/机械活 · standard 单文件修改/常规修复 · strong 跨模块重构/疑难排查），档位可用性取决于用户配置，未配置则继承。"
 
     /** tasks 数组中单个任务项的 JSON Schema */
     private val taskItemSchema: Map<String, Any> = mapOf(
@@ -538,6 +541,11 @@ class TaskTool @Inject constructor(
                 put("id", subSessionId)
                 put("title", sub.title)
                 put("updatedAt", last)
+                val run = runStateStore.snapshot(subSessionId)
+                put("state", subagentState(subSessionId in eventBus.activeSubSessionIds.value, run))
+                run?.error?.let { put("error", it) }
+                run?.startedAt?.let { put("startedAt", it) }
+                run?.finishedAt?.let { put("finishedAt", it) }
                 put("lastOutput", content)
             }
         )
@@ -609,14 +617,20 @@ class TaskTool @Inject constructor(
     private suspend fun listSubagents(context: AgentContext): ToolResult {
         val parentSessionId = context.sessionId ?: return ToolResult.Error("缺少会话上下文", "NO_SESSION")
         val subs = chatSessionDao.getSubSessionsByParentOnce(parentSessionId)
-        val activeIds = eventBus.activeSubSessionIds.value
+        val runs = runStateStore.states.value
+        val activeIds = eventBus.activeSubSessionIds.value +
+            runs.values.filter { it.running }.map { it.sessionId }
 
         val jsonArray = buildJsonArray {
             subs.forEach { entity ->
                 addJsonObject {
                     put("id", entity.id)
                     put("title", entity.title)
-                    put("state", if (entity.id in activeIds) "running" else "completed")
+                    val run = runs[entity.id]
+                    put("state", subagentState(entity.id in activeIds, run))
+                    run?.error?.let { put("error", it) }
+                    run?.startedAt?.let { put("startedAt", it) }
+                    run?.finishedAt?.let { put("finishedAt", it) }
                     put("createdAt", entity.createdAt)
                     put("updatedAt", entity.updatedAt)
                 }
@@ -632,4 +646,7 @@ class TaskTool @Inject constructor(
             }
         )
     }
+
+    private fun subagentState(active: Boolean, run: AgentRunSnapshot?): String =
+        SubagentRunState.resolve(active, run)
 }

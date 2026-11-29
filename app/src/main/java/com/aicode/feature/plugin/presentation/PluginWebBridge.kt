@@ -405,6 +405,10 @@ class PluginWebBridge(
                 PluginHostPaths.requireString(params, "command"),
                 PluginWebWorkspaceRules.commandIds(params)
             )
+            "webView.workspaceLabel" -> {
+                PluginWebWorkspace.setLabels(page.pluginId, PluginWebWorkspaceRules.labels(params))
+                buildJsonObject { put("ok", true) }
+            }
             "webView.open" -> {
                 val instanceId = (params["instanceId"] as? JsonPrimitive)?.intOrNull ?: -1
                 val url = (params["url"] as? JsonPrimitive)?.contentOrNull.orEmpty()
