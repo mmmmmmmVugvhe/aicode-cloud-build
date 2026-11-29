@@ -23,8 +23,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
-import kotlinx.serialization.encodeToString
-import kotlinx.serialization.json.Json
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicInteger
@@ -53,7 +51,6 @@ class TeamRuntime @Inject constructor(
         cleanupScope.launch { try { stopChildren(run) } finally { endCleanup(run.id) } }
     }
     private var cancelAndJoin: (suspend (String) -> Unit)? = null
-    private val json = Json { prettyPrint = false; encodeDefaults = true }
     val runs get() = repository.runs
 
     fun attachCancellation(cancel: suspend (String) -> Unit) { cancelAndJoin = cancel }
@@ -66,10 +63,7 @@ class TeamRuntime @Inject constructor(
         run.status != TeamStatus.COMPLETED && run.status != TeamStatus.STOPPED &&
             (sessionId == run.rootSessionId || sessionId == run.coordinatorSessionId || sessionId in run.dispatchedSessionIds)
     }
-    fun canWake(sessionId: String): Boolean {
-        val run = owningRun(sessionId) ?: return true
-        return sessionId == run.rootSessionId || run.status == TeamStatus.RUNNING
-    }
+    fun canWake(sessionId: String): Boolean = TeamSessionPolicy.canWake(owningRun(sessionId), sessionId)
     fun isTeamChild(sessionId: String): Boolean = runs.value.any {
         sessionId == it.coordinatorSessionId || sessionId in it.dispatchedSessionIds || sessionId == it.finalReviewSessionId
     }
@@ -375,7 +369,7 @@ class TeamRuntime @Inject constructor(
     fun denial(tool: AgentTool, args: Map<String, kotlinx.serialization.json.JsonElement>, context: AgentContext): String? {
         val sessionId = context.sessionId ?: return null
         val known = owningRun(sessionId)
-        if (tool.name != "team" && known != null && sessionId != known.rootSessionId && known.status != TeamStatus.RUNNING) return "This team is paused or terminal; child execution is closed"
+        if (tool.name != "team" && known != null && sessionId != known.rootSessionId && !TeamSessionPolicy.canWake(known, sessionId)) return "This team child is paused, finished, or no longer the active attempt"
         val participant = known?.takeIf { it.status !in terminal }
         val owned = participant ?: runs.value.firstOrNull { sameWorkspace(it, context) && holdsWorkspace(it) } ?: return null
         if (tool.name == "team") return null // TeamTool enforces caller/action and opt-in checks.
@@ -416,7 +410,7 @@ class TeamRuntime @Inject constructor(
         if (run == null) return if (context.teamPolicy?.enabled == true && context.mode != AgentMode.PLAN) {
             "Fast Team is explicitly enabled for this Raccoon provider. For a multi-part implementation you may use team(action=start, goal=...). A remains the user's main conversation; B coordinates and C works/reviews. Ordinary tasks remain appropriate for small requests. Never claim a team is accepted until team state is COMPLETED."
         } else null
-        if (id == run.coordinatorSessionId) return """You are B, the coordinator of team ${run.id}. You may inspect files but cannot modify files or execute commands. Use only team to create a DAG, inspect persisted state, decide matching reviewed artifacts, rework affected dependencies, request final_review and complete. Never use task or spawn another coordinator. The runtime dispatches bounded C sessions automatically. Every task needs explicit acceptance criteria in prompt. Set write_paths to an explicit relative scope for writable tasks; empty means fully read-only. Finish after planning while C works; you will be woken by relevant results. Read the state on each wake. Never accept based on a worker report alone: an independent completed passing JSON review, actual tool evidence, and matching artifact_version are mandatory. A rejected or failed review needs rework; preserve the issue details in the next task prompt/rework reason. All tasks accepted is only a milestone: request final_review then complete the same fingerprint with evidence. If blocked, report the concrete issue to A and do not spin. Current snapshot: ${json.encodeToString(run).take(24_000)}"""
+        if (id == run.coordinatorSessionId) return """You are B, the coordinator of team ${run.id}. You may inspect files but cannot modify files or execute commands. Use only team to create a DAG, inspect persisted state, decide matching reviewed artifacts, rework affected dependencies, request final_review and complete. Never use task or spawn another coordinator. The runtime dispatches bounded C sessions automatically. Every task needs explicit acceptance criteria in prompt. Set write_paths to an explicit relative scope for writable tasks; empty means fully read-only. Finish after planning while C works; you will be woken by relevant results. Read the state on each wake. Never accept based on a worker report alone: an independent completed passing JSON review, actual tool evidence, and matching artifact_version are mandatory. A rejected or failed review needs rework; preserve the issue details in the next task prompt/rework reason. All tasks accepted is only a milestone: request final_review then complete the same fingerprint with evidence. If blocked, report the concrete issue to A and do not spin. Current summary: revision=${run.revision}, status=${run.status}, accepted=${run.tasks.count { it.status == TeamTaskStatus.ACCEPTED }}/${run.tasks.size}. Call team(action=read) for valid compact JSON, team(action=read, task_id=...) for full bounded task evidence, or task_id=@final for the complete final review. Prefer narrow file/directory write scopes instead of the whole project."""
         if (id == run.rootSessionId) return """You are A for team ${run.id}. Keep talking with the user and use team(action=read/message/pause/resume/stop) for control. Do not perform competing workspace writes or ordinary task delegation. Only B changes task decisions. Paused/stopped teams never resume implicitly. Task completion is not final project acceptance. Current team status=${run.status}; accepted=${run.tasks.count { it.status == TeamTaskStatus.ACCEPTED }}/${run.tasks.size}; finalAccepted=${run.finalAccepted}."""
         return "You are C in team ${run.id}. Do only your assigned worker/reviewer task. No nested delegation. Report actual evidence and uncertainty; B decides acceptance. Independent reviewers and empty-write-scope tasks are read-only."
     }
