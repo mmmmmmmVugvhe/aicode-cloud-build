@@ -1,0 +1,89 @@
+package com.aicode.feature.agent.domain.team
+
+import java.io.File
+import java.nio.file.Files
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class TeamFingerprintScriptTest {
+    private fun command(root: File, vararg args: String): Pair<Int, String> {
+        val process = ProcessBuilder(*args).directory(root).redirectErrorStream(true).start()
+        val output = process.inputStream.bufferedReader().readText()
+        return process.waitFor() to output.trim()
+    }
+
+    private fun fingerprint(root: File, scopes: List<String>): String {
+        val (code, output) = command(root, "python3", "-c", TeamFingerprintScript.build(scopes))
+        assertEquals(output, 0, code)
+        assertTrue(output, output.matches(Regex("[0-9a-f]{64}")))
+        return output
+    }
+
+    private fun inRepository(test: (File) -> Unit) {
+        val root = Files.createTempDirectory("team-artifact-").toFile()
+        try {
+            assertEquals(0, command(root, "git", "init", "-q").first)
+            File(root, ".gitignore").writeText("generated/\nunrelated/\n")
+            test(root)
+        } finally {
+            root.deleteRecursively()
+        }
+    }
+
+    @Test fun ignoredFilesInsideDeclaredScopeInvalidateReview() = inRepository { root ->
+        val output = File(root, "generated/output.txt").apply { parentFile.mkdirs(); writeText("first") }
+        val first = fingerprint(root, listOf("generated"))
+        output.writeText("second")
+        val second = fingerprint(root, listOf("generated"))
+        assertNotEquals(first, second)
+        output.delete()
+        assertNotEquals(second, fingerprint(root, listOf("generated")))
+    }
+
+    @Test fun ignoredUnrelatedOutputDoesNotInvalidateDeclaredArtifact() = inRepository { root ->
+        File(root, "generated").mkdirs()
+        val first = fingerprint(root, listOf("generated"))
+        File(root, "unrelated/log.txt").apply { parentFile.mkdirs(); writeText("unrelated") }
+        assertEquals(first, fingerprint(root, listOf("generated")))
+    }
+
+    @Test fun trackedDeletionAndScopedSymlinkChangesAreVisible() = inRepository { root ->
+        val tracked = File(root, "tracked.txt").apply { writeText("tracked") }
+        assertEquals(0, command(root, "git", "add", "tracked.txt").first)
+        val before = fingerprint(root, emptyList())
+        tracked.delete()
+        assertNotEquals(before, fingerprint(root, emptyList()))
+        File(root, "generated").mkdirs()
+        val link = File(root, "generated/link").toPath()
+        Files.createSymbolicLink(link, File("one").toPath())
+        val firstLink = fingerprint(root, listOf("generated"))
+        Files.delete(link)
+        Files.createSymbolicLink(link, File("two").toPath())
+        assertNotEquals(firstLink, fingerprint(root, listOf("generated")))
+    }
+
+    @Test fun scopeEncodingCannotTurnNamesIntoPythonCode() = inRepository { root ->
+        val name = "generated'雪"
+        File(root, name).mkdirs()
+        File(root, "$name/a.txt").writeText("safe")
+        assertTrue(fingerprint(root, listOf(name)).isNotBlank())
+        assertFalse(File(root, "injected").exists())
+    }
+
+    @Test fun directoriesLinkedOutsideWorkspaceAreRejected() = inRepository { root ->
+        val outside = Files.createTempDirectory("team-external-").toFile()
+        try {
+            Files.createSymbolicLink(File(root, "external").toPath(), outside.toPath())
+            val (code, _) = command(root, "python3", "-c", TeamFingerprintScript.build(listOf("external")))
+            assertNotEquals(0, code)
+        } finally { outside.deleteRecursively() }
+    }
+
+    @Test(expected = IllegalArgumentException::class)
+    fun parentTraversalIsRejectedBeforeCommandConstruction() {
+        TeamFingerprintScript.build(listOf("../outside"))
+    }
+}

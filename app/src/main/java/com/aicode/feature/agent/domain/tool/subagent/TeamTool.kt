@@ -3,6 +3,7 @@ package com.aicode.feature.agent.domain.tool.subagent
 import com.aicode.feature.agent.domain.model.AgentContext
 import com.aicode.feature.agent.domain.team.TeamRuntime
 import com.aicode.feature.agent.domain.team.TeamTaskInput
+import com.aicode.feature.agent.domain.team.TeamProtocolView
 import com.aicode.feature.agent.domain.tool.AbstractContextualTool
 import com.aicode.feature.agent.domain.tool.ParameterType
 import com.aicode.feature.agent.domain.tool.ToolCapability
@@ -16,7 +17,7 @@ import javax.inject.Inject
 /** The only mutation interface for durable A → B → C teams. Caller identity comes from context. */
 class TeamTool @Inject constructor(private val runtime: TeamRuntime) : AbstractContextualTool() {
     override val name = "team"
-    override val description = "Opt-in Raccoon Fast Team. A starts/reads/messages/pauses/resumes/stops. Only the assigned B plans a bounded DAG, decides independently reviewed matching versions, requests final_review and completes. Runtime dispatches C; never spawn nested agents manually. Empty write_paths means read-only. Read actual persisted status; completed sessions are not accepted work."
+    override val description = "Opt-in Raccoon team: A starts/reads/messages/pauses/resumes/stops; assigned B plans, reworks, decides reviewed versions, requests final_review, completes. Runtime dispatches bounded C tasks. Empty write_paths = read-only. Read is compact; read with task_id gets evidence. Completion is not acceptance; a matching passing independent review is mandatory."
     override val capabilities = setOf(ToolCapability.MODIFY_SESSION_STATE)
     override fun effectiveCapabilities(args: Map<String, JsonElement>) =
         if (args["action"]?.jsonPrimitive?.content == "read") emptySet() else capabilities
@@ -33,7 +34,7 @@ class TeamTool @Inject constructor(private val runtime: TeamRuntime) : AbstractC
                 "tier" to mapOf("type" to "string", "enum" to listOf("light", "standard", "strong"))
             ), "required" to listOf("id", "title", "prompt", "dependencies", "write_paths")
         )),
-        ToolParameter("task_id", ParameterType.STRING, "Task to decide/rework", false),
+        ToolParameter("task_id", ParameterType.STRING, "Task to decide/rework; read with task_id gets task evidence; @final gets full final review", false),
         ToolParameter("accept", ParameterType.BOOLEAN, "Explicit B decision after independent review", false),
         ToolParameter("reason", ParameterType.STRING, "Decision, rework or control reason", false),
         ToolParameter("evidence", ParameterType.STRING, "Concrete acceptance evidence", false),
@@ -71,7 +72,13 @@ class TeamTool @Inject constructor(private val runtime: TeamRuntime) : AbstractC
                     else -> error("Unknown team action: $action")
                 }
             }
-            ToolResult.Success(json.parseToJsonElement(json.encodeToString(run)))
+            val taskId = if (action == "read") text("task_id").takeIf { it.isNotBlank() } else null
+            val view = json.parseToJsonElement(json.encodeToString(TeamProtocolView.project(run, taskId))).jsonObject
+            ToolResult.Success(JsonObject(view + mapOf(
+                "view" to JsonPrimitive(if (taskId == null) "compact" else "task_evidence"),
+                "total_tasks" to JsonPrimitive(run.tasks.size),
+                "complete_evidence_persisted" to JsonPrimitive(true)
+            )))
         } catch (cancelled: CancellationException) { throw cancelled }
         catch (error: Exception) { ToolResult.Error(error.message ?: "Team operation failed", "TEAM_OPERATION_REJECTED") }
     }
