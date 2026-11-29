@@ -1,0 +1,80 @@
+package com.aicode.feature.agent.domain.team
+
+import kotlinx.serialization.Serializable
+
+@Serializable
+enum class TeamStatus { RUNNING, PAUSED, STOPPED, COMPLETED }
+
+@Serializable
+enum class TeamTaskStatus { PENDING, RUNNING, AWAITING_REVIEW, ACCEPTED, FAILED, BLOCKED }
+
+@Serializable
+data class TeamEvent(
+    val revision: Int,
+    val type: String,
+    val at: Long,
+    val taskId: String? = null,
+    val sessionId: String? = null,
+    val reason: String = ""
+)
+
+@Serializable
+data class TeamTask(
+    val id: String,
+    val title: String,
+    val prompt: String,
+    val dependencies: List<String> = emptyList(),
+    val writePaths: List<String> = emptyList(),
+    val tier: String = "standard",
+    val readOnly: Boolean = true,
+    val status: TeamTaskStatus = TeamTaskStatus.PENDING,
+    val attempt: Int = 0,
+    val sessionId: String? = null,
+    val reviewSessionId: String? = null,
+    val output: String = "",
+    val executionEvidence: String = "",
+    val evidence: String = "",
+    val artifactVersion: String = "",
+    val reviewOutput: String = "",
+    val reviewVersion: String = "",
+    val feedback: String = "",
+    val decisionReason: String = "",
+    val model: String = "",
+    val reviewCompleted: Boolean = false,
+    val reviewSucceeded: Boolean = false,
+    val activeSessionId: String? = null
+)
+
+@Serializable
+data class TeamRun(
+    val id: String,
+    val rootSessionId: String,
+    val coordinatorSessionId: String,
+    val goal: String,
+    val providerId: String = "",
+    val model: String = "",
+    val workspacePath: String = "",
+    val mode: String = "BUILD",
+    val backendInstanceId: String = "",
+    val revision: Int = 1,
+    val status: TeamStatus = TeamStatus.RUNNING,
+    val maxParallel: Int = 3,
+    val maxAttempts: Int = 3,
+    val maxTasks: Int = 24,
+    val maxDispatches: Int = 60,
+    val dispatchCount: Int = 0,
+    val tasks: List<TeamTask> = emptyList(),
+    val createdAt: Long,
+    val updatedAt: Long,
+    val events: List<TeamEvent> = emptyList(),
+    val dispatchedSessionIds: List<String> = emptyList(),
+    val finalReviewSessionId: String? = null,
+    val finalReviewOutput: String = "",
+    val finalReviewVersion: String = "",
+    val finalReviewCompleted: Boolean = false,
+    val finalReviewSucceeded: Boolean = false,
+    val finalAccepted: Boolean = false,
+    val finalEvidence: String = "",
+    val finalReviewActive: Boolean = false,
+    val finalReviewNeedsConfirmation: Boolean = false
+)

@@ -63,6 +63,7 @@ import com.aicode.core.watch.asDirtySignal
 import com.aicode.feature.agent.domain.subagent.SubAgentDigester
 import com.aicode.feature.agent.domain.subagent.SubAgentDigest
 import com.aicode.feature.agent.domain.subagent.SubAgentEventType
+import com.aicode.feature.agent.domain.team.TeamRun
 import com.aicode.feature.agent.domain.workflow.AgentWorkflow
 import com.aicode.feature.agent.domain.workflow.AgentWorkflowRegistry
 import com.aicode.feature.agent.domain.workflow.WorkflowDescriptor
@@ -250,6 +251,9 @@ class AIAgentViewModel @Inject constructor(
     val completedSessions: StateFlow<Set<String>> = agentRunManager.completedSessions
 
     val subAgentCards: StateFlow<Map<String, SubAgentCardState>> = agentRunManager.subAgentCards
+
+    val teamRuns: StateFlow<List<TeamRun>> = agentRunManager.teamRuns
+    val teamControlError: StateFlow<String?> = agentRunManager.teamControlError
 
     val agentState: StateFlow<AgentUIState> = combine(
         _currentSessionId,
@@ -1775,6 +1779,22 @@ class AIAgentViewModel @Inject constructor(
      */
     fun stopAgentSession(sessionId: String) {
         agentRunManager.stopAgentSession(sessionId)
+    }
+
+    fun clearTeamControlError() {
+        agentRunManager.clearTeamControlError()
+    }
+
+    fun pauseTeam(id: String) {
+        agentRunManager.pauseTeam(id)
+    }
+
+    fun resumeTeam(id: String) {
+        agentRunManager.resumeTeam(id)
+    }
+
+    fun stopTeam(id: String) {
+        agentRunManager.stopTeam(id)
     }
 
     // region 会话管理

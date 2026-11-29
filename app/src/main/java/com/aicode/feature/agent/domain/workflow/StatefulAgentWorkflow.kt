@@ -88,6 +88,7 @@ import kotlinx.serialization.json.longOrNull
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Inject
+import com.aicode.feature.agent.domain.team.TeamRuntime
 
 /**
  * 阶段三重构 (完全版)：基于不可变状态 (Immutable State) 与 MVI 架构的 Agent 工作流引擎。
@@ -116,7 +117,8 @@ class StatefulAgentWorkflow @Inject constructor(
     private val eventInjector: AgentEventInjector,
     private val fileAccess: FileAccessProvider,
     private val pluginHookDispatcher: PluginHookDispatcher,
-    @param:ApplicationContext private val appContext: Context
+    @param:ApplicationContext private val appContext: Context,
+    private val teamRuntime: TeamRuntime? = null
 ) : AgentWorkflow {
 
     private companion object {
@@ -1235,7 +1237,11 @@ class StatefulAgentWorkflow @Inject constructor(
                         val run: suspend () -> ToolRunResult = {
                             val delegation = delegations[toolCall.id]
                             val tool = toolRegistry.getTool(toolCall.name)
-                            if (delegation != null) {
+                            val denial = tool?.let { teamRuntime?.denial(it, toolCall.arguments, currentContext) }
+                                ?: if (toolCall.name != "team" && toolCalls.any { it.name == "team" && it.arguments["action"]?.jsonPrimitive?.contentOrNull != "read" }) "Run team control separately from other tools" else null
+                            if (denial != null) {
+                                ToolRunResult(ToolResult.Error(denial, "TEAM_BOUNDARY_DENIED").toTransportString(), true)
+                            } else if (delegation != null) {
                                 runToolDelegate(delegation, hookRunId, toolCall, sendEvent)
                             } else if (tool is StreamingAgentTool) {
                                 runToolStream(tool, toolCall, currentContext, sendEvent)
@@ -1490,6 +1496,9 @@ class StatefulAgentWorkflow @Inject constructor(
         if (tool == null) {
             return ToolRunResult(ToolResult.Error("工具 $name 不存在", "TOOL_NOT_FOUND").toTransportString(), true)
         }
+        teamRuntime?.denial(tool, toolCall.arguments, context)?.let {
+            return ToolRunResult(ToolResult.Error(it, "TEAM_BOUNDARY_DENIED").toTransportString(), true)
+        }
         return try {
             // 工具实现在此被调用；工作流本身在主线程收集，故统一切到 IO——避免远程模式下工具里的
             // 同步文件/网络 IO 阻塞主线程。依赖主线程的工具（浏览器）在自身实现内已切回 Main。
@@ -1679,6 +1688,11 @@ class StatefulAgentWorkflow @Inject constructor(
         context: AgentContext,
         onEvent: suspend (AgentEvent) -> Unit
     ): ToolRunResult {
+        (tool as? AgentTool)?.let { agentTool ->
+            teamRuntime?.denial(agentTool, toolCall.arguments, context)?.let {
+                return ToolRunResult(ToolResult.Error(it, "TEAM_BOUNDARY_DENIED").toTransportString(), true)
+            }
+        }
         return try {
             // 同 runToolSync：流式工具也可能在主线程收集上下文里被驱动，统一切 IO。
             withContext(Dispatchers.IO) {

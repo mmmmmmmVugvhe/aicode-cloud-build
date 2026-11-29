@@ -1,11 +1,10 @@
 package com.aicode.feature.agent.domain.subagent
 
-import com.aicode.core.util.FileLogger
-import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import javax.inject.Inject
@@ -63,8 +62,10 @@ data class SubAgentEvent(
 @Singleton
 class SubAgentEventBus @Inject constructor() {
 
-    private val _events = MutableSharedFlow<SubAgentEvent>(extraBufferCapacity = 64)
-    val events: SharedFlow<SubAgentEvent> = _events.asSharedFlow()
+    // There is one process-level consumer (AgentRunManager). Queue lifecycle events even
+    // before it subscribes; losing a SPAWNED/STOP_REQUESTED event strands a durable team.
+    private val eventQueue = Channel<SubAgentEvent>(Channel.UNLIMITED)
+    val events: Flow<SubAgentEvent> = eventQueue.receiveAsFlow()
 
     private val slotLock = Any()
 
@@ -139,11 +140,7 @@ class SubAgentEventBus @Inject constructor() {
                 }
             }
         }
-        // 缓冲满时丢弃事件会造成「子会话已建但永不启动」「父代理等不到完成通知」，
-        // 必须留痕便于排查（正常 5 个并发远够 64 的缓冲，出现即异常）。
-        if (!_events.tryEmit(event)) {
-            FileLogger.e(TAG, "事件缓冲已满，事件被丢弃: ${event.type} sub=${event.subSessionId}")
-        }
+        check(eventQueue.trySend(event).isSuccess) { "Sub-agent lifecycle queue is closed" }
     }
 
     companion object {

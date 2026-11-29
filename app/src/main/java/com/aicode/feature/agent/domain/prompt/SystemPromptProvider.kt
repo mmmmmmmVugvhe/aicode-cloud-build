@@ -271,6 +271,12 @@ class SystemPromptProvider @Inject constructor(
     }
 
     fun build(agentContext: AgentContext): String {
+        val base = buildBase(agentContext)
+        return agentContext.teamInstructions?.takeIf { it.isNotBlank() }
+            ?.let { "$base\n\n$it" } ?: base
+    }
+
+    private fun buildBase(agentContext: AgentContext): String {
         agentContext.agentDefinition?.let { return buildForSubAgent(it, agentContext) }
 
         if (PromptFragmentResolver.isBuiltinDisabled(customDir)) {
