@@ -246,6 +246,12 @@ internal object PluginWebWorkspace {
         }
     }
 
+    /** 该插件的网页工作台当前是否打开（用于在插件页后台时保留其轮询，让旁注能实时刷新）。 */
+    fun isOpenFor(pluginId: String): Boolean {
+        val current = mutableState.value
+        return current.pluginId == pluginId && current.instanceIds.isNotEmpty()
+    }
+
     private fun create(
         context: Context, pluginId: String, pageKey: String, id: Int, url: String, scheme: String
     ): Entry {

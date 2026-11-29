@@ -225,14 +225,16 @@ fun PluginWebPanelScreen(
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
                 Lifecycle.Event.ON_RESUME -> webView.onResume()
-                Lifecycle.Event.ON_PAUSE, Lifecycle.Event.ON_STOP -> webView.onPause()
+                Lifecycle.Event.ON_PAUSE, Lifecycle.Event.ON_STOP ->
+                    // 本插件的网页工作台开着时不暂停，保留页面轮询，让实例旁验证码旁注能实时刷新。
+                    if (!PluginWebWorkspace.isOpenFor(page.pluginId)) webView.onPause()
                 else -> Unit
             }
         }
         lifecycle.addObserver(observer)
         if (lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
             webView.onResume()
-        } else {
+        } else if (!PluginWebWorkspace.isOpenFor(page.pluginId)) {
             webView.onPause()
         }
         onDispose {
