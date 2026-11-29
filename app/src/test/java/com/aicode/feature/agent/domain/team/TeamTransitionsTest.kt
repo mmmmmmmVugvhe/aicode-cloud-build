@@ -120,8 +120,9 @@ class TeamTransitionsTest {
         var state = TeamTransitions.addTasks(run(), listOf(task("a", writePaths = listOf("src"), readOnly = false)))
         state = accept(state, "a", "final")
         assertThrows<IllegalArgumentException> { TeamTransitions.complete(state, "tree-a", "proof") }
-        state = TeamTransitions.startFinalReview(state, "final-review", "tree-a")
-        state = TeamTransitions.finish(state, "final-review", "{\"pass\":true}", true, "tree-a")
+        assertThrows<IllegalArgumentException> { TeamTransitions.startFinalReview(state, "final-review", "tree-a") }
+        state = TeamTransitions.startFinalReview(state, "whole-project-review", "tree-a")
+        state = TeamTransitions.finish(state, "whole-project-review", "{\"pass\":true}", true, "tree-a")
         assertThrows<IllegalArgumentException> { TeamTransitions.complete(state, "tree-a", "") }
         assertThrows<IllegalArgumentException> { TeamTransitions.complete(state, "tree-b", "proof") }
         state = TeamTransitions.complete(state, "tree-a", "Independent end-to-end verification")
