@@ -5,6 +5,7 @@ import com.aicode.feature.plugin.domain.PluginHostException
 import com.aicode.feature.plugin.domain.PluginHostPaths
 import com.aicode.feature.plugin.overlay.PluginOverlayException
 import com.aicode.feature.plugin.overlay.PluginOverlayManager
+import com.aicode.feature.plugin.presentation.web.PluginWebWorkspace
 import com.aicode.feature.workspace.domain.FileAccessProvider
 import com.aicode.feature.workspace.domain.PathHomeResolver
 import kotlinx.coroutines.CancellationException
@@ -125,6 +126,19 @@ class PluginHostApiDispatcher @Inject constructor(
                 PluginHostPaths.requireString(params, "path"),
                 PluginHostPaths.requireString(params, "base64")
             )
+            // 常驻 runtime 实时把每个工作台实例的号码/验证码推给宿主，显示在该实例标题旁。
+            "workspaceLabel" -> {
+                val labelsObj = params["labels"] as? JsonObject
+                    ?: throw PluginHostException("INVALID_ARGUMENT", "labels required")
+                val labels = labelsObj.mapNotNull { (k, v) ->
+                    val id = k.toIntOrNull() ?: return@mapNotNull null
+                    val text = (v as? JsonPrimitive)?.takeIf { it.isString }?.contentOrNull
+                        ?: return@mapNotNull null
+                    id to text
+                }.toMap()
+                PluginWebWorkspace.setLabels(pluginId, labels)
+                buildJsonObject { put("ok", true) }
+            }
 
             "app.isForeground" -> JsonPrimitive(overlayManager.isAppForeground())
             "app.info" -> systemService.appInfo(pluginId)
