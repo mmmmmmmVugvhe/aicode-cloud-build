@@ -1596,7 +1596,7 @@ class AgentRunManager @Inject constructor(
         if ((!teamStorageAvailable && sessionUseCase.getSessionById(sessionId)?.subagentType?.startsWith("team-") == true) || teamRuntime?.canWake(sessionId) == false) {
             streamingAssistantStore.finishRun(sessionId, runToken)
             subAgentEventBus.release(sessionId)
-            teamRuntime.onSessionFinished(sessionId, success = false, stopped = true, detail = "Team paused before request execution")
+            teamRuntime?.onSessionFinished(sessionId, success = false, stopped = true, detail = "Team paused before request execution")
             return@launch
         }
         coroutineContext[Job]?.let { sessionJobs[sessionId] = it }
