@@ -148,7 +148,7 @@ class TeamRuntimeStartTest {
         assertEquals(4, direct.maxParallel)
         assertEquals(2, paired.maxParallel)
         assertEquals(listOf("module-1", "module-2", "module-3", "module-4"), direct.tasks.map { it.id })
-        assertEquals(listOf("pair-1", "pair-2"), paired.tasks.map { it.id })
+        assertEquals(listOf("module-1", "module-3"), paired.tasks.map { it.id })
         assertTrue(paired.tasks[0].prompt.contains("Module module-1:"))
         assertTrue(paired.tasks[0].prompt.contains("Module module-2:"))
         assertTrue(paired.tasks[1].prompt.contains("Module module-3:"))

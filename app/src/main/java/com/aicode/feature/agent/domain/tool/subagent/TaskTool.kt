@@ -183,6 +183,10 @@ class TaskTool @Inject constructor(
             "del" -> deleteSubagent(args, context)
             "list" -> listSubagents(context)
             else -> ToolResult.Error("未知的 action：$action，支持：create / send / read / stop / del / list", "INVALID_ARGS")
+        }.also { result ->
+            if (result is ToolResult.Error) {
+                FileLogger.w(TAG, "task failed action=${action.take(40)} session=${context.sessionId} slots=${eventBus.activeCount}/${SubAgentEventBus.MAX_RUNNING}: ${result.toString().take(1000)}")
+            }
         }
     }
 

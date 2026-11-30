@@ -77,8 +77,12 @@ class TeamRepositoryTest {
     }
 
     @Test fun incompatibleAndCorruptRecordsAreQuarantinedWithoutHidingHealthyRuns() = runTest {
-        val healthy = TeamTransitions.create("healthy", "root", "coord", "goal", TeamExecutionPolicy.PROVIDER_ID)
-        TeamRepository(context).create(healthy)
+        val repository = TeamRepository(context)
+        val created = TeamTransitions.create("healthy", "root", "coord", "goal", TeamExecutionPolicy.PROVIDER_ID)
+        repository.create(created)
+        val healthy = repository.update(created.id) {
+            TeamTransitions.pause(it, "Already idle before restart")
+        }
         val future = json.parseToJsonElement(json.encodeToString(healthy.copy(id = "future"))).jsonObject +
             mapOf("future_field" to JsonPrimitive("not-understood"))
         record("future.json").writeText(JsonObject(future).toString())
