@@ -297,7 +297,7 @@ class TeamTransitionsTest {
         assertEquals(ReviewMode.FINAL_ONLY, state.reviewMode)
         assertEquals(6, state.maxParallel)
         assertEquals(6, TeamRun(
-            id = "legacy", rootSessionId = "root", coordinatorSessionId = "coord",
+            id = "legacy", rootSessionId = "root", coordinatorSessionId = "coord", goal = "legacy",
             createdAt = 1L, updatedAt = 1L
         ).maxParallel)
     }
