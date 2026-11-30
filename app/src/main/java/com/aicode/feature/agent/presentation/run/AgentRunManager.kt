@@ -311,7 +311,11 @@ class AgentRunManager @Inject constructor(
                 teamRuntime.onSessionFinished(sessionId, success = false, stopped = true, detail = "Cancelled before runner startup")
             }
         }
-        teamRuntime?.attachLiveSessions { sessionJobs.filterValues { it.isActive }.keys.toSet() + notificationStarts.pendingSessionIds() }
+        val liveSubagentSessions = {
+            sessionJobs.filterValues { it.isActive }.keys.toSet() + notificationStarts.pendingSessionIds()
+        }
+        subAgentEventBus.attachLiveSessions(liveSubagentSessions)
+        teamRuntime?.attachLiveSessions(liveSubagentSessions)
         teamRuntime?.attachSlotDiagnostics { FileLogger.i(TAG, it) }
         scope.launch { initializeTeamStorageSafely() }
         scope.launch {

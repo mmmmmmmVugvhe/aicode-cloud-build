@@ -78,6 +78,15 @@ class SubAgentEventBus @Inject constructor() {
     /** 已通过 [tryReserveSlots] 占住、尚未落到具体会话 id 上的名额数。 */
     @Volatile private var reservedSlots = 0
     private val pendingStartupIds = mutableSetOf<String>()
+    @Volatile private var liveSessions: (() -> Set<String>)? = null
+
+    fun attachLiveSessions(provider: () -> Set<String>) {
+        liveSessions = provider
+    }
+
+    private fun reconcileLiveSessions() {
+        liveSessions?.let { pruneOrphanedSessions(it()) }
+    }
     private val _slotRevision = MutableStateFlow(0L)
     /** Includes releases of anonymous reservations, which active-id observers cannot see. */
     val slotRevision: StateFlow<Long> = _slotRevision.asStateFlow()
@@ -109,6 +118,7 @@ class SubAgentEventBus @Inject constructor() {
      */
     fun tryReserveSlots(count: Int): Boolean {
         if (count <= 0) return true
+        reconcileLiveSessions()
         synchronized(slotLock) {
             val active = _activeSubSessionIds.value.size
             if (active + reservedSlots + count > MAX_RUNNING) return false
@@ -118,11 +128,14 @@ class SubAgentEventBus @Inject constructor() {
     }
 
     /** Restore a notification-driven child turn without taking a second slot for an active child. */
-    fun tryActivateSession(sessionId: String): Boolean = synchronized(slotLock) {
-        if (sessionId in _activeSubSessionIds.value) return@synchronized true
-        if (_activeSubSessionIds.value.size + reservedSlots >= MAX_RUNNING) return@synchronized false
-        _activeSubSessionIds.update { it + sessionId }
-        true
+    fun tryActivateSession(sessionId: String): Boolean {
+        reconcileLiveSessions()
+        return synchronized(slotLock) {
+            if (sessionId in _activeSubSessionIds.value) return@synchronized true
+            if (_activeSubSessionIds.value.size + reservedSlots >= MAX_RUNNING) return@synchronized false
+            _activeSubSessionIds.update { it + sessionId }
+            true
+        }
     }
 
     /** 归还 [tryReserveSlots] 占住但未用掉的名额（每个 SPAWNED 自动消耗一个）。 */

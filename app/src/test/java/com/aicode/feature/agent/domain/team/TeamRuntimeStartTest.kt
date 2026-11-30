@@ -196,8 +196,8 @@ class TeamRuntimeStartTest {
         assertEquals("sn-glm-5-3-flash", fixture.storedSessions.getValue(run.coordinatorSessionId).model)
         assertTrue(run.tasks.filter { it.activeSessionId != null }.all { fixture.storedSessions.getValue(it.activeSessionId!!).model == "sn-glm-5-3" })
         fixture.sessionCustomizations[ROOT] = TeamCustomization(workerParallelism = 1)
-        assertEquals(selected, fixture.runtime.read(run.id, ROOT).customization)
-        assertEquals(3, fixture.runtime.read(run.id, ROOT).maxParallel)
+        assertEquals(selected, fixture.records.value.single { it.id == run.id }.customization)
+        assertEquals(3, fixture.records.value.single { it.id == run.id }.maxParallel)
     }
 
     @Test
