@@ -25,7 +25,8 @@ class TeamWorkspaceConcurrencyTest {
     private fun run(
         vararg tasks: TeamTask,
         finalReview: Boolean = false,
-        finalReviewNeedsConfirmation: Boolean = false
+        finalReviewNeedsConfirmation: Boolean = false,
+        reviewMode: ReviewMode = ReviewMode.PER_TASK
     ) = TeamRun(
         id = "other",
         rootSessionId = "root",
@@ -33,6 +34,7 @@ class TeamWorkspaceConcurrencyTest {
         goal = "goal",
         workspacePath = "/workspace/project",
         backendInstanceId = "backend",
+        reviewMode = reviewMode,
         createdAt = 1L,
         updatedAt = 1L,
         tasks = tasks.toList(),
