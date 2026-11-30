@@ -17,14 +17,36 @@ class TeamExecutionPolicyTest {
             "{\"version\":[],\"enabled\":true}").forEach { assertFalse(it, parse(it).enabled) }
         val enabled = parse("{\"version\":1,\"enabled\":true}")
         assertTrue(enabled.enabled)
-        assertEquals(3, enabled.maxParallel)
+        assertEquals(ReviewMode.FINAL_ONLY, enabled.reviewMode)
+        assertEquals(6, enabled.maxParallel)
         assertEquals(40, enabled.maxDispatches)
     }
 
     @Test fun malformedOrOutOfBudgetPoliciesFailClosed() {
-        listOf("\"maxParallel\":4", "\"maxParallel\":0", "\"maxAttempts\":4", "\"maxDispatches\":61",
+        listOf("\"maxParallel\":7", "\"maxParallel\":0", "\"maxAttempts\":4", "\"maxDispatches\":61",
             "\"maxDispatches\":0", "\"maxParallel\":[]", "\"maxAttempts\":true").forEach { field ->
             assertFalse(field, parse("{\"version\":1,\"enabled\":true,$field}").enabled)
         }
+    }
+
+    @Test fun reviewModeAcceptsLooseNamesAndFallsBackToFinalOnly() {
+        mapOf(
+            "per-task" to ReviewMode.PER_TASK,
+            "PER_TASK" to ReviewMode.PER_TASK,
+            "final-only" to ReviewMode.FINAL_ONLY,
+            "Final_Only" to ReviewMode.FINAL_ONLY,
+            "none" to ReviewMode.NONE,
+            "NONE" to ReviewMode.NONE,
+            "unknown" to ReviewMode.FINAL_ONLY
+        ).forEach { (value, expected) ->
+            assertEquals(value, expected, parse("{\"version\":1,\"enabled\":true,\"reviewMode\":\"$value\"}").reviewMode)
+        }
+        assertEquals(ReviewMode.FINAL_ONLY, parse("{\"version\":1,\"enabled\":true,\"reviewMode\":[]}").reviewMode)
+    }
+
+    @Test fun acceptsSixParallelWorkers() {
+        val policy = parse("{\"version\":1,\"enabled\":true,\"maxParallel\":6}")
+        assertTrue(policy.enabled)
+        assertEquals(6, policy.maxParallel)
     }
 }

@@ -1797,6 +1797,10 @@ class AIAgentViewModel @Inject constructor(
         agentRunManager.stopTeam(id)
     }
 
+    fun dismissTeam(id: String) {
+        agentRunManager.dismissTeam(id)
+    }
+
     // region 会话管理
 
     /**

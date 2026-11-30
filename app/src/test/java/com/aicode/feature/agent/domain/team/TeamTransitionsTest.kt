@@ -8,12 +8,16 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class TeamTransitionsTest {
-    private fun run(maxParallel: Int = 3, maxAttempts: Int = 3, maxDispatches: Int = 40) =
-        TeamTransitions.create(
-            id = "team-1", rootSessionId = "root", coordinatorSessionId = "coord",
-            goal = "ship a bounded change", providerId = TeamExecutionPolicy.PROVIDER_ID,
-            maxParallel = maxParallel, maxAttempts = maxAttempts, maxDispatches = maxDispatches, now = 1L
-        )
+    private fun run(
+        maxParallel: Int = 3,
+        maxAttempts: Int = 3,
+        maxDispatches: Int = 40,
+        reviewMode: ReviewMode = ReviewMode.PER_TASK
+    ) = TeamTransitions.create(
+        id = "team-1", rootSessionId = "root", coordinatorSessionId = "coord",
+        goal = "ship a bounded change", providerId = TeamExecutionPolicy.PROVIDER_ID,
+        reviewMode = reviewMode, maxParallel = maxParallel, maxAttempts = maxAttempts, maxDispatches = maxDispatches, now = 1L
+    )
 
     private fun task(
         id: String,
@@ -191,28 +195,111 @@ class TeamTransitionsTest {
         TeamTransitions.validate(second)
     }
 
-    @Test fun readOnlyTasksCanRunConcurrentlyButWritableLeaseExcludesOtherWork() {
-        var state = TeamTransitions.addTasks(run(), listOf(
+    @Test fun readOnlyTasksOverlapWritersButConflictingWriteScopesRemainExclusive() {
+        var state = TeamTransitions.addTasks(run(maxParallel = 6), listOf(
             task("write", writePaths = listOf("src/a"), readOnly = false),
-            task("write-2", writePaths = listOf("src/a"), readOnly = false),
+            task("write-conflict", writePaths = listOf("src/a/feature"), readOnly = false),
+            task("write-independent", writePaths = listOf("src/b"), readOnly = false),
             task("read-1"), task("read-2")
         ))
         state = TeamTransitions.start(state, "write", "w1")
-        assertThrows<IllegalArgumentException> { TeamTransitions.start(state, "read-1", "r1") }
-        assertThrows<IllegalArgumentException> { TeamTransitions.start(state, "write-2", "w2") }
+        assertEquals(listOf("read-1", "read-2", "write-independent"), TeamTransitions.ready(state).map { it.id }.sorted())
+        state = TeamTransitions.start(state, "read-1", "r1")
+        state = TeamTransitions.start(state, "write-independent", "w2")
+        assertThrows<IllegalArgumentException> { TeamTransitions.start(state, "write-conflict", "w3") }
         state = TeamTransitions.finish(state, "w1", "changed tree", true, "v1")
         assertTrue(TeamTransitions.ready(state).any { it.id == "write" })
-        assertTrue(TeamTransitions.ready(state).none { it.id == "read-2" })
+        assertTrue(TeamTransitions.ready(state).any { it.id == "read-2" })
         val reviewer = TeamTransitions.start(state, "write", "review-1", review = true)
         val reviewed = TeamTransitions.finish(reviewer, "review-1", "{\"pass\":true,\"version\":\"v1\"}", true, "v1")
         state = TeamTransitions.decide(reviewed, "write", true, "accepted", "proof", "v1")
-        state = TeamTransitions.start(state, "read-1", "r1")
-        state = TeamTransitions.start(state, "read-2", "r2")
-        assertThrows<IllegalArgumentException> { TeamTransitions.start(state, "write-2", "w2") }
-        state = TeamTransitions.finish(state, "r1", "inspected", true)
-        state = TeamTransitions.finish(state, "r2", "inspected", true)
-        state = TeamTransitions.start(state, "write-2", "w2")
-        assertEquals(TeamTaskStatus.RUNNING, state.tasks.first { it.id == "write-2" }.status)
+        state = TeamTransitions.finish(state, "r1", "inspected", true, "v2")
+        state = TeamTransitions.finish(state, "w2", "changed independently", true, "v3")
+        state = TeamTransitions.start(state, "write-conflict", "w3")
+        assertEquals(TeamTaskStatus.RUNNING, state.tasks.first { it.id == "write-conflict" }.status)
+    }
+
+    @Test fun finalOnlyAndNoneLetBAcceptWorkersWithoutPerTaskReviewSessions() {
+        listOf(ReviewMode.FINAL_ONLY, ReviewMode.NONE).forEach { mode ->
+            var state = TeamTransitions.addTasks(run(reviewMode = mode), listOf(task("a")))
+            state = TeamTransitions.start(state, "a", "$mode-worker")
+            state = TeamTransitions.finish(state, "$mode-worker", "Implemented", true, "v1")
+            assertTrue(TeamTransitions.ready(state).isEmpty())
+            assertThrows<IllegalArgumentException> {
+                TeamTransitions.start(state, "a", "$mode-review", review = true)
+            }
+            state = TeamTransitions.decide(state, "a", true, "B verified the evidence", "worker checks", "v1")
+            assertEquals(TeamTaskStatus.ACCEPTED, state.tasks.single().status)
+            assertFalse(state.tasks.single().reviewCompleted)
+            TeamTransitions.validate(state)
+        }
+    }
+
+    @Test fun perTaskStillRequiresACompletedIndependentReview() {
+        var state = TeamTransitions.addTasks(run(), listOf(task("a")))
+        state = TeamTransitions.start(state, "a", "worker")
+        state = TeamTransitions.finish(state, "worker", "Implemented", true, "v1")
+        assertEquals(listOf("a"), TeamTransitions.ready(state).map { it.id })
+        assertThrows<IllegalArgumentException> {
+            TeamTransitions.decide(state, "a", true, "premature", "worker checks", "v1")
+        }
+    }
+
+    @Test fun finalOnlyStillRequiresIndependentFinalReview() {
+        var state = TeamTransitions.addTasks(run(reviewMode = ReviewMode.FINAL_ONLY), listOf(task("a")))
+        state = TeamTransitions.start(state, "a", "worker")
+        state = TeamTransitions.finish(state, "worker", "Implemented", true, "v1")
+        state = TeamTransitions.decide(state, "a", true, "verified", "task checks", "v1")
+        assertThrows<IllegalArgumentException> { TeamTransitions.complete(state, "v1", "premature") }
+        state = TeamTransitions.startFinalReview(state, "final-review", "v1")
+        state = TeamTransitions.finish(state, "final-review", "{\"pass\":true}", true, "v1")
+        state = TeamTransitions.complete(state, "v1", "final checks")
+        assertEquals(TeamStatus.COMPLETED, state.status)
+    }
+
+    @Test fun noneModeSkipsIndependentFinalReviewAndCompletesWithBEvidence() {
+        var state = TeamTransitions.addTasks(run(reviewMode = ReviewMode.NONE), listOf(task("a")))
+        state = TeamTransitions.start(state, "a", "worker")
+        state = TeamTransitions.finish(state, "worker", "Implemented", true, "v1")
+        state = TeamTransitions.decide(state, "a", true, "verified", "task checks", "v1")
+        assertThrows<IllegalArgumentException> { TeamTransitions.startFinalReview(state, "review", "v1") }
+        state = TeamTransitions.acceptFinalReview(state, "v1")
+        assertNull(state.finalReviewSessionId)
+        assertTrue(state.finalReviewSucceeded)
+        state = TeamTransitions.complete(state, "v1", "B verified the complete artifact")
+        assertEquals(TeamStatus.COMPLETED, state.status)
+        TeamTransitions.validate(state)
+    }
+
+    @Test fun stoppedRunsResumeAndMayReplaceTheCoordinator() {
+        var state = TeamTransitions.stop(run(), "stop")
+        state = TeamTransitions.resume(state, coordinatorSessionId = "replacement-coordinator")
+        assertEquals(TeamStatus.RUNNING, state.status)
+        assertEquals("replacement-coordinator", state.coordinatorSessionId)
+        assertThrows<IllegalArgumentException> { TeamTransitions.resume(state) }
+    }
+
+    @Test fun sixReadOnlyWorkersCanUseTheNewDefaultParallelBudget() {
+        var state = TeamTransitions.addTasks(run(maxParallel = 6), (1..6).map { task("read-$it") })
+        repeat(6) { index ->
+            state = TeamTransitions.start(state, "read-${index + 1}", "worker-$index")
+        }
+        assertEquals(6, state.tasks.count { it.activeSessionId != null })
+        assertTrue(TeamTransitions.ready(state).isEmpty())
+        TeamTransitions.validate(state)
+    }
+
+    @Test fun createDefaultsToFinalOnlyAndSixParallelWorkers() {
+        val state = TeamTransitions.create(
+            id = "defaults", rootSessionId = "root", coordinatorSessionId = "coord",
+            goal = "defaults", providerId = TeamExecutionPolicy.PROVIDER_ID
+        )
+        assertEquals(ReviewMode.FINAL_ONLY, state.reviewMode)
+        assertEquals(6, state.maxParallel)
+        assertEquals(6, TeamRun(
+            id = "legacy", rootSessionId = "root", coordinatorSessionId = "coord",
+            createdAt = 1L, updatedAt = 1L
+        ).maxParallel)
     }
 }
 

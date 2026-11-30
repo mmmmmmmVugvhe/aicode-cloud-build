@@ -191,6 +191,7 @@ class AgentRunManager @Inject constructor(
     fun pauseTeam(runId: String) = controlTeam { it.pause(runId) }
     fun resumeTeam(runId: String) = controlTeam { it.resume(runId) }
     fun stopTeam(runId: String) = controlTeam { it.stop(runId) }
+    fun dismissTeam(runId: String) = controlTeam { it.dismiss(runId) }
 
     private val sessionJobs = mutableMapOf<String, Job>()
     private val externalSessionIds: MutableSet<String> = ConcurrentHashMap.newKeySet()

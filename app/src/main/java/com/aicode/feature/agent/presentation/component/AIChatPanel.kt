@@ -1884,6 +1884,8 @@ fun AIChatPanel(
                     onPause = viewModel::pauseTeam,
                     onResume = viewModel::resumeTeam,
                     onStop = viewModel::stopTeam,
+                    onRebuildCoordinator = viewModel::resumeTeam,
+                    onDismiss = viewModel::dismissTeam,
                     forceCollapse = pendingPermission != null || pendingQuestion != null ||
                         planApproval != null || imeVisible,
                     onExpandedChange = { teamExpanded = it },

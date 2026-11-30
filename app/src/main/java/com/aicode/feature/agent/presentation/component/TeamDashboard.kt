@@ -74,6 +74,8 @@ internal fun TeamDashboard(
     onPause: (String) -> Unit,
     onResume: (String) -> Unit,
     onStop: (String) -> Unit,
+    onRebuildCoordinator: (String) -> Unit = {},
+    onDismiss: (String) -> Unit = {},
     modifier: Modifier = Modifier,
     forceCollapse: Boolean = false,
     onExpandedChange: (Boolean) -> Unit = {}
@@ -83,6 +85,15 @@ internal fun TeamDashboard(
     var confirmStop by rememberSaveable(team.id) { mutableStateOf(false) }
     val effectiveExpanded = expanded && !forceCollapse
     LaunchedEffect(effectiveExpanded) { onExpandedChange(effectiveExpanded) }
+    val isTerminal = team.status == TeamStatus.COMPLETED || team.status == TeamStatus.STOPPED
+    var collapsedForTerminal by rememberSaveable(team.id) { mutableStateOf(false) }
+    // 进入终态时只折叠一次，避免任务列表霸屏；用户随后手动展开不再被覆盖。
+    LaunchedEffect(team.status) {
+        if (isTerminal && !collapsedForTerminal) {
+            expanded = false
+            collapsedForTerminal = true
+        }
+    }
 
     val workerSessionIds = buildSet {
         addAll(team.dispatchedSessionIds)
@@ -101,10 +112,14 @@ internal fun TeamDashboard(
     val runningWorkers = workerSessionIds.count(::isRunning)
     val teamIsSettling = runningWorkers > 0 || isRunning(team.coordinatorSessionId)
     val canPause = team.status == TeamStatus.RUNNING
-    val canResume = team.status == TeamStatus.PAUSED && !teamIsSettling
+    // 已停止的团队也允许恢复：停止只结束当前调度，不销毁任务与工作区状态。
+    val canResume =
+        (team.status == TeamStatus.PAUSED || team.status == TeamStatus.STOPPED) && !teamIsSettling
     val canStop = team.status == TeamStatus.RUNNING || team.status == TeamStatus.PAUSED
     val acceptedCount = team.tasks.count { it.status == TeamTaskStatus.ACCEPTED }
     val statusColor = teamStatusColor(team.status)
+    val coordinatorUnavailable =
+        team.status != TeamStatus.COMPLETED && sessionsById[team.coordinatorSessionId] == null
     // Match the provider dashboard's bounded details, leaving room for chat and input.
     val detailsMaxHeight = LocalConfiguration.current.screenHeightDp.dp * 0.4f
 
@@ -203,6 +218,11 @@ internal fun TeamDashboard(
                         sessionsById = sessionsById,
                         onOpenSession = onOpenSession
                     )
+                    if (coordinatorUnavailable) {
+                        CoordinatorUnavailableRow(
+                            onRebuild = { onRebuildCoordinator(team.id) }
+                        )
+                    }
                     Text(
                         stringResource(R.string.team_workflow_attempt_budget, team.maxAttempts, team.revision),
                         style = MaterialTheme.typography.bodySmall,
@@ -227,12 +247,20 @@ internal fun TeamDashboard(
                         ) {
                             Text(stringResource(R.string.team_workflow_stop))
                         }
+                        if (isTerminal) {
+                            TextButton(onClick = { onDismiss(team.id) }) {
+                                Text(stringResource(R.string.team_workflow_dismiss_record))
+                            }
+                        }
                     }
-                    if (team.status == TeamStatus.PAUSED) {
+                    if (team.status == TeamStatus.PAUSED || team.status == TeamStatus.STOPPED) {
                         Text(
                             stringResource(
-                                if (teamIsSettling) R.string.team_workflow_settling
-                                else R.string.team_workflow_resume_hint
+                                when {
+                                    teamIsSettling -> R.string.team_workflow_settling
+                                    team.status == TeamStatus.STOPPED -> R.string.team_workflow_stopped_hint
+                                    else -> R.string.team_workflow_resume_hint
+                                }
                             ),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.semanticColors.warning
@@ -269,6 +297,13 @@ internal fun TeamDashboard(
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
+                    if (team.tasks.isNotEmpty()) {
+                        Text(
+                            stringResource(R.string.team_workflow_task_list_title, team.tasks.size),
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
                     if (team.tasks.isEmpty()) {
                         Text(
                             stringResource(R.string.team_workflow_no_tasks),
@@ -276,9 +311,16 @@ internal fun TeamDashboard(
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
-                    team.tasks.forEach { task ->
+                    team.tasks.forEachIndexed { index, task ->
                         key(task.id) {
-                            TeamTaskRow(task, team, currentSessionId, sessionsById, onOpenSession)
+                            TeamTaskRow(
+                                index = index,
+                                task = task,
+                                team = team,
+                                currentSessionId = currentSessionId,
+                                sessionsById = sessionsById,
+                                onOpenSession = onOpenSession
+                            )
                         }
                     }
                 }
@@ -286,7 +328,7 @@ internal fun TeamDashboard(
         }
     }
 
-    if (confirmResume && team.status == TeamStatus.PAUSED) {
+    if (confirmResume && (team.status == TeamStatus.PAUSED || team.status == TeamStatus.STOPPED)) {
         AlertDialog(
             onDismissRequest = { confirmResume = false },
             title = { Text(stringResource(R.string.team_workflow_resume_title)) },
@@ -308,7 +350,7 @@ internal fun TeamDashboard(
         AlertDialog(
             onDismissRequest = { confirmStop = false },
             title = { Text(stringResource(R.string.team_workflow_stop)) },
-            text = { Text(stringResource(R.string.team_workflow_stop_hint)) },
+            text = { Text(stringResource(R.string.team_workflow_stop_hint_resumable)) },
             confirmButton = {
                 TextButton(onClick = { confirmStop = false; onStop(team.id) }) {
                     Text(stringResource(R.string.team_workflow_stop))
@@ -323,8 +365,10 @@ internal fun TeamDashboard(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun TeamTaskRow(
+    index: Int,
     task: TeamTask,
     team: TeamRun,
     currentSessionId: String?,
@@ -345,7 +389,7 @@ private fun TeamTaskRow(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = task.title,
+                    text = stringResource(R.string.team_workflow_task_index, index + 1, task.title),
                     style = MaterialTheme.typography.bodySmall,
                     fontWeight = FontWeight.Medium,
                     maxLines = if (expanded) Int.MAX_VALUE else 2,
@@ -361,11 +405,43 @@ private fun TeamTaskRow(
                     tint = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.md)) {
+                Text(
+                    stringResource(R.string.team_workflow_task_attempt, task.attempt, team.maxAttempts),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Text(
+                    stringResource(R.string.team_workflow_task_tier, task.tier),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
             Text(
-                stringResource(R.string.team_workflow_task_attempt, task.attempt, team.maxAttempts),
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+                stringResource(
+                    R.string.team_workflow_task_progress,
+                    progressSnippet(task.output)
+                        ?: stringResource(taskProgressFallbackLabel(task.status))
+                ),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = if (expanded) Int.MAX_VALUE else 2,
+                overflow = TextOverflow.Ellipsis
             )
+            task.writePaths.firstOrNull()?.takeIf { it.isNotBlank() }?.let { path ->
+                val version = task.artifactVersion.take(7)
+                Text(
+                    text = if (version.isBlank()) {
+                        stringResource(R.string.team_workflow_task_artifact_path, path)
+                    } else {
+                        stringResource(R.string.team_workflow_task_artifact, path, version)
+                    },
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = if (expanded) Int.MAX_VALUE else 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
             Text(
                 stringResource(
                     R.string.team_workflow_worker_model,
@@ -429,6 +505,45 @@ private fun TeamTaskRow(
             }
         }
     }
+}
+
+@Composable
+private fun CoordinatorUnavailableRow(onRebuild: () -> Unit) {
+    Surface(
+        shape = RoundedCornerShape(Radius.mdLarge),
+        color = MaterialTheme.semanticColors.warning.copy(alpha = 0.12f)
+    ) {
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(Spacing.sm),
+            verticalArrangement = Arrangement.spacedBy(Spacing.xs)
+        ) {
+            Text(
+                stringResource(R.string.team_workflow_coordinator_missing),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.semanticColors.warning
+            )
+            TextButton(onClick = onRebuild) {
+                Text(stringResource(R.string.team_workflow_coordinator_rebuild))
+            }
+        }
+    }
+}
+
+private fun progressSnippet(output: String): String? = output
+    .replace('\n', ' ')
+    .replace('\r', ' ')
+    .trim()
+    .takeIf { it.isNotBlank() }
+    ?.take(60)
+
+@StringRes
+private fun taskProgressFallbackLabel(status: TeamTaskStatus): Int = when (status) {
+    TeamTaskStatus.PENDING -> R.string.team_workflow_task_progress_pending
+    TeamTaskStatus.RUNNING -> R.string.team_workflow_task_progress_running
+    TeamTaskStatus.AWAITING_REVIEW -> R.string.team_workflow_task_progress_review
+    TeamTaskStatus.ACCEPTED -> R.string.team_workflow_task_progress_accepted
+    TeamTaskStatus.FAILED -> R.string.team_workflow_task_progress_failed
+    TeamTaskStatus.BLOCKED -> R.string.team_workflow_task_progress_blocked
 }
 
 @Composable

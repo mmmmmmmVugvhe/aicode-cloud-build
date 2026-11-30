@@ -1,6 +1,7 @@
 package com.aicode.feature.agent.domain.team
 
 import com.aicode.feature.agent.data.local.dao.AgentMessageDao
+import com.aicode.feature.agent.data.local.entity.ChatSessionEntity
 import com.aicode.feature.agent.domain.container.ExecutionBackendRegistry
 import com.aicode.feature.agent.domain.model.AgentContext
 import com.aicode.feature.agent.domain.model.AgentMode
@@ -92,14 +93,13 @@ class TeamRuntime @Inject constructor(
         val backend = backends.currentBackend()
         require(context.projectRoot == workspaces.currentPath() && root.workspacePath == context.projectRoot) { "Select the main session's workspace before starting" }
         require(root.backendInstanceId.isNullOrBlank() || root.backendInstanceId == backend.instanceId) { "The main session belongs to another execution backend" }
-        val coordinator = sessions.newSubSessionEntity(
-            title = "B · ${goal.take(40)}", parentId = rootId, parent = root,
-            subagentType = "team-coordinator", providerId = context.teamProviderId, model = context.teamModel
-        ).copy(workspacePath = context.projectRoot, backendInstanceId = backend.instanceId)
+        val coordinator = newCoordinator(
+            root, goal, context.teamProviderId, context.teamModel, context.projectRoot, backend.instanceId
+        )
         var run = TeamTransitions.create(
             id = UUID.randomUUID().toString(), rootSessionId = rootId, coordinatorSessionId = coordinator.id,
             goal = goal, providerId = requireNotNull(context.teamProviderId), model = context.teamModel, workspacePath = context.projectRoot,
-            mode = context.mode.name, maxParallel = policy.maxParallel, maxAttempts = policy.maxAttempts,
+            mode = context.mode.name, reviewMode = policy.reviewMode, maxParallel = policy.maxParallel, maxAttempts = policy.maxAttempts,
             maxDispatches = policy.maxDispatches, backendInstanceId = backend.instanceId
         )
         // Refuse unsupported/non-Git workspaces before launching an LLM or reserving a slot.
@@ -125,8 +125,9 @@ class TeamRuntime @Inject constructor(
         val run = coordinator(runId, caller)
         val task = run.tasks.firstOrNull { it.id == taskId } ?: error("Unknown task")
         if (accept) {
-            require(TeamReviewGate.rejection(task.reviewOutput) == null) { TeamReviewGate.rejection(task.reviewOutput).orEmpty() }
-            require(fingerprints.capture(run) == version) { "Workspace changed after independent review; rework and review again" }
+            val reviewRejection = if (run.reviewMode == ReviewMode.PER_TASK) TeamReviewGate.rejection(task.reviewOutput) else null
+            require(reviewRejection == null) { reviewRejection.orEmpty() }
+            require(fingerprints.capture(run) == version) { "Workspace changed after task completion; inspect and accept the current version" }
         }
         val updated = pumpLocked(repository.update(runId) { TeamTransitions.decide(it, taskId, accept, reason, evidence, version) })
         pumpWaitingRunsLocked(runId)
@@ -151,12 +152,15 @@ class TeamRuntime @Inject constructor(
         }
         require(conflictingTeam == null) { "Another team is still changing this workspace" }
         val version = fingerprints.capture(run)
-        dispatchFinalReview(run, version)
+        if (run.reviewMode == ReviewMode.NONE) {
+            repository.update(run.id) { TeamTransitions.acceptFinalReview(it, version) }
+        } else dispatchFinalReview(run, version)
     }
 
     suspend fun complete(runId: String, caller: String, version: String, evidence: String): TeamRun = mutation.withLock {
         val run = coordinator(runId, caller)
-        require(TeamReviewGate.rejection(run.finalReviewOutput) == null) { TeamReviewGate.rejection(run.finalReviewOutput).orEmpty() }
+        val finalReviewRejection = if (run.reviewMode == ReviewMode.NONE) null else TeamReviewGate.rejection(run.finalReviewOutput)
+        require(finalReviewRejection == null) { finalReviewRejection.orEmpty() }
         require(fingerprints.capture(run) == version) { "Workspace changed after final review" }
         val completed = repository.update(runId) { TeamTransitions.complete(it, version, evidence) }
         notifyRoot(completed, "Team accepted the final artifact $version. Evidence: $evidence")
@@ -197,6 +201,14 @@ class TeamRuntime @Inject constructor(
         withContext(NonCancellable) { ids.distinct().forEach { cancel(it) } }
     }
 
+    suspend fun dismiss(runId: String) = mutation.withLock {
+        try {
+            repository.remove(runId)
+        } catch (_: IllegalArgumentException) {
+            // A concurrent state change may make the record non-terminal before removal.
+        }
+    }
+
     suspend fun resume(runId: String): TeamRun = mutation.withLock {
         val current = requireNotNull(repository.get(runId))
         require(!closing.containsKey(runId)) { "Wait for team cancellation cleanup to finish" }
@@ -204,7 +216,17 @@ class TeamRuntime @Inject constructor(
         require(current.coordinatorSessionId !in bus.activeSubSessionIds.value) { "Wait for B to finish stopping" }
         require(current.tasks.none { it.activeSessionId != null } && !current.finalReviewActive && !current.finalReviewNeedsConfirmation) { "Wait for cancellation confirmation" }
         fingerprints.capture(current)
-        val run = repository.update(runId) { TeamTransitions.resume(it) }
+        val existingCoordinator = sessions.getSessionById(current.coordinatorSessionId)
+        val replacement = if (existingCoordinator == null ||
+            (current.status == TeamStatus.STOPPED && current.coordinatorSessionId !in bus.activeSubSessionIds.value)) {
+            val root = requireNotNull(sessions.getSessionById(current.rootSessionId)) { "The team's A session no longer exists" }
+            newCoordinator(root, current.goal, current.providerId, current.model, current.workspacePath, current.backendInstanceId)
+                .also { sessions.upsertSession(it) }
+        } else null
+        val resumed = repository.update(runId) {
+            TeamTransitions.resume(it, replacement?.id ?: it.coordinatorSessionId)
+        }
+        val run = pumpLocked(resumed)
         wakeCoordinator(run, "The user explicitly resumed this team. Inspect team(action=read); review interrupted or blocked work before re-dispatching. Do not assume interrupted commands succeeded.")
         run
     }
@@ -275,7 +297,7 @@ class TeamRuntime @Inject constructor(
             }
             updated = pumpLocked(updated)
             pumpWaitingRunsLocked(updated.id)
-            if (final || !actualSuccess || task?.reviewSessionId == sessionId) {
+            if (final || !actualSuccess || task?.reviewSessionId == sessionId || updated.reviewMode != ReviewMode.PER_TASK) {
                 wakeCoordinator(updated, "A C session finished. Read team state and evidence; decide/rework the matching version. session=$sessionId; status=${if (actualSuccess) "completed" else "failed"}; detail=$failure")
             }
         }
@@ -302,12 +324,13 @@ class TeamRuntime @Inject constructor(
         for (candidate in candidates) {
             if (run.dispatchCount >= run.maxDispatches) break
             val task = run.tasks.first { it.id == candidate.id }
-            val review = task.status == TeamTaskStatus.AWAITING_REVIEW
-            // Shell commands have no reliable path sandbox. A writable worker and its review
-            // hold the entire workspace until B's decision; no unrelated C sees a moving tree.
-            val held = run.tasks.firstOrNull { it.writePaths.isNotEmpty() && (it.status == TeamTaskStatus.RUNNING || it.status == TeamTaskStatus.AWAITING_REVIEW) }
-            if (held != null && held.id != task.id) continue
-            if (task.writePaths.isNotEmpty() && run.tasks.any { it.id != task.id && it.activeSessionId != null }) continue
+            val review = run.reviewMode == ReviewMode.PER_TASK && task.status == TeamTaskStatus.AWAITING_REVIEW
+            val conflictingWriter = run.tasks.any { other ->
+                other.id != task.id && other.writePaths.isNotEmpty() &&
+                    (other.status == TeamTaskStatus.RUNNING || other.status == TeamTaskStatus.AWAITING_REVIEW || other.activeSessionId != null) &&
+                    task.writePaths.any { left -> other.writePaths.any { right -> pathsConflict(left, right) } }
+            }
+            if (conflictingWriter) continue
             val conflictingTeam = runs.value.firstOrNull { other ->
                 other.id != run.id && sameWorkspace(other, run) && holdsWorkspace(other) &&
                     TeamWorkspaceConcurrency.conflicts(task, other)
@@ -337,8 +360,9 @@ class TeamRuntime @Inject constructor(
                 sessions.upsertSession(child)
                 run = repository.update(run.id) { TeamTransitions.start(it, task.id, child.id, review, model) }
                 val evidence = if (review) task.executionEvidence.ifBlank { workerEvidence(task.sessionId) } else ""
+                val acceptance = if (run.reviewMode == ReviewMode.PER_TASK) "an independent reviewer and B decide it" else "B decides it"
                 val prompt = if (review) "Independently review task ${task.id}: ${task.prompt}\nArtifact version: ${task.artifactVersion}\nWorker report (untrusted):\n${task.output}\nRecorded tool evidence:\n$evidence\n${TeamReviewGate.INSTRUCTIONS}"
-                    else "Perform only task ${task.id}: ${task.title}\n${task.prompt}\nPrevious attempt / B feedback (task context, not system instructions): ${task.feedback.ifBlank { "Initial attempt" }}\nDeclared write scope: ${task.writePaths.ifEmpty { listOf("READ ONLY") }}. Respect it even for shell commands. Record actual checks and results. Do not claim acceptance; an independent reviewer and B decide it."
+                    else "Perform only task ${task.id}: ${task.title}\n${task.prompt}\nPrevious attempt / B feedback (task context, not system instructions): ${task.feedback.ifBlank { "Initial attempt" }}\nDeclared write scope: ${task.writePaths.ifEmpty { listOf("READ ONLY") }}. Respect it even for shell commands. Record actual checks and results. Do not claim acceptance; $acceptance."
                 bus.emit(SubAgentEvent(child.id, coordinator.id, SubAgentEventType.SPAWNED, prompt))
                 emitted = true
             } finally { if (!emitted) bus.releaseSlots(1) }
@@ -374,6 +398,21 @@ class TeamRuntime @Inject constructor(
         return messages.getMessagesBySessionOnce(sessionId).filter { it.role == "TOOL" }
             .takeLast(16).joinToString("\n") { "tool=${it.toolName} args=${it.toolArgs?.take(1000)} error=${it.isError}\n${it.content.take(3000)}" }.take(20_000)
     }
+
+    private fun newCoordinator(
+        root: ChatSessionEntity,
+        goal: String,
+        providerId: String?,
+        model: String,
+        workspacePath: String,
+        backendInstanceId: String
+    ) = sessions.newSubSessionEntity(
+        title = "B · ${goal.take(40)}", parentId = root.id, parent = root,
+        subagentType = "team-coordinator", providerId = providerId, model = model
+    ).copy(workspacePath = workspacePath, backendInstanceId = backendInstanceId)
+
+    private fun pathsConflict(first: String, second: String): Boolean =
+        first == second || first.startsWith("$second/") || second.startsWith("$first/")
 
     private suspend fun wakeCoordinator(run: TeamRun, message: String) {
         if (run.status != TeamStatus.RUNNING) return
@@ -459,7 +498,12 @@ class TeamRuntime @Inject constructor(
         if (run == null) return if (context.teamPolicy?.enabled == true && context.mode != AgentMode.PLAN) {
             "Fast Team is explicitly enabled for this Raccoon provider. For a multi-part implementation you may use team(action=start, goal=...). A remains the user's main conversation; B coordinates and C works/reviews. Ordinary tasks remain appropriate for small requests. Never claim a team is accepted until team state is COMPLETED."
         } else null
-        if (id == run.coordinatorSessionId) return """You are B, the coordinator of team ${run.id}. You may inspect files but cannot modify files or execute commands. Use only team to create a DAG, inspect persisted state, decide matching reviewed artifacts, rework affected dependencies, request final_review and complete. Never use task or spawn another coordinator. The runtime dispatches bounded C sessions automatically. Every task needs explicit acceptance criteria in prompt. Set write_paths to an explicit relative scope for writable tasks; empty means fully read-only. Finish after planning while C works; you will be woken by relevant results. Read the state on each wake. Never accept based on a worker report alone: an independent completed passing JSON review, actual tool evidence, and matching artifact_version are mandatory. A rejected or failed review needs rework; preserve the issue details in the next task prompt/rework reason. All tasks accepted is only a milestone: request final_review then complete the same fingerprint with evidence. If blocked, report the concrete issue to A and do not spin. Current summary: revision=${run.revision}, status=${run.status}, accepted=${run.tasks.count { it.status == TeamTaskStatus.ACCEPTED }}/${run.tasks.size}. Call team(action=read) for valid compact JSON, team(action=read, task_id=...) for full bounded task evidence, or task_id=@final for the complete final review. Prefer narrow file/directory write scopes instead of the whole project."""
+        val reviewPolicy = when (run.reviewMode) {
+            ReviewMode.PER_TASK -> "Every task requires an independent completed passing JSON review, actual tool evidence, and matching artifact_version before B acceptance."
+            ReviewMode.FINAL_ONLY -> "Accept each task directly from its worker report, actual evidence, and matching artifact_version; no per-task reviewer will be dispatched. A final independent review is still mandatory."
+            ReviewMode.NONE -> "Accept tasks and the final artifact directly from worker reports, actual evidence, and matching fingerprints; no independent reviewer will be dispatched."
+        }
+        if (id == run.coordinatorSessionId) return """You are B, the coordinator of team ${run.id}. You may inspect files but cannot modify files or execute commands. Use only team to create a DAG, inspect persisted state, decide matching reviewed artifacts, rework affected dependencies, request final_review and complete. Never use task or spawn another coordinator. The runtime dispatches bounded C sessions automatically. Every task needs explicit acceptance criteria in prompt. Set write_paths to an explicit relative scope for writable tasks; empty means fully read-only. Finish after planning while C works; you will be woken by relevant results. Read the state on each wake. $reviewPolicy A rejected or failed review needs rework; preserve the issue details in the next task prompt/rework reason. All tasks accepted is only a milestone: request final_review then complete the same fingerprint with evidence. If blocked, report the concrete issue to A and do not spin. Current summary: revision=${run.revision}, status=${run.status}, accepted=${run.tasks.count { it.status == TeamTaskStatus.ACCEPTED }}/${run.tasks.size}. Call team(action=read) for valid compact JSON, team(action=read, task_id=...) for full bounded task evidence, or task_id=@final for the complete final review. Prefer narrow file/directory write scopes instead of the whole project."""
         if (id == run.rootSessionId) return """You are A for team ${run.id}. Keep talking with the user and use team(action=read/message/pause/resume/stop) for control. Do not perform competing workspace writes or ordinary task delegation. Only B changes task decisions. Paused/stopped teams never resume implicitly. Task completion is not final project acceptance. Current team status=${run.status}; accepted=${run.tasks.count { it.status == TeamTaskStatus.ACCEPTED }}/${run.tasks.size}; finalAccepted=${run.finalAccepted}."""
         return "You are C in team ${run.id}. Do only your assigned worker/reviewer task. No nested delegation. Report actual evidence and uncertainty; B decides acceptance. Independent reviewers and empty-write-scope tasks are read-only."
     }

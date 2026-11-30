@@ -132,6 +132,21 @@ class TeamRepository @Inject constructor(
         }
     }
 
+    /** 终态团队记录允许被用户移除：删磁盘文件并从内存列表摘掉，卡片随之消失。 */
+    suspend fun remove(id: String) = withContext(Dispatchers.IO) {
+        require(ID_PATTERN.matches(id)) { "Invalid team run id" }
+        ensureInitialized()
+        mutex.withLock {
+            val run = _runs.value.firstOrNull { it.id == id } ?: return@withLock
+            require(run.status == TeamStatus.COMPLETED || run.status == TeamStatus.STOPPED) {
+                "Only finished team runs can be removed"
+            }
+            File(directory, "$id.json").delete()
+            File(directory, "$id.json.bak").delete()
+            _runs.value = sorted(_runs.value.filterNot { it.id == id })
+        }
+    }
+
     suspend fun recoverInterrupted() = withContext(Dispatchers.IO) {
         ensureInitialized()
         mutex.withLock {

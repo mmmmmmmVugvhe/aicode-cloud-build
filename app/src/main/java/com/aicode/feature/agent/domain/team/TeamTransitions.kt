@@ -21,7 +21,8 @@ object TeamTransitions {
         workspacePath: String = "",
         mode: String = "BUILD",
         backendInstanceId: String = "",
-        maxParallel: Int = 3,
+        reviewMode: ReviewMode = ReviewMode.FINAL_ONLY,
+        maxParallel: Int = 6,
         maxAttempts: Int = 3,
         maxTasks: Int = 24,
         maxDispatches: Int = 40,
@@ -30,7 +31,7 @@ object TeamTransitions {
         require(providerId == TeamExecutionPolicy.PROVIDER_ID) { "Team workflow is only available for the Raccoon provider" }
         require(idPattern.matches(id)) { "Invalid team run id" }
         require(rootSessionId.isNotBlank() && coordinatorSessionId.isNotBlank() && goal.isNotBlank())
-        require(maxParallel in 1..3 && maxAttempts in 1..3 && maxTasks in 1..24 && maxDispatches in 1..60)
+        require(maxParallel in 1..6 && maxAttempts in 1..3 && maxTasks in 1..24 && maxDispatches in 1..60)
         return TeamRun(
             id = id,
             rootSessionId = rootSessionId,
@@ -41,6 +42,7 @@ object TeamTransitions {
             workspacePath = workspacePath,
             mode = mode,
             backendInstanceId = backendInstanceId,
+            reviewMode = reviewMode,
             maxParallel = maxParallel,
             maxAttempts = maxAttempts,
             maxTasks = maxTasks,
@@ -88,7 +90,8 @@ object TeamTransitions {
             when (task.status) {
                 TeamTaskStatus.PENDING -> task.attempt < run.maxAttempts && task.dependencies.all { byId[it]?.status == TeamTaskStatus.ACCEPTED }
                 TeamTaskStatus.FAILED -> task.attempt < run.maxAttempts && task.dependencies.all { byId[it]?.status == TeamTaskStatus.ACCEPTED }
-                TeamTaskStatus.AWAITING_REVIEW -> !task.reviewCompleted && task.activeSessionId == null &&
+                TeamTaskStatus.AWAITING_REVIEW -> run.reviewMode == ReviewMode.PER_TASK &&
+                    !task.reviewCompleted && task.activeSessionId == null &&
                     task.dependencies.all { byId[it]?.status == TeamTaskStatus.ACCEPTED }
                 else -> false
             }
@@ -96,11 +99,7 @@ object TeamTransitions {
         val selected = mutableListOf<TeamTask>()
         for (task in candidates) {
             val others = run.tasks.filter { it.id != task.id }
-            val heldTasks = others.filter(::holdsWriteLock)
-            val activeOthers = others.any { it.activeSessionId != null }
-            if (heldTasks.isNotEmpty()) continue
-            if (task.writePaths.isNotEmpty() && activeOthers) continue
-            val heldPaths = heldTasks.flatMap { it.writePaths.map(::normalizePath) }
+            val heldPaths = others.filter(::holdsWriteLock).flatMap { it.writePaths.map(::normalizePath) }
             if (task.writePaths.map(::normalizePath).any { candidate -> heldPaths.any { pathsConflict(candidate, it) } }) continue
             if (selected.any { other ->
                     task.writePaths.any { left -> other.writePaths.any { right -> pathsConflict(normalizePath(left), normalizePath(right)) } }
@@ -132,25 +131,20 @@ object TeamTransitions {
         val byId = run.tasks.associateBy { it.id }
         require(task.dependencies.all { byId[it]?.status == TeamTaskStatus.ACCEPTED }) { "Task dependencies are not accepted" }
         if (review) {
+            require(run.reviewMode == ReviewMode.PER_TASK) { "Independent task review is disabled by the review mode" }
             require(task.status == TeamTaskStatus.AWAITING_REVIEW && !task.reviewCompleted && task.activeSessionId == null) {
                 "Task is not ready for independent review"
             }
             require(task.output.isNotBlank() && task.artifactVersion.isNotBlank()) {
                 "Worker output and artifact version are required before independent review"
             }
-            require(run.tasks.none { other -> other.id != task.id &&
-                (holdsWriteLock(other) || (task.writePaths.isNotEmpty() && other.activeSessionId != null)) }) {
-                "A reviewer cannot overlap a workspace write lease"
-            }
+            require(noConflictingWriter(run, task)) { "A reviewer cannot overlap a conflicting workspace write lease" }
         } else {
             require(task.status == TeamTaskStatus.PENDING || task.status == TeamTaskStatus.FAILED) {
                 "Task is not ready for worker dispatch"
             }
             require(task.attempt < run.maxAttempts) { "Task attempt budget exhausted" }
-            require(run.tasks.none { other -> other.id != task.id &&
-                (holdsWriteLock(other) || (task.writePaths.isNotEmpty() && other.activeSessionId != null)) }) {
-                "A task cannot overlap a workspace write lease"
-            }
+            require(noConflictingWriter(run, task)) { "A task cannot overlap a conflicting workspace write lease" }
         }
         val updatedTask = if (review) {
             task.copy(reviewSessionId = sessionId, reviewVersion = task.artifactVersion, activeSessionId = sessionId)
@@ -250,15 +244,19 @@ object TeamTransitions {
         val index = run.tasks.indexOfFirst { it.id == taskId }
         require(index >= 0) { "Unknown task: $taskId" }
         val task = run.tasks[index]
-        require(task.status == TeamTaskStatus.AWAITING_REVIEW && task.activeSessionId == null && task.reviewCompleted) {
-            "Task has no completed independent review to decide"
+        require(task.status == TeamTaskStatus.AWAITING_REVIEW && task.activeSessionId == null &&
+            (run.reviewMode != ReviewMode.PER_TASK || task.reviewCompleted)) {
+            "Task is not ready for B's decision"
         }
         if (accept) {
-            require(version.isNotBlank() && version == task.artifactVersion && version == task.reviewVersion) {
-                "Accepted version must match the worker artifact and independent review"
+            require(version.isNotBlank() && version == task.artifactVersion &&
+                (run.reviewMode != ReviewMode.PER_TASK || version == task.reviewVersion)) {
+                "Accepted version must match the worker artifact and required review"
             }
-            require(task.reviewSucceeded) { "Independent review did not succeed for this version" }
-            require(task.output.isNotBlank() && task.reviewOutput.isNotBlank()) { "Worker report and independent review output are required" }
+            require(run.reviewMode != ReviewMode.PER_TASK || task.reviewSucceeded) { "Independent review did not succeed for this version" }
+            require(task.output.isNotBlank() && (run.reviewMode != ReviewMode.PER_TASK || task.reviewOutput.isNotBlank())) {
+                "Worker report and required review output are required"
+            }
             require(evidence.isNotBlank()) { "Acceptance evidence is required" }
             require(task.dependencies.all { dependency -> run.tasks.any { it.id == dependency && it.status == TeamTaskStatus.ACCEPTED } }) {
                 "Task dependencies are not accepted"
@@ -269,7 +267,8 @@ object TeamTransitions {
             evidence = evidence.take(EVIDENCE_LIMIT),
             decisionReason = reason.take(REASON_LIMIT),
             feedback = if (accept) task.feedback else mergeFeedback(
-                "B rejected this attempt: ${reason.take(REASON_LIMIT)}\nIndependent review feedback:\n${task.reviewOutput.take(REVIEW_FEEDBACK_LIMIT)}",
+                "B rejected this attempt: ${reason.take(REASON_LIMIT)}" +
+                    if (run.reviewMode == ReviewMode.PER_TASK) "\nIndependent review feedback:\n${task.reviewOutput.take(REVIEW_FEEDBACK_LIMIT)}" else "",
                 task.feedback
             ),
             activeSessionId = null
@@ -339,12 +338,13 @@ object TeamTransitions {
         return run.mutate("paused", now, reason = reason) { copy(status = TeamStatus.PAUSED) }
     }
 
-    fun resume(run: TeamRun, now: Long = System.currentTimeMillis()): TeamRun {
-        require(run.status == TeamStatus.PAUSED) { "Only a paused team can be resumed" }
+    fun resume(run: TeamRun, coordinatorSessionId: String = run.coordinatorSessionId, now: Long = System.currentTimeMillis()): TeamRun {
+        require(run.status == TeamStatus.PAUSED || run.status == TeamStatus.STOPPED) { "Only a paused or stopped team can be resumed" }
         require(run.tasks.none { it.status == TeamTaskStatus.BLOCKED && it.activeSessionId != null } && !run.finalReviewNeedsConfirmation) {
             "Stopped sessions require confirmation before resuming"
         }
-        return run.mutate("resumed", now) { copy(status = TeamStatus.RUNNING) }
+        require(coordinatorSessionId.isNotBlank() && coordinatorSessionId != run.rootSessionId && coordinatorSessionId !in run.dispatchedSessionIds)
+        return run.mutate("resumed", now) { copy(status = TeamStatus.RUNNING, coordinatorSessionId = coordinatorSessionId) }
     }
 
     fun stop(run: TeamRun, reason: String = "", now: Long = System.currentTimeMillis()): TeamRun {
@@ -372,6 +372,7 @@ object TeamTransitions {
 
     fun startFinalReview(run: TeamRun, sessionId: String, version: String, now: Long = System.currentTimeMillis()): TeamRun {
         require(run.status == TeamStatus.RUNNING) { "Team is not running" }
+        require(run.reviewMode != ReviewMode.NONE) { "Independent final review is disabled by the review mode" }
         require(version.isNotBlank() && version.length <= VERSION_LIMIT && sessionId.isNotBlank() && sessionId !in run.dispatchedSessionIds)
         require(sessionId != run.rootSessionId && sessionId != run.coordinatorSessionId)
         require(run.dispatchCount < run.maxDispatches) { "Team dispatch budget exhausted" }
@@ -393,15 +394,35 @@ object TeamTransitions {
         }
     }
 
+    fun acceptFinalReview(run: TeamRun, version: String, now: Long = System.currentTimeMillis()): TeamRun {
+        require(run.status == TeamStatus.RUNNING && run.reviewMode == ReviewMode.NONE) { "B can directly accept the final artifact only in NONE mode" }
+        require(version.isNotBlank() && version.length <= VERSION_LIMIT)
+        require(run.tasks.isNotEmpty() && run.tasks.all { it.status == TeamTaskStatus.ACCEPTED && it.activeSessionId == null }) { "All tasks must be accepted before final acceptance" }
+        require(!run.finalReviewActive && !run.finalReviewNeedsConfirmation && !run.finalAccepted)
+        return run.mutate("final_review_accepted", now) {
+            copy(
+                finalReviewSessionId = null,
+                finalReviewVersion = version,
+                finalReviewOutput = "",
+                finalReviewCompleted = true,
+                finalReviewSucceeded = true,
+                finalReviewActive = false
+            )
+        }
+    }
+
     fun complete(run: TeamRun, version: String, evidence: String, now: Long = System.currentTimeMillis()): TeamRun {
         require(run.status == TeamStatus.RUNNING) { "Only a running team can complete" }
         require(run.tasks.isNotEmpty() && run.tasks.all { it.status == TeamTaskStatus.ACCEPTED }) { "All tasks must be accepted before completion" }
         require(run.finalReviewCompleted && run.finalReviewSucceeded && !run.finalReviewActive && !run.finalReviewNeedsConfirmation) {
-            "A successful independent final review is required"
+            "Final acceptance is not ready"
         }
-        require(run.finalReviewSessionId in run.dispatchedSessionIds && run.finalReviewVersion.isNotBlank())
+        require(run.finalReviewVersion.isNotBlank())
+        require(run.reviewMode == ReviewMode.NONE || run.finalReviewSessionId in run.dispatchedSessionIds)
         require(version.isNotBlank() && version == run.finalReviewVersion) { "Completion version must match the final review" }
-        require(evidence.isNotBlank() && run.finalReviewOutput.isNotBlank()) { "Final review evidence and output are required" }
+        require(evidence.isNotBlank() && (run.reviewMode == ReviewMode.NONE || run.finalReviewOutput.isNotBlank())) {
+            "Final acceptance evidence and required review output are required"
+        }
         return run.mutate("completed", now, reason = "Final review accepted") {
             copy(status = TeamStatus.COMPLETED, finalAccepted = true, finalEvidence = evidence.take(EVIDENCE_LIMIT))
         }
@@ -410,7 +431,7 @@ object TeamTransitions {
     fun validate(run: TeamRun) {
         require(run.providerId == TeamExecutionPolicy.PROVIDER_ID) { "Team workflow is only available for the Raccoon provider" }
         require(idPattern.matches(run.id) && run.rootSessionId.isNotBlank() && run.coordinatorSessionId.isNotBlank() && run.goal.isNotBlank())
-        require(run.maxParallel in 1..3 && run.maxAttempts in 1..3 && run.maxTasks in 1..24 && run.maxDispatches in 1..60)
+        require(run.maxParallel in 1..6 && run.maxAttempts in 1..3 && run.maxTasks in 1..24 && run.maxDispatches in 1..60)
         require(run.tasks.size <= run.maxTasks && run.dispatchCount in 0..run.maxDispatches)
         require(run.revision >= 1 && run.createdAt >= 0 && run.updatedAt >= run.createdAt)
         require(run.events.size <= EVENT_LIMIT)
@@ -423,9 +444,11 @@ object TeamTransitions {
         require(run.finalReviewSessionId == null || run.finalReviewSessionId in run.dispatchedSessionIds)
         require(!(run.finalReviewActive && run.finalReviewNeedsConfirmation))
         if (run.finalReviewActive || run.finalReviewNeedsConfirmation || run.finalReviewCompleted || run.finalAccepted) {
-            require(run.finalReviewSessionId != null && run.finalReviewVersion.isNotBlank() && run.finalReviewVersion.length <= VERSION_LIMIT)
+            require((run.reviewMode == ReviewMode.NONE || run.finalReviewSessionId != null) &&
+                run.finalReviewVersion.isNotBlank() && run.finalReviewVersion.length <= VERSION_LIMIT)
         }
-        if (run.finalReviewSucceeded) require(run.finalReviewCompleted && run.finalReviewOutput.isNotBlank() && run.finalReviewVersion.isNotBlank())
+        if (run.finalReviewSucceeded) require(run.finalReviewCompleted && run.finalReviewVersion.isNotBlank() &&
+            (run.reviewMode == ReviewMode.NONE || run.finalReviewOutput.isNotBlank()))
         require(run.finalAccepted == (run.status == TeamStatus.COMPLETED))
         if (run.finalAccepted) require(run.finalReviewSucceeded && run.finalEvidence.isNotBlank())
         require(run.tasks.map { it.id }.distinct().size == run.tasks.size)
@@ -461,7 +484,8 @@ object TeamTransitions {
             if (task.reviewCompleted) require(task.reviewSessionId != null)
             if (task.reviewSucceeded) require(task.reviewCompleted && task.reviewOutput.isNotBlank() && task.reviewVersion == task.artifactVersion)
             if (task.status == TeamTaskStatus.ACCEPTED) {
-                require(task.reviewSucceeded && task.evidence.isNotBlank() && task.artifactVersion.isNotBlank())
+                require((run.reviewMode != ReviewMode.PER_TASK || task.reviewSucceeded) &&
+                    task.evidence.isNotBlank() && task.artifactVersion.isNotBlank())
             }
         }
     }
@@ -503,6 +527,13 @@ object TeamTransitions {
             task.status == TeamTaskStatus.AWAITING_REVIEW || task.activeSessionId != null ||
                 task.status == TeamTaskStatus.RUNNING
             )
+
+    private fun noConflictingWriter(run: TeamRun, task: TeamTask): Boolean =
+        task.writePaths.isEmpty() || run.tasks.none { other ->
+            other.id != task.id && holdsWriteLock(other) && task.writePaths.any { left ->
+                other.writePaths.any { right -> pathsConflict(normalizePath(left), normalizePath(right)) }
+            }
+        }
 
     private fun occupiedDispatches(run: TeamRun): Int =
         run.tasks.count { it.activeSessionId != null } + if (run.finalReviewActive) 1 else 0

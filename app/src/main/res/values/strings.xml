@@ -2467,4 +2467,21 @@
     <string name="team_workflow_dependencies">依赖：%1$s</string>
     <string name="team_workflow_failure_unrecorded">执行失败，尚未记录原因；请查看执行会话与 B 会话。</string>
     <string name="team_workflow_block_unrecorded">任务阻塞，尚未记录原因；请在 B 会话核对。</string>
+    <string name="team_workflow_task_list_title">任务列表（%1$d）</string>
+    <string name="team_workflow_task_index">%1$d. %2$s</string>
+    <string name="team_workflow_task_tier">档位 %1$s</string>
+    <string name="team_workflow_task_progress">进度：%1$s</string>
+    <string name="team_workflow_task_progress_pending">等待派工，尚无输出</string>
+    <string name="team_workflow_task_progress_running">正在执行，尚无输出</string>
+    <string name="team_workflow_task_progress_review">等待独立审查，尚无输出</string>
+    <string name="team_workflow_task_progress_accepted">已验收，无输出记录</string>
+    <string name="team_workflow_task_progress_failed">执行失败，无输出记录</string>
+    <string name="team_workflow_task_progress_blocked">已阻塞，无输出记录</string>
+    <string name="team_workflow_task_artifact">产物：%1$s · 版本 %2$s</string>
+    <string name="team_workflow_task_artifact_path">产物：%1$s</string>
+    <string name="team_workflow_coordinator_missing">B 协调会话不可用：找不到对应会话，团队无法继续协调。可重建协调会话后恢复推进。</string>
+    <string name="team_workflow_coordinator_rebuild">重建协调会话</string>
+    <string name="team_workflow_stopped_hint">团队已停止；点「恢复」可重新推进待办，或核对后重新规划任务。</string>
+    <string name="team_workflow_stop_hint_resumable">停止后将结束团队调度并取消当前 B / C 运行；已写入的文件不会自动回滚。停止后仍可点「恢复」重新推进。</string>
+    <string name="team_workflow_dismiss_record">移除记录</string>
 </resources>
