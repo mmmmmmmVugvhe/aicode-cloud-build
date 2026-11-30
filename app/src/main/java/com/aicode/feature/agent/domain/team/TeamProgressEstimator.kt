@@ -40,6 +40,12 @@ object TeamProgressEstimator {
         val accepted = run.tasks.count { it.status == TeamTaskStatus.ACCEPTED }
         val running = run.tasks.count { it.activeSessionId != null }
         val awaiting = run.tasks.count { it.status == TeamTaskStatus.AWAITING_REVIEW }
+        val finalReviewReady = run.finalReviewCompleted && run.finalReviewSucceeded &&
+            (run.reviewMode == ReviewMode.NONE || TeamReviewGate.rejection(run.finalReviewOutput) == null)
+        val reviewRejected = (run.finalReviewCompleted && !finalReviewReady) ||
+            (run.reviewMode == ReviewMode.PER_TASK && run.tasks.any {
+                it.reviewCompleted && (!it.reviewSucceeded || TeamReviewGate.rejection(it.reviewOutput) != null)
+            })
         val terminal = run.status == TeamStatus.COMPLETED || run.status == TeamStatus.STOPPED
         val elapsed = ((if (terminal) run.updatedAt else now) - run.createdAt).coerceAtLeast(0L)
         val blocked = run.tasks.any {
@@ -53,7 +59,8 @@ object TeamProgressEstimator {
             blocked -> "blocked"
             run.tasks.isEmpty() -> "planning"
             run.finalReviewActive -> "final_review"
-            run.finalReviewCompleted || run.finalAccepted -> "awaiting_completion"
+            reviewRejected -> "awaiting_decision"
+            finalReviewReady || run.finalAccepted -> "awaiting_completion"
             accepted == run.tasks.size -> "awaiting_final_review"
             running > 0 -> "executing"
             awaiting > 0 -> "awaiting_decision"
@@ -69,14 +76,14 @@ object TeamProgressEstimator {
         val percent = when {
             stage == "completed" -> 100
             run.tasks.isEmpty() -> 0
-            run.finalReviewCompleted || run.finalAccepted -> 95
+            finalReviewReady || run.finalAccepted -> 95
             else -> (phases / run.tasks.size * 100).toInt().coerceIn(0, 90)
         }
         fun snapshot(lower: Long?, upper: Long?) = TeamProgressSnapshot(
             percent, elapsed, lower, upper, stage, samples, accepted, run.tasks.size, running, awaiting
         )
         if (stage == "completed") return snapshot(0, 0)
-        if (stage in setOf("planning", "paused", "stopped", "blocked") || run.finalReviewNeedsConfirmation) {
+        if (stage in setOf("planning", "paused", "stopped", "blocked") || run.finalReviewNeedsConfirmation || reviewRejected) {
             return snapshot(null, null)
         }
 
@@ -101,7 +108,7 @@ object TeamProgressEstimator {
         }
         val taskRemaining = schedule(jobs, run.maxParallel.coerceAtLeast(1)) ?: return snapshot(null, null)
         val finalRemaining = when {
-            run.finalReviewCompleted || run.finalAccepted || run.reviewMode == ReviewMode.NONE -> DEFAULT_DECISION_MS
+            finalReviewReady || run.finalAccepted || run.reviewMode == ReviewMode.NONE -> DEFAULT_DECISION_MS
             run.finalReviewActive -> activeRemaining(run.finalReviewSessionId, reviewMs).let {
                 overrun = overrun || it.second
                 it.first + DEFAULT_DECISION_MS

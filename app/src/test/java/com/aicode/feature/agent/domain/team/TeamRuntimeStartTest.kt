@@ -198,6 +198,50 @@ class TeamRuntimeStartTest {
         coVerify(exactly = 0) { fixture.fingerprints.capture(any()) }
     }
 
+    @Test
+    fun asynchronousWakeFailurePausesInsteadOfLeavingAnUnownedRunningTeam() = runTest {
+        val fixture = Fixture()
+        observe(fixture.bus)
+        fixture.runtime.attachCancellation { }
+        val started = fixture.runtime.start(context(), GOAL, modules())
+        coEvery { fixture.repository.get(started.id) } throws IllegalStateException("wake lookup failed")
+
+        fixture.runtime.deliverCoordinatorWake(started.id, listOf("Task one finished"))
+
+        val saved = fixture.records.value.single()
+        assertEquals(TeamStatus.PAUSED, saved.status)
+        assertTrue(saved.events.last().reason.contains("wake lookup failed"))
+    }
+
+    @Test
+    fun cancelledWakePropagatesWithoutChangingTheRun() = runTest {
+        val fixture = Fixture()
+        observe(fixture.bus)
+        val started = fixture.runtime.start(context(), GOAL, modules())
+        coEvery { fixture.repository.get(started.id) } throws kotlinx.coroutines.CancellationException("cancelled")
+        try {
+            fixture.runtime.deliverCoordinatorWake(started.id, listOf("Task finished"))
+            fail("Cancellation must propagate")
+        } catch (_: kotlinx.coroutines.CancellationException) {
+            assertEquals(started, fixture.records.value.single())
+        }
+    }
+
+    @Test
+    fun delayedWakeDoesNotRestartAStoppedTeam() = runTest {
+        val fixture = Fixture()
+        val events = observe(fixture.bus)
+        val started = fixture.runtime.start(context(), GOAL, modules())
+        val stopped = TeamTransitions.stop(started, "User stopped")
+        fixture.records.value = listOf(stopped)
+        val before = events.size
+
+        fixture.runtime.deliverCoordinatorWake(started.id, listOf("Late worker completion"))
+
+        assertEquals(stopped, fixture.records.value.single())
+        assertEquals(before, events.size)
+    }
+
     private suspend fun TestScope.assertRejectedBeforePersistence(
         tasks: List<TeamTask>,
         expectedReason: String,

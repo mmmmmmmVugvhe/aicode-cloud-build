@@ -45,11 +45,25 @@ class TeamRuntime @Inject constructor(
 ) {
     private val mutation = Mutex()
     private val cleanupScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    private val coordinatorWakes = TeamCoordinatorWakeQueue(cleanupScope) { runId, reasons ->
-        mutation.withLock {
+    private val coordinatorWakes = TeamCoordinatorWakeQueue(cleanupScope, deliver = ::deliverCoordinatorWake)
+
+    internal suspend fun deliverCoordinatorWake(runId: String, reasons: List<String>) = mutation.withLock {
+        try {
             val current = repository.get(runId)
             if (current?.status == TeamStatus.RUNNING) {
                 wakeCoordinator(current, TeamCoordinatorDigest.build(current, reasons))
+            }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            val paused = repository.update(runId) { current ->
+                if (current.status == TeamStatus.RUNNING) {
+                    TeamTransitions.pause(current, "Coordinator wake failed: ${error.message.orEmpty()}")
+                } else current
+            }
+            if (paused.status == TeamStatus.PAUSED) {
+                queueCleanup(paused)
+                notifyRoot(paused, "Team paused because its coordinator could not be woken: ${error.message.orEmpty()}")
             }
         }
     }

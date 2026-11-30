@@ -7,6 +7,7 @@ class TeamProgressEstimatorTest {
     private fun task(id: String, dependencies: List<String> = emptyList(), path: String = id) = TeamTask(
         id = id, title = id, prompt = "Verify $id", dependencies = dependencies, writePaths = listOf(path)
     )
+    private val passingReview = """{"verdict":"pass","summary":"Verified","evidence":["Inspected scoped output"],"findings":[]}"""
     private fun run(tasks: List<TeamTask>) = TeamRun(
         id = "run", rootSessionId = "a", coordinatorSessionId = "b", goal = "Goal",
         createdAt = 0, updatedAt = 1_000, tasks = tasks, maxParallel = 4
@@ -47,10 +48,42 @@ class TeamProgressEstimatorTest {
     }
 
     @Test fun finishedReviewStillNeedsCoordinatorCompletion() {
-        val result = TeamProgressEstimator.estimate(run(listOf(task("one").copy(status = TeamTaskStatus.ACCEPTED))).copy(finalReviewCompleted = true), now = 0)
+        val result = TeamProgressEstimator.estimate(run(listOf(task("one").copy(status = TeamTaskStatus.ACCEPTED))).copy(
+            finalReviewCompleted = true, finalReviewSucceeded = true, finalReviewOutput = passingReview
+        ), now = 0)
         assertEquals(95, result.progressPercent)
         assertEquals("awaiting_completion", result.stage)
         assertTrue(result.remainingLowerMs!! > 0)
+    }
+
+    @Test fun failedOrInvalidFinalReviewWaitsForDecisionWithoutCountdown() {
+        val base = run(listOf(task("one").copy(status = TeamTaskStatus.ACCEPTED))).copy(finalReviewCompleted = true)
+        for (item in listOf(base, base.copy(finalReviewSucceeded = true),
+            base.copy(finalReviewSucceeded = true, finalReviewOutput = """{"verdict":"fail"}"""))) {
+            val result = TeamProgressEstimator.estimate(item, now = 0)
+            assertEquals("awaiting_decision", result.stage)
+            assertEquals(90, result.progressPercent)
+            assertNull(result.remainingLowerMs)
+            assertNull(result.remainingUpperMs)
+        }
+    }
+
+    @Test fun rejectedPerTaskReviewDoesNotInventAnAcceptanceCountdown() {
+        val rejected = task("one").copy(status = TeamTaskStatus.AWAITING_REVIEW, reviewCompleted = true)
+        val result = TeamProgressEstimator.estimate(run(listOf(rejected)).copy(reviewMode = ReviewMode.PER_TASK), now = 0)
+        assertEquals("awaiting_decision", result.stage)
+        assertEquals(70, result.progressPercent)
+        assertNull(result.remainingUpperMs)
+    }
+
+    @Test fun explicitNoReviewModeKeepsItsCompletionEstimate() {
+        val ready = run(listOf(task("one").copy(status = TeamTaskStatus.ACCEPTED))).copy(
+            reviewMode = ReviewMode.NONE, finalReviewCompleted = true, finalReviewSucceeded = true
+        )
+        val result = TeamProgressEstimator.estimate(ready, now = 0)
+        assertEquals("awaiting_completion", result.stage)
+        assertEquals(95, result.progressPercent)
+        assertTrue(result.remainingUpperMs!! > 0)
     }
 
     @Test fun onlyAcceptedCompletedRunReachesOneHundred() {
