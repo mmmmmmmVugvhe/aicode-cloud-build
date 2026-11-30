@@ -279,6 +279,21 @@ class TeamTransitionsTest {
         assertThrows<IllegalArgumentException> { TeamTransitions.resume(state) }
     }
 
+    @Test fun resumeRequeuesTasksInterruptedByStop() {
+        var state = TeamTransitions.addTasks(run(), listOf(task("t1", writePaths = listOf(".team-smoke/a.txt"))))
+        state = TeamTransitions.start(state, "t1", "worker")
+        state = TeamTransitions.stop(state, "stop")
+        state = TeamTransitions.finish(state, "worker", "partial", false, "")
+        assertEquals(TeamTaskStatus.BLOCKED, state.tasks.single().status)
+        assertNull(state.tasks.single().activeSessionId)
+        assertTrue(TeamTransitions.ready(state).isEmpty())
+
+        state = TeamTransitions.resume(state, coordinatorSessionId = "replacement-coordinator")
+        assertEquals(TeamTaskStatus.PENDING, state.tasks.single().status)
+        assertEquals(listOf("t1"), TeamTransitions.ready(state).map { it.id })
+        TeamTransitions.validate(state)
+    }
+
     @Test fun sixReadOnlyWorkersCanUseTheNewDefaultParallelBudget() {
         var state = TeamTransitions.addTasks(run(maxParallel = 6), (1..6).map { task("read-$it") })
         repeat(6) { index ->

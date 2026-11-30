@@ -344,7 +344,16 @@ object TeamTransitions {
             "Stopped sessions require confirmation before resuming"
         }
         require(coordinatorSessionId.isNotBlank() && coordinatorSessionId != run.rootSessionId && coordinatorSessionId !in run.dispatchedSessionIds)
-        return run.mutate("resumed", now) { copy(status = TeamStatus.RUNNING, coordinatorSessionId = coordinatorSessionId) }
+        // 被停止打断的任务是 BLOCKED，而派工只认 PENDING/FAILED；不重置就永远不重跑，
+        // 依赖它的后置任务也跟着锁死。恢复即重试，attempt 预算仍由 maxAttempts 兜住。
+        val retriable = run.tasks.map { task ->
+            if (task.status == TeamTaskStatus.BLOCKED && task.attempt < run.maxAttempts) {
+                task.copy(status = TeamTaskStatus.PENDING, activeSessionId = null, sessionId = null)
+            } else task
+        }
+        return run.mutate("resumed", now) {
+            copy(status = TeamStatus.RUNNING, coordinatorSessionId = coordinatorSessionId, tasks = retriable)
+        }
     }
 
     fun stop(run: TeamRun, reason: String = "", now: Long = System.currentTimeMillis()): TeamRun {
