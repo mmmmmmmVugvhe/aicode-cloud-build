@@ -55,7 +55,7 @@ object TeamTransitions {
 
     fun addTasks(run: TeamRun, tasks: List<TeamTask>, now: Long = System.currentTimeMillis()): TeamRun {
         require(run.status == TeamStatus.RUNNING) { "Tasks can only be added to a running team" }
-        require(!run.finalReviewActive && run.finalReviewSessionId == null && !run.finalAccepted) { "The task graph is frozen once final review begins" }
+        require(!run.finalReviewActive && !run.finalReviewQueued && run.finalReviewSessionId == null && !run.finalAccepted) { "The task graph is frozen once final review begins" }
         require(tasks.isNotEmpty()) { "At least one task is required" }
         require(run.tasks.size + tasks.size <= run.maxTasks) { "Team task limit exceeded" }
         tasks.forEach { task ->
@@ -314,7 +314,8 @@ object TeamTransitions {
                 finalAccepted = false,
                 finalEvidence = "",
                 finalReviewActive = false,
-                finalReviewNeedsConfirmation = false
+                finalReviewNeedsConfirmation = false,
+                finalReviewQueued = false
             )
         }
     }
@@ -333,9 +334,35 @@ object TeamTransitions {
         }
     }
 
+    fun queueFinalReview(run: TeamRun, now: Long = System.currentTimeMillis()): TeamRun {
+        require(run.status == TeamStatus.RUNNING && run.reviewMode != ReviewMode.NONE)
+        require(run.tasks.isNotEmpty() && run.tasks.all { it.status == TeamTaskStatus.ACCEPTED && it.activeSessionId == null })
+        require(!run.finalReviewActive && !run.finalReviewNeedsConfirmation && !run.finalAccepted)
+        if (run.finalReviewQueued) return run
+        return run.mutate("final_review_queued", now, reason = "Waiting for a final-review execution slot") {
+            copy(finalReviewQueued = true)
+        }
+    }
+
+    fun queueCoordinator(run: TeamRun, reason: String, now: Long = System.currentTimeMillis()): TeamRun {
+        require(run.status == TeamStatus.RUNNING)
+        val bounded = reason.take(4_000)
+        if (run.coordinatorWakePending && run.coordinatorWakeReason == bounded) return run
+        return run.mutate("coordinator_queued", now, reason = "Waiting for a coordinator execution slot") {
+            copy(coordinatorWakePending = true, coordinatorWakeReason = bounded)
+        }
+    }
+
+    fun coordinatorWoken(run: TeamRun, now: Long = System.currentTimeMillis()): TeamRun {
+        if (!run.coordinatorWakePending) return run
+        return run.mutate("coordinator_woken", now) {
+            copy(coordinatorWakePending = false, coordinatorWakeReason = "")
+        }
+    }
+
     fun pause(run: TeamRun, reason: String = "", now: Long = System.currentTimeMillis()): TeamRun {
         require(run.status == TeamStatus.RUNNING) { "Only a running team can be paused" }
-        return run.mutate("paused", now, reason = reason) { copy(status = TeamStatus.PAUSED) }
+        return run.mutate("paused", now, reason = reason) { copy(status = TeamStatus.PAUSED, coordinatorWakePending = false, coordinatorWakeReason = "", finalReviewQueued = false) }
     }
 
     fun resume(run: TeamRun, coordinatorSessionId: String = run.coordinatorSessionId, now: Long = System.currentTimeMillis()): TeamRun {
@@ -349,7 +376,7 @@ object TeamTransitions {
 
     fun stop(run: TeamRun, reason: String = "", now: Long = System.currentTimeMillis()): TeamRun {
         require(run.status != TeamStatus.COMPLETED && run.status != TeamStatus.STOPPED) { "Team is terminal" }
-        return run.mutate("stopped", now, reason = reason) { copy(status = TeamStatus.STOPPED) }
+        return run.mutate("stopped", now, reason = reason) { copy(status = TeamStatus.STOPPED, coordinatorWakePending = false, coordinatorWakeReason = "", finalReviewQueued = false) }
     }
 
     fun recover(run: TeamRun, now: Long = System.currentTimeMillis()): TeamRun {
@@ -363,10 +390,11 @@ object TeamTransitions {
             } else task
         }
         val finalNeedsConfirmation = false
-        if (run.finalReviewActive || run.finalReviewNeedsConfirmation) changed = true
+        if (run.finalReviewActive || run.finalReviewNeedsConfirmation || run.finalReviewQueued || run.coordinatorWakePending) changed = true
         if (!changed) return run
         return run.mutate("recovered_interrupted", now, reason = "Interrupted tasks are blocked; B must review and explicitly rework them") {
-            copy(status = recoveredStatus, tasks = tasks, finalReviewActive = false, finalReviewNeedsConfirmation = finalNeedsConfirmation)
+            copy(status = recoveredStatus, tasks = tasks, finalReviewActive = false, finalReviewNeedsConfirmation = finalNeedsConfirmation,
+                coordinatorWakePending = false, coordinatorWakeReason = "", finalReviewQueued = false)
         }
     }
 
@@ -389,7 +417,8 @@ object TeamTransitions {
                 finalReviewOutput = "",
                 finalReviewCompleted = false,
                 finalReviewSucceeded = false,
-                finalReviewActive = true
+                finalReviewActive = true,
+                finalReviewQueued = false
             )
         }
     }
@@ -424,7 +453,8 @@ object TeamTransitions {
             "Final acceptance evidence and required review output are required"
         }
         return run.mutate("completed", now, reason = "Final review accepted") {
-            copy(status = TeamStatus.COMPLETED, finalAccepted = true, finalEvidence = evidence.take(EVIDENCE_LIMIT))
+            copy(status = TeamStatus.COMPLETED, finalAccepted = true, finalEvidence = evidence.take(EVIDENCE_LIMIT),
+                coordinatorWakePending = false, coordinatorWakeReason = "", finalReviewQueued = false)
         }
     }
 
@@ -434,6 +464,10 @@ object TeamTransitions {
         require(run.maxParallel in 1..6 && run.maxAttempts in 1..3 && run.maxTasks in 1..24 && run.maxDispatches in 1..60)
         require(run.tasks.size <= run.maxTasks && run.dispatchCount in 0..run.maxDispatches)
         require(run.revision >= 1 && run.createdAt >= 0 && run.updatedAt >= run.createdAt)
+        require(run.coordinatorWakeReason.length <= 4_000)
+        require(!run.coordinatorWakePending || run.status == TeamStatus.RUNNING)
+        require(!run.finalReviewQueued || (run.status == TeamStatus.RUNNING && !run.finalReviewActive &&
+            !run.finalReviewNeedsConfirmation && run.tasks.isNotEmpty() && run.tasks.all { it.status == TeamTaskStatus.ACCEPTED }))
         require(run.events.size <= EVENT_LIMIT)
         require(run.events.isNotEmpty() && run.events.last().revision == run.revision)
         require(run.events.zipWithNext().all { (previous, next) -> next.revision == previous.revision + 1 })

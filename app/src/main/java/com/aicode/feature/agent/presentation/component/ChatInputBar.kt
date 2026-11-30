@@ -581,6 +581,7 @@ internal fun ChatInputBar(
                             shape = RoundedCornerShape(Radius.xl),
                             color = modeColor,
                             modifier = Modifier
+                                .clip(RoundedCornerShape(Radius.xl))
                                 .clickable {
                                     val nextMode = when (currentMode) {
                                         AgentMode.BUILD -> AgentMode.PLAN

@@ -104,6 +104,8 @@ class AgentNotificationCenter @Inject constructor() {
         pending.remove(sessionId) ?: emptyList()
     }
 
+    fun pendingSessionIds(): Set<String> = synchronized(lock) { pending.keys.toSet() }
+
     fun pendingCount(sessionId: String): Int = synchronized(lock) {
         pending[sessionId]?.size ?: 0
     }

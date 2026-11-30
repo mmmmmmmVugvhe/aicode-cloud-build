@@ -77,6 +77,24 @@ class SubAgentEventBus @Inject constructor() {
 
     /** 已通过 [tryReserveSlots] 占住、尚未落到具体会话 id 上的名额数。 */
     @Volatile private var reservedSlots = 0
+    private val pendingStartupIds = mutableSetOf<String>()
+    private val _slotRevision = MutableStateFlow(0L)
+    /** Includes releases of anonymous reservations, which active-id observers cannot see. */
+    val slotRevision: StateFlow<Long> = _slotRevision.asStateFlow()
+
+    fun acknowledgeStartup(sessionId: String) = synchronized(slotLock) {
+        pendingStartupIds.remove(sessionId)
+    }
+
+    /** Keep queued SPAWNED events; prune only sessions with neither a runner nor a queued start. */
+    fun pruneOrphanedSessions(liveSessionIds: Set<String>): Set<String> = synchronized(slotLock) {
+        val orphaned = _activeSubSessionIds.value - liveSessionIds - pendingStartupIds
+        if (orphaned.isNotEmpty()) {
+            _activeSubSessionIds.value = _activeSubSessionIds.value - orphaned
+            _slotRevision.value += 1
+        }
+        orphaned
+    }
 
     /** 运行中的子代理数量（含已预留未创建的）。 */
     val activeCount: Int get() = synchronized(slotLock) { _activeSubSessionIds.value.size + reservedSlots }
@@ -111,7 +129,9 @@ class SubAgentEventBus @Inject constructor() {
     fun releaseSlots(count: Int) {
         if (count <= 0) return
         synchronized(slotLock) {
+            val previous = reservedSlots
             reservedSlots = (reservedSlots - count).coerceAtLeast(0)
+            if (reservedSlots < previous) _slotRevision.value += 1
         }
     }
 
@@ -129,6 +149,8 @@ class SubAgentEventBus @Inject constructor() {
             wasActive = subSessionId in current
             if (wasActive) current - subSessionId else current
         }
+        pendingStartupIds.remove(subSessionId)
+        if (wasActive) _slotRevision.value += 1
         wasActive
     }
 
@@ -137,12 +159,18 @@ class SubAgentEventBus @Inject constructor() {
             // 同步维护活跃集合；SPAWNED 同时把一个预留名额转为正式活跃
             when (event.type) {
                 SubAgentEventType.SPAWNED -> {
-                    _activeSubSessionIds.update { it + event.subSessionId }
-                    reservedSlots = (reservedSlots - 1).coerceAtLeast(0)
+                    if (event.subSessionId !in _activeSubSessionIds.value) {
+                        _activeSubSessionIds.update { it + event.subSessionId }
+                        reservedSlots = (reservedSlots - 1).coerceAtLeast(0)
+                    }
+                    pendingStartupIds.add(event.subSessionId)
                 }
                 SubAgentEventType.COMPLETED, SubAgentEventType.FAILED,
                 SubAgentEventType.STOPPED, SubAgentEventType.DELETED -> {
+                    val wasActive = event.subSessionId in _activeSubSessionIds.value
                     _activeSubSessionIds.update { it - event.subSessionId }
+                    pendingStartupIds.remove(event.subSessionId)
+                    if (wasActive) _slotRevision.value += 1
                 }
                 SubAgentEventType.MESSAGE_FROM_PARENT, SubAgentEventType.MESSAGE_FROM_SUB,
                 SubAgentEventType.PROGRESS, SubAgentEventType.STOP_REQUESTED -> {

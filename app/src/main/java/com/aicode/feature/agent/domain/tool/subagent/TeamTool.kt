@@ -1,5 +1,6 @@
 package com.aicode.feature.agent.domain.tool.subagent
 
+import com.aicode.core.util.FileLogger
 import com.aicode.feature.agent.domain.model.AgentContext
 import com.aicode.feature.agent.domain.team.TeamRuntime
 import com.aicode.feature.agent.domain.team.TeamTaskInput
@@ -45,6 +46,8 @@ class TeamTool @Inject constructor(private val runtime: TeamRuntime) : AbstractC
     private val json = Json { encodeDefaults = true }
 
     override suspend fun executeWithContext(args: Map<String, JsonElement>, context: AgentContext): ToolResult {
+        val actionForLog = logText((args["action"] as? JsonPrimitive)?.contentOrNull)
+        val runForLog = logText((args["run_id"] as? JsonPrimitive)?.contentOrNull)
         return try {
             runtime.initialize()
             val caller = requireNotNull(context.sessionId) { "Session context is required" }
@@ -75,7 +78,7 @@ class TeamTool @Inject constructor(private val runtime: TeamRuntime) : AbstractC
             }
             val taskId = if (action == "read") text("task_id").takeIf { it.isNotBlank() } else null
             val view = json.parseToJsonElement(json.encodeToString(TeamProtocolView.project(run, taskId))).jsonObject
-            ToolResult.Success(JsonObject(view + mapOf(
+            val result = ToolResult.Success(JsonObject(view + mapOf(
                 "view" to JsonPrimitive(if (taskId == null) "compact" else "task_evidence"),
                 "total_tasks" to JsonPrimitive(run.tasks.size),
                 "progress" to json.parseToJsonElement(json.encodeToString(TeamProgressEstimator.estimate(run, history = runtime.runs.value))),
@@ -86,7 +89,21 @@ class TeamTool @Inject constructor(private val runtime: TeamRuntime) : AbstractC
                 }.map { JsonPrimitive(it.id) }),
                 "complete_evidence_persisted" to JsonPrimitive(true)
             )))
+            FileLogger.i(TAG, "Team tool succeeded: session=${logText(context.sessionId)} action=$actionForLog " +
+                "run=${run.id} revision=${run.revision} status=${run.status} dispatchCount=${run.dispatchCount} tasks=${run.tasks.size}")
+            result
         } catch (cancelled: CancellationException) { throw cancelled }
-        catch (error: Exception) { ToolResult.Error(error.message ?: "Team operation failed", "TEAM_OPERATION_REJECTED") }
+        catch (error: Exception) {
+            FileLogger.e(TAG, "Team tool failed: session=${logText(context.sessionId)} " +
+                "action=$actionForLog " +
+                "run=$runForLog", error)
+            ToolResult.Error(error.message ?: "Team operation failed", "TEAM_OPERATION_REJECTED")
+        }
+    }
+
+    private fun logText(value: String?) = value.orEmpty().replace(Regex("[\\r\\n]+"), " ").take(128)
+
+    private companion object {
+        const val TAG = "TeamTool"
     }
 }

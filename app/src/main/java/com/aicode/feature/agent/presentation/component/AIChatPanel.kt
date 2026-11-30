@@ -1886,7 +1886,7 @@ fun AIChatPanel(
                 ) {
                     if (showTeamDispatchSelector) {
                         TeamDispatchModeSelector(
-                            mode = teamDispatchMode,
+                            mode = currentTeam?.dispatchMode ?: teamDispatchMode,
                             onModeSelected = viewModel::setTeamDispatchMode,
                             forceCollapse = pendingPermission != null || pendingQuestion != null ||
                                 planApproval != null || imeVisible,

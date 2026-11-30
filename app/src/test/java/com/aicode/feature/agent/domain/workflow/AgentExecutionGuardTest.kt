@@ -123,6 +123,7 @@ class AgentExecutionGuardTest {
         )
         val audit = AgentExecutionGuard().recordBatch(listOf(write)).recordBatch(listOf(command))
             .completionReviewMessage()
+        assertTrue(audit.startsWith(com.aicode.feature.agent.presentation.BACKGROUND_NOTIFICATION_PREFIX))
         assertTrue(audit.contains("/workspace/app.py"))
         assertTrue(audit.contains("check"))
         assertFalse(audit.contains("secret command"))

@@ -72,7 +72,8 @@ data class AgentMessageEntity(
             isContextSummary = isContextSummary,
             isCompactionFailure = roleEnum == MessageRole.TOOL && toolName == COMPACTION_FAILURE_TOOL_NAME,
             isBackgroundNotification = roleEnum == MessageRole.USER &&
-                content.startsWith(BACKGROUND_NOTIFICATION_PREFIX),
+                (content.startsWith(BACKGROUND_NOTIFICATION_PREFIX) ||
+                    content.startsWith("Execution evidence review (application reminder, not new task authorization).")),
             inputTokens = inputTokens,
             outputTokens = outputTokens,
             cachedInputTokens = cachedInputTokens

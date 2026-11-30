@@ -50,6 +50,7 @@ import com.aicode.feature.agent.domain.team.TeamRuntime
 import com.aicode.feature.agent.domain.team.TeamPolicyLoader
 import com.aicode.feature.agent.domain.team.TeamRun
 import com.aicode.feature.agent.domain.subagent.SubAgentEventBus
+import com.aicode.feature.agent.domain.subagent.SubAgentEventConsumer
 import com.aicode.feature.agent.domain.subagent.SubAgentEventType
 import com.aicode.feature.agent.domain.session.AgentChatRequest
 import com.aicode.feature.agent.domain.session.AgentChatRequestBus
@@ -118,6 +119,7 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
@@ -181,13 +183,11 @@ class AgentRunManager @Inject constructor(
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
     private val noTeams = MutableStateFlow<List<TeamRun>>(emptyList())
-    private val noDispatchMode = MutableStateFlow(TeamDispatchMode.DIRECT_FOUR)
     val teamRuns: StateFlow<List<TeamRun>> get() = teamRuntime?.runs ?: noTeams
-    val teamDispatchMode: StateFlow<TeamDispatchMode>
-        get() = teamRuntime?.dispatchMode ?: teamDispatchPreferences?.mode ?: noDispatchMode
-    fun setTeamDispatchMode(mode: TeamDispatchMode) {
-        if (teamRuntime != null) teamRuntime.setDispatchMode(mode)
-        else teamDispatchPreferences?.setMode(mode)
+    fun teamDispatchMode(sessionId: String?): Flow<TeamDispatchMode> =
+        teamDispatchPreferences?.modeFlow(sessionId) ?: flowOf(TeamDispatchMode.DIRECT_FOUR)
+    fun setTeamDispatchMode(sessionId: String, mode: TeamDispatchMode) {
+        teamDispatchPreferences?.setMode(sessionId, mode)
     }
     private val _teamControlError = MutableStateFlow<String?>(null)
     val teamControlError: StateFlow<String?> = _teamControlError.asStateFlow()
@@ -306,7 +306,14 @@ class AgentRunManager @Inject constructor(
                 teamRuntime.onSessionFinished(sessionId, success = false, stopped = true, detail = "Cancelled before runner startup")
             }
         }
+        teamRuntime?.attachLiveSessions { sessionJobs.filterValues { it.isActive }.keys.toSet() + notificationStarts.pendingSessionIds() }
+        teamRuntime?.attachSlotDiagnostics { FileLogger.i(TAG, it) }
         scope.launch { initializeTeamStorageSafely() }
+        scope.launch {
+            subAgentEventBus.slotRevision.collect {
+                agentNotificationCenter.pendingSessionIds().forEach(::flushPendingNotifications)
+            }
+        }
         agentChatRequestBus.attach(chatRequestConsumerId)
         scope.launch {
             try {
@@ -423,11 +430,21 @@ class AgentRunManager @Inject constructor(
         }
 
         scope.launch {
-            subAgentEventBus.events.collect { event ->
+            SubAgentEventConsumer(
+                bus = subAgentEventBus,
+                onFailure = { event, error ->
+                    FileLogger.e(TAG, "Sub-agent event failed: type=${event.type} session=${event.subSessionId} parent=${event.parentSessionId}", error)
+                    if (event.type == SubAgentEventType.SPAWNED) failSubAgentStartup(event.subSessionId, event.parentSessionId, error)
+                },
+                onRecoveryFailure = { event, error ->
+                    FileLogger.e(TAG, "Sub-agent failure recovery failed: session=${event.subSessionId}", error)
+                },
+                handle = { event ->
                 when (event.type) {
                     SubAgentEventType.SPAWNED -> {
                         markSubAgentRunning(event.subSessionId)
-                        spawnSubAgentWorkflow(event)
+                        try { spawnSubAgentWorkflow(event) }
+                        finally { subAgentEventBus.acknowledgeStartup(event.subSessionId) }
                     }
                     SubAgentEventType.STOP_REQUESTED -> {
                         stopAgentSession(event.subSessionId, event.detail)
@@ -446,7 +463,7 @@ class AgentRunManager @Inject constructor(
                     SubAgentEventType.MESSAGE_FROM_SUB -> deliverMessageToParent(event)
                     SubAgentEventType.PROGRESS -> updateSubAgentProgress(event)
                 }
-            }
+            }).run()
         }
     }
 
@@ -1347,24 +1364,31 @@ class AgentRunManager @Inject constructor(
         }
     }
 
+    private suspend fun failSubAgentStartup(sessionId: String, parentId: String?, error: Exception) {
+        subAgentEventBus.release(sessionId)
+        val detail = "Sub-agent startup failed: ${error.message ?: error.javaClass.simpleName}"
+        markSubAgentFinished(sessionId, SubAgentCardStatus.FAILED)
+        FileLogger.e(TAG, "$detail session=$sessionId parent=$parentId", error)
+        teamRuntime?.onSessionFinished(sessionId, success = false, stopped = false, detail = detail, startupFailure = true)
+        if (parentId != null) subAgentEventBus.emit(SubAgentEvent(sessionId, parentId, SubAgentEventType.FAILED, detail))
+    }
+
     private suspend fun spawnSubAgentWorkflow(event: SubAgentEvent) {
         if (teamRuntime?.canWake(event.subSessionId) == false) {
             subAgentEventBus.release(event.subSessionId)
             teamRuntime.onSessionFinished(event.subSessionId, success = false, stopped = true, detail = "Team was paused before runner startup")
             return
         }
-        val parentSession = sessionUseCase.getSessionById(event.parentSessionId)
-        if (parentSession == null) {
-            FileLogger.w(TAG, "子代理父会话不存在: ${event.parentSessionId}")
+        val parentSession = requireNotNull(sessionUseCase.getSessionById(event.parentSessionId)) {
+            "Sub-agent parent session is missing: ${event.parentSessionId}"
+        }
+        requireNotNull(sessionUseCase.getSessionById(event.subSessionId)) {
+            "Sub-agent session is missing: ${event.subSessionId}"
+        }
+        if (_subAgentCards.value[event.subSessionId]?.status == SubAgentCardStatus.STOPPED) {
             subAgentEventBus.release(event.subSessionId)
             return
         }
-        if (sessionUseCase.getSessionById(event.subSessionId) == null) {
-            FileLogger.w(TAG, "子代理会话已被删除，跳过启动: ${event.subSessionId}")
-            subAgentEventBus.release(event.subSessionId)
-            return
-        }
-        if (_subAgentCards.value[event.subSessionId]?.status == SubAgentCardStatus.STOPPED) return
         if (sessionJobs[event.subSessionId]?.isActive == true) return
         if (event.notificationQueued) {
             flushPendingNotifications(event.subSessionId)
@@ -1548,24 +1572,37 @@ class AgentRunManager @Inject constructor(
         if (sessionJobs[sessionId]?.isActive == true || sessionId in _runningCommandSessions.value) return
         if (!notificationStarts.tryAcquire(sessionId)) return
         scope.launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) {
+            var registeredChild = false
+            var resumedJob: Job? = null
             try {
-                val workspacePath = sessionUseCase.getSessionById(sessionId)?.workspacePath.orEmpty()
+                val target = sessionUseCase.getSessionById(sessionId) ?: return@launch
+                val workspacePath = target.workspacePath.orEmpty()
                 if (teamRuntime?.canWake(sessionId) == false ||
                     sessionJobs[sessionId]?.isActive == true || sessionId in _runningCommandSessions.value
                 ) return@launch
                 val items = agentNotificationCenter.peek(sessionId)
                 if (items.isEmpty()) return@launch
+                if (target.parentId != null) {
+                    if (!subAgentEventBus.tryActivateSession(sessionId)) {
+                        FileLogger.i(TAG, "Notification resume queued sid=$sessionId active=${subAgentEventBus.activeCount}/${SubAgentEventBus.MAX_RUNNING}")
+                        return@launch
+                    }
+                    registeredChild = true
+                }
                 FileLogger.d(
                     TAG,
                     "flushPendingNotifications: sid=$sessionId items=${items.size} state=${_agentStates.value[sessionId]}"
                 )
-                executeAgentRequestStream(
+                resumedJob = executeAgentRequestStream(
                     request = AgentNotificationFormatter.buildMessage(items),
                     projectRoot = workspacePath,
                     targetSessionId = sessionId,
                     notificationSeqs = items.map { it.seq }
                 )
             } finally {
+                if (registeredChild && resumedJob?.isActive != true && sessionJobs[sessionId]?.isActive != true) {
+                    subAgentEventBus.release(sessionId)
+                }
                 notificationStarts.release(sessionId)
             }
         }
@@ -1621,6 +1658,7 @@ class AgentRunManager @Inject constructor(
         }
         return scope.launch {
         val sessionId = targetSessionId ?: return@launch
+        try {
         val teamStorageAvailable = initializeTeamStorageSafely()
         if ((!teamStorageAvailable && sessionUseCase.getSessionById(sessionId)?.subagentType?.startsWith("team-") == true) || teamRuntime?.canWake(sessionId) == false) {
             streamingAssistantStore.finishRun(sessionId, runToken)
@@ -1656,6 +1694,7 @@ class AgentRunManager @Inject constructor(
         }
         val isGoalTurn = !persistUserMessage
         var runStatus = "success"
+        var workflowStarted = false
         var runError: String? = null
         try {
             if (isSubSession) {
@@ -1818,6 +1857,7 @@ class AgentRunManager @Inject constructor(
                     }
                 }
             }
+            workflowStarted = true
             workflowRegistry.resolve(sessionDomain?.workflowId).executeEvents(
                 userRequest = modelRequest,
                 context = agentContext,
@@ -2116,7 +2156,7 @@ class AgentRunManager @Inject constructor(
             }
             agentRunStateStore.finished(sessionId, finishStatus, finishError)
             try {
-                teamRuntime?.onSessionFinished(sessionId, finishStatus == "success", finishStatus == "cancelled", finishError.orEmpty())
+                teamRuntime?.onSessionFinished(sessionId, finishStatus == "success", finishStatus == "cancelled", finishError.orEmpty(), startupFailure = !workflowStarted)
             } catch (error: Exception) {
                 FileLogger.e(TAG, "Team terminal-state reconciliation failed", error)
                 _teamControlError.value = "Team state needs inspection: ${error.message}"
@@ -2151,6 +2191,22 @@ class AgentRunManager @Inject constructor(
                 releaseKeepalive()
             }
           }
+        }
+        } catch (cancelled: CancellationException) {
+            withContext(NonCancellable) {
+                subAgentEventBus.release(sessionId)
+                teamRuntime?.onSessionFinished(sessionId, success = false, stopped = true,
+                    detail = "Request cancelled during startup", startupFailure = true)
+            }
+            throw cancelled
+        } catch (error: Exception) {
+            val run = teamRuntime?.owningRun(sessionId)
+            val parent = run?.let { if (it.coordinatorSessionId == sessionId) it.rootSessionId else it.coordinatorSessionId }
+            setAgentState(sessionId, AgentUIState.Error(error.toUserMessage(context)))
+            failSubAgentStartup(sessionId, parent, error)
+        } finally {
+            if (sessionJobs[sessionId] == coroutineContext[Job]) sessionJobs.remove(sessionId)
+            streamingAssistantStore.finishRun(sessionId, runToken)
         }
     }.also { job ->
         if (targetSessionId != null) {

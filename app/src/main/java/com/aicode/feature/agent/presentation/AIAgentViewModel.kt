@@ -254,11 +254,14 @@ class AIAgentViewModel @Inject constructor(
     val subAgentCards: StateFlow<Map<String, SubAgentCardState>> = agentRunManager.subAgentCards
 
     val teamRuns: StateFlow<List<TeamRun>> = agentRunManager.teamRuns
-    val teamDispatchMode: StateFlow<TeamDispatchMode> = agentRunManager.teamDispatchMode
+    val teamDispatchMode: StateFlow<TeamDispatchMode> = _currentSessionId
+        .flatMapLatest { agentRunManager.teamDispatchMode(it) }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, TeamDispatchMode.DIRECT_FOUR)
     val teamControlError: StateFlow<String?> = agentRunManager.teamControlError
 
     fun setTeamDispatchMode(mode: TeamDispatchMode) {
-        agentRunManager.setTeamDispatchMode(mode)
+        val sessionId = _currentSessionId.value ?: return
+        agentRunManager.setTeamDispatchMode(sessionId, mode)
     }
 
     val agentState: StateFlow<AgentUIState> = combine(

@@ -25,6 +25,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.collect
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -80,12 +82,30 @@ class TeamRuntime @Inject constructor(
         cleanupScope.launch { try { stopChildren(run) } finally { endCleanup(run.id) } }
     }
     private var cancelAndJoin: (suspend (String) -> Unit)? = null
+    private var liveSessions: (() -> Set<String>)? = null
+    private var slotDiagnostics: ((String) -> Unit)? = null
+    fun attachSlotDiagnostics(report: (String) -> Unit) { slotDiagnostics = report }
+    private val observingSlots = AtomicBoolean(false)
     val runs get() = repository.runs
-    val dispatchMode get() = dispatchPreferences.mode
-    fun setDispatchMode(mode: TeamDispatchMode) = dispatchPreferences.setMode(mode)
+
+    fun attachLiveSessions(snapshot: () -> Set<String>) { liveSessions = snapshot }
+
+    private fun observeSlots() {
+        if (observingSlots.compareAndSet(false, true)) cleanupScope.launch {
+            bus.slotRevision.collect {
+                try { onSlotsAvailable() }
+                catch (cancelled: CancellationException) { throw cancelled }
+                catch (error: Exception) { com.aicode.core.util.FileLogger.e("TeamRuntime", "Slot reconciliation failed", error) }
+            }
+        }
+    }
+
+    internal suspend fun onSlotsAvailable() = mutation.withLock {
+        pumpWaitingRunsLocked("")
+    }
 
     fun attachCancellation(cancel: suspend (String) -> Unit) { cancelAndJoin = cancel }
-    suspend fun initialize() = repository.initialize()
+    suspend fun initialize() { repository.initialize(); observeSlots() }
     fun owningRun(sessionId: String): TeamRun? = runs.value.firstOrNull { run ->
         sessionId == run.rootSessionId || sessionId == run.coordinatorSessionId ||
             sessionId in run.dispatchedSessionIds || sessionId == run.finalReviewSessionId
@@ -101,6 +121,10 @@ class TeamRuntime @Inject constructor(
 
     suspend fun start(context: AgentContext, goal: String, initialTasks: List<TeamTask> = emptyList()): TeamRun = mutation.withLock {
         repository.initialize()
+        liveSessions?.let {
+            val reclaimed = bus.pruneOrphanedSessions(it())
+            if (reclaimed.isNotEmpty()) slotDiagnostics?.invoke("Reclaimed orphaned sub-agent slots: ${reclaimed.joinToString()} active=${bus.activeCount}")
+        }
         require(context.mode != AgentMode.PLAN) { "Team execution is unavailable in PLAN mode" }
         val policy = context.teamPolicy ?: TeamExecutionPolicy()
         require(policy.enabled && context.teamProviderId == TeamExecutionPolicy.PROVIDER_ID) { "Enable Fast Team in the Raccoon plugin before starting a team" }
@@ -126,7 +150,7 @@ class TeamRuntime @Inject constructor(
         val coordinator = newCoordinator(
             root, goal, context.teamProviderId, context.teamModel, context.projectRoot, backend.instanceId
         )
-        val selectedMode = dispatchMode.value
+        val selectedMode = dispatchPreferences.mode(rootId)
         var run = TeamTransitions.create(
             id = UUID.randomUUID().toString(), rootSessionId = rootId, coordinatorSessionId = coordinator.id,
             goal = goal, providerId = requireNotNull(context.teamProviderId), model = context.teamModel, workspacePath = context.projectRoot,
@@ -149,15 +173,14 @@ class TeamRuntime @Inject constructor(
                 run = repository.update(run.id) { TeamTransitions.addTasks(it, assignments) }
                 run = pumpLocked(run)
                 if (run.status == TeamStatus.RUNNING && run.dispatchCount == 0) {
-                    run = repository.update(run.id) { TeamTransitions.pause(it, "No free sub-agent slot for initial tasks; resume explicitly when a slot is free") }
-                    notifyRoot(run, "Team paused: initial tasks are saved, but no execution slot is available")
+                    notifyRoot(run, "Team queued: tasks are saved and will be dispatched when capacity or conflicting write scopes become available")
                 }
             }
         } catch (error: Exception) {
             repository.update(run.id) { TeamTransitions.pause(it, error.message.orEmpty()) }
             throw error
         }
-        run
+        repository.get(run.id) ?: run
     }
 
     suspend fun addTasks(runId: String, caller: String, tasks: List<TeamTask>): TeamRun = mutation.withLock {
@@ -206,7 +229,10 @@ class TeamRuntime @Inject constructor(
         val version = fingerprints.capture(run)
         if (run.reviewMode == ReviewMode.NONE) {
             repository.update(run.id) { TeamTransitions.acceptFinalReview(it, version) }
-        } else dispatchFinalReview(run, version)
+        } else {
+            val queued = repository.update(run.id) { TeamTransitions.queueFinalReview(it) }
+            pumpLocked(queued)
+        }
     }
 
     suspend fun complete(runId: String, caller: String, version: String, evidence: String): TeamRun = mutation.withLock {
@@ -263,6 +289,10 @@ class TeamRuntime @Inject constructor(
 
     suspend fun resume(runId: String): TeamRun = mutation.withLock {
         val current = requireNotNull(repository.get(runId))
+        liveSessions?.let {
+            val reclaimed = bus.pruneOrphanedSessions(it())
+            if (reclaimed.isNotEmpty()) slotDiagnostics?.invoke("Reclaimed orphaned sub-agent slots: ${reclaimed.joinToString()} active=${bus.activeCount}")
+        }
         require(!closing.containsKey(runId)) { "Wait for team cancellation cleanup to finish" }
         require(current.backendInstanceId == backends.currentBackend().instanceId && current.workspacePath == workspaces.currentPath()) { "Switch back to the team's snapshotted backend and workspace before resuming" }
         require(current.coordinatorSessionId !in bus.activeSubSessionIds.value) { "Wait for B to finish stopping" }
@@ -278,8 +308,11 @@ class TeamRuntime @Inject constructor(
         val resumed = repository.update(runId) {
             TeamTransitions.resume(it, replacement?.id ?: it.coordinatorSessionId)
         }
-        val run = pumpLocked(resumed)
-        wakeCoordinator(run, "The user explicitly resumed this team. Inspect team(action=read); review interrupted or blocked work before re-dispatching. Do not assume interrupted commands succeeded.")
+        var run = pumpLocked(resumed)
+        if (run.status == TeamStatus.RUNNING && needsCoordinator(run)) {
+            wakeCoordinator(run, "The user explicitly resumed this team. Inspect team(action=read); review interrupted or blocked work before re-dispatching. Do not assume interrupted commands succeeded.")
+            run = repository.get(runId) ?: run
+        }
         run
     }
 
@@ -291,7 +324,7 @@ class TeamRuntime @Inject constructor(
         run
     }
 
-    suspend fun onSessionFinished(sessionId: String, success: Boolean, stopped: Boolean, detail: String = "") {
+    suspend fun onSessionFinished(sessionId: String, success: Boolean, stopped: Boolean, detail: String = "", startupFailure: Boolean = false) {
         mutation.withLock {
             val original = owningRun(sessionId)
             if (original == null) {
@@ -302,7 +335,7 @@ class TeamRuntime @Inject constructor(
             }
             if (sessionId == original.rootSessionId) return
             if (sessionId == original.coordinatorSessionId) {
-                if (original.status == TeamStatus.RUNNING && (!success || (original.tasks.none { it.activeSessionId != null } && !original.finalReviewActive && !coordinatorWakes.hasPending(original.id) && notifications.pendingCount(sessionId) == 0))) {
+                if (original.status == TeamStatus.RUNNING && (!success || (original.tasks.none { it.activeSessionId != null } && !original.finalReviewActive && !original.finalReviewQueued && !original.coordinatorWakePending && TeamTransitions.ready(original).isEmpty() && !coordinatorWakes.hasPending(original.id) && notifications.pendingCount(sessionId) == 0))) {
                     val paused = repository.update(original.id) { TeamTransitions.pause(it, detail.ifBlank { "Coordinator stopped without active work or final acceptance" }) }
                     queueCleanup(paused)
                     notifyRoot(paused, "Team paused: ${detail.ifBlank { "Coordinator needs a decision; inspect the team panel" }}")
@@ -315,9 +348,9 @@ class TeamRuntime @Inject constructor(
             val task = original.tasks.firstOrNull { it.activeSessionId == sessionId }
             val final = original.finalReviewSessionId == sessionId && (original.finalReviewActive || original.finalReviewNeedsConfirmation)
             if (task == null && !final) return
-            val transcript = messages.getMessagesBySessionOnce(sessionId)
+            val transcript = if (startupFailure) emptyList() else messages.getMessagesBySessionOnce(sessionId)
             val output = transcript.lastOrNull { it.role == "ASSISTANT" && it.content.isNotBlank() }?.content.orEmpty().take(32_000)
-            val recordedEvidence = if (task?.sessionId == sessionId) workerEvidence(sessionId) else ""
+            val recordedEvidence = if (!startupFailure && task?.sessionId == sessionId) workerEvidence(sessionId) else ""
             var actualSuccess = success && !stopped && output.isNotBlank()
             var version = ""
             var failure = detail
@@ -349,7 +382,7 @@ class TeamRuntime @Inject constructor(
             }
             updated = pumpLocked(updated)
             pumpWaitingRunsLocked(updated.id)
-            if (final || !actualSuccess || task?.reviewSessionId == sessionId || updated.reviewMode != ReviewMode.PER_TASK) {
+            if (needsCoordinator(updated) && (final || !actualSuccess || task?.reviewSessionId == sessionId || updated.reviewMode != ReviewMode.PER_TASK)) {
                 coordinatorWakes.request(updated.id, "${if (final) "Final review" else "Task ${task?.id}"} finished; session=$sessionId; status=${if (actualSuccess) "completed" else "failed"}; detail=$failure")
             }
         }
@@ -373,6 +406,7 @@ class TeamRuntime @Inject constructor(
         if (run.status != TeamStatus.RUNNING) return run
         require(run.backendInstanceId == backends.currentBackend().instanceId && run.workspacePath == workspaces.currentPath()) { "Team backend or workspace changed; switch back and explicitly resume" }
         val candidates = TeamTransitions.ready(run).sortedByDescending { it.status == TeamTaskStatus.AWAITING_REVIEW }
+        if (candidates.isNotEmpty() && bus.isFull) slotDiagnostics?.invoke("Team ${run.id} tasks queued active=${bus.activeCount}/${SubAgentEventBus.MAX_RUNNING} ready=${candidates.size}")
         for (candidate in candidates) {
             if (run.dispatchCount >= run.maxDispatches) break
             val task = run.tasks.first { it.id == candidate.id }
@@ -425,6 +459,11 @@ class TeamRuntime @Inject constructor(
             queueCleanup(paused)
             notifyRoot(run, "Team paused: dispatch budget exhausted")
         }
+        if (run.finalReviewQueued && !bus.isFull && runs.value.none { other ->
+                other.id != run.id && sameWorkspace(other, run) && holdsWorkspace(other) && TeamWorkspaceConcurrency.conflictsReadOnly(other)
+            }) {
+            run = dispatchFinalReview(run, fingerprints.capture(run))
+        }
         return run
     }
 
@@ -470,11 +509,17 @@ class TeamRuntime @Inject constructor(
         if (run.status != TeamStatus.RUNNING) return
         val active = run.coordinatorSessionId in bus.activeSubSessionIds.value
         if (!active && !bus.tryReserveSlots(1)) {
-            val paused = repository.update(run.id) { TeamTransitions.pause(it, "No free sub-agent slot for coordinator") }
-            queueCleanup(paused)
-            notifyRoot(paused, "Team paused: no coordinator slot is available; resume explicitly when a slot is free")
+            slotDiagnostics?.invoke("Team ${run.id} coordinator queued active=${bus.activeCount}/${SubAgentEventBus.MAX_RUNNING}")
+            repository.update(run.id) { current ->
+                val reason = if (current.coordinatorWakePending && current.coordinatorWakeReason != message) {
+                    "${current.coordinatorWakeReason}\n$message".takeLast(4_000)
+                } else message
+                TeamTransitions.queueCoordinator(current, reason)
+            }
             return
         }
+        var emitted = false
+        try {
         // Queue in the shared peek/ack inbox before emitting a wake signal. B can finish
         // before the event consumer runs; an already-running B must not lose this message.
         notifications.enqueue(run.coordinatorSessionId, PendingNotification(
@@ -487,6 +532,11 @@ class TeamRuntime @Inject constructor(
             if (active) SubAgentEventType.MESSAGE_FROM_PARENT else SubAgentEventType.SPAWNED,
             notificationQueued = true
         ))
+        emitted = true
+        if (run.coordinatorWakePending) repository.update(run.id) { TeamTransitions.coordinatorWoken(it) }
+        } finally {
+            if (!active && !emitted) bus.releaseSlots(1)
+        }
     }
     private fun notifyRoot(run: TeamRun, message: String) {
         bus.emit(SubAgentEvent(run.coordinatorSessionId, run.rootSessionId, SubAgentEventType.MESSAGE_FROM_SUB, message))
@@ -497,12 +547,30 @@ class TeamRuntime @Inject constructor(
         require(run.status == TeamStatus.RUNNING) { "Team is paused or terminal" }
         return run
     }
+    private fun needsCoordinator(run: TeamRun): Boolean = when {
+        run.status != TeamStatus.RUNNING -> false
+        run.tasks.isEmpty() -> true
+        run.tasks.any { it.status == TeamTaskStatus.FAILED || it.status == TeamTaskStatus.BLOCKED } -> true
+        run.tasks.any { it.status == TeamTaskStatus.AWAITING_REVIEW && it.activeSessionId == null &&
+            (run.reviewMode != ReviewMode.PER_TASK || it.reviewCompleted) } -> true
+        run.finalReviewActive || run.finalReviewQueued -> false
+        else -> run.tasks.all { it.status == TeamTaskStatus.ACCEPTED }
+    }
+
     private suspend fun pumpWaitingRunsLocked(excludeRunId: String) {
         val backendId = backends.currentBackend().instanceId
         val workspace = workspaces.currentPath()
         runs.value
             .filter { it.id != excludeRunId && it.status == TeamStatus.RUNNING && it.backendInstanceId == backendId && it.workspacePath == workspace }
-            .forEach { candidate -> pumpLocked(candidate) }
+            .sortedBy { it.createdAt }
+            .forEach { candidate ->
+                var current = repository.get(candidate.id) ?: return@forEach
+                if (current.coordinatorWakePending) {
+                    wakeCoordinator(current, current.coordinatorWakeReason)
+                    current = repository.get(current.id) ?: return@forEach
+                }
+                pumpLocked(current)
+            }
     }
 
     private fun holdsWorkspace(run: TeamRun): Boolean = run.status !in terminal || closing.containsKey(run.id) || run.tasks.any { it.activeSessionId != null } || run.finalReviewActive || run.finalReviewNeedsConfirmation
@@ -555,8 +623,9 @@ class TeamRuntime @Inject constructor(
     fun instructions(context: AgentContext): String? {
         val id = context.sessionId ?: return null
         val run = activeRun(id)
+        val selectedMode = dispatchPreferences.mode(id)
         if (run == null) return if (context.teamPolicy?.enabled == true && context.mode != AgentMode.PLAN) {
-            "Fast Team is explicitly enabled for this Raccoon provider. For independent modules with clear boundaries, call team(action=start, goal=..., tasks=[...]) once with the complete bounded DAG and explicit acceptance criteria; ready C tasks start immediately without a B planning round. Leave tasks absent only when B must first investigate the decomposition. The client selected ${dispatchMode.value}: ${if (dispatchMode.value == TeamDispatchMode.PAIRED_TWO) "submit up to four independent modules; runtime combines them into two assignments, up to two modules per worker" else "dispatch up to four independent module workers"}. The selection and execution cap are snapshotted at start. A remains the user's main conversation; B accepts results and C works/reviews. Do not re-research an already clear division of work. Ordinary tasks remain appropriate for small requests. Never claim a team is accepted until team state is COMPLETED."
+            "Fast Team is explicitly enabled for this Raccoon provider. For independent modules with clear boundaries, call team(action=start, goal=..., tasks=[...]) once with the complete bounded DAG and explicit acceptance criteria; ready C tasks start immediately without a B planning round. Leave tasks absent only when B must first investigate the decomposition. The client selected ${selectedMode}: ${if (selectedMode == TeamDispatchMode.PAIRED_TWO) "submit up to four independent modules; runtime combines them into two assignments, up to two modules per worker" else "dispatch up to four independent module workers"}. The selection and execution cap are snapshotted at start. A remains the user's main conversation; B accepts results and C works/reviews. Do not re-research an already clear division of work. Ordinary tasks remain appropriate for small requests. Never claim a team is accepted until team state is COMPLETED."
         } else null
         val reviewPolicy = when (run.reviewMode) {
             ReviewMode.PER_TASK -> "Every task requires an independent completed passing JSON review, actual tool evidence, and matching artifact_version before B acceptance."

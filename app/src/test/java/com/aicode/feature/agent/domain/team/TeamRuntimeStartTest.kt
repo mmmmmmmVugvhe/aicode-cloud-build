@@ -113,24 +113,73 @@ class TeamRuntimeStartTest {
     }
 
     @Test
-    fun fullSlotPoolPausesSavedTasksWithoutClaimingExecution() = runTest {
+    fun fullSlotPoolQueuesSavedTasksWithoutClaimingExecution() = runTest {
         val fixture = Fixture()
         val events = observe(fixture.bus)
         assertTrue(fixture.bus.tryReserveSlots(SubAgentEventBus.MAX_RUNNING))
 
         val run = fixture.runtime.start(context(), GOAL, modules())
 
-        assertEquals(TeamStatus.PAUSED, run.status)
+        assertEquals(TeamStatus.RUNNING, run.status)
         assertEquals(0, run.dispatchCount)
         assertTrue(run.dispatchedSessionIds.isEmpty())
         assertEquals(4, run.tasks.size)
         assertTrue(run.tasks.all { it.status == TeamTaskStatus.PENDING && it.activeSessionId == null })
         assertTrue(events.none { it.type == SubAgentEventType.SPAWNED })
-        assertTrue(events.any { it.type == SubAgentEventType.MESSAGE_FROM_SUB && it.detail.contains("paused") })
+        assertTrue(events.any { it.type == SubAgentEventType.MESSAGE_FROM_SUB && it.detail.contains("queued") })
         assertTrue(fixture.bus.activeSubSessionIds.value.isEmpty())
         assertEquals(SubAgentEventBus.MAX_RUNNING, fixture.bus.activeCount)
         assertEquals(listOf("team-coordinator"), fixture.storedSessions.values.filter { it.parentId != null }.map { it.subagentType })
         assertEquals(run, fixture.records.value.single())
+    }
+
+    @Test
+    fun differentSessionsConstructTheirSelectedModesAndShareTheGlobalSlotPool() = runTest {
+        val fixture = Fixture()
+        fixture.addRoot(OTHER_ROOT, TeamDispatchMode.PAIRED_TWO)
+        val events = observe(fixture.bus)
+        val tasks = modules().map { it.copy(writePaths = emptyList(), readOnly = true) }
+
+        val direct = fixture.runtime.start(context(), GOAL, tasks)
+        val paired = fixture.runtime.start(context(OTHER_ROOT), GOAL, tasks)
+
+        assertEquals(TeamDispatchMode.DIRECT_FOUR, direct.dispatchMode)
+        assertEquals(TeamDispatchMode.PAIRED_TWO, paired.dispatchMode)
+        assertEquals(4, direct.maxParallel)
+        assertEquals(2, paired.maxParallel)
+        assertEquals(listOf("module-1", "module-2", "module-3", "module-4"), direct.tasks.map { it.id })
+        assertEquals(listOf("pair-1", "pair-2"), paired.tasks.map { it.id })
+        assertEquals(listOf("module-1", "module-2"), paired.tasks[0].mergedTaskIds)
+        assertEquals(listOf("module-3", "module-4"), paired.tasks[1].mergedTaskIds)
+        assertEquals(4, direct.dispatchCount)
+        assertEquals(2, paired.dispatchCount)
+        assertEquals(4, events.count { it.type == SubAgentEventType.SPAWNED && it.parentSessionId == direct.coordinatorSessionId })
+        assertEquals(2, events.count { it.type == SubAgentEventType.SPAWNED && it.parentSessionId == paired.coordinatorSessionId })
+        assertEquals(6, fixture.bus.activeCount)
+    }
+
+    @Test
+    fun resumeKeepsTheCreatedTeamSnapshotAfterSessionSelectionsChange() = runTest {
+        val fixture = Fixture()
+        fixture.runtime.attachCancellation { fixture.bus.release(it) }
+        val started = fixture.runtime.start(context(), GOAL)
+        assertEquals(TeamDispatchMode.DIRECT_FOUR, started.dispatchMode)
+        assertEquals(1, fixture.bus.activeCount)
+
+        fixture.runtime.pause(started.id)
+        assertEquals(TeamStatus.PAUSED, fixture.records.value.single().status)
+        assertEquals(0, fixture.bus.activeCount)
+        fixture.sessionModes[ROOT] = TeamDispatchMode.PAIRED_TWO
+        fixture.addRoot(OTHER_ROOT, TeamDispatchMode.DIRECT_FOUR)
+
+        val resumed = fixture.runtime.resume(started.id)
+
+        assertEquals(TeamStatus.RUNNING, resumed.status)
+        assertEquals(TeamDispatchMode.DIRECT_FOUR, resumed.dispatchMode)
+        assertEquals(4, resumed.maxParallel)
+        assertEquals(started.coordinatorSessionId, resumed.coordinatorSessionId)
+        assertEquals(TeamDispatchMode.PAIRED_TWO, fixture.sessionModes[ROOT])
+        assertEquals(1, fixture.bus.activeCount)
     }
 
     @Test
@@ -344,7 +393,7 @@ class TeamRuntimeStartTest {
         return events
     }
 
-    private class Fixture(mode: TeamDispatchMode = TeamDispatchMode.DIRECT_FOUR) {
+    internal class Fixture(mode: TeamDispatchMode = TeamDispatchMode.DIRECT_FOUR) {
         val records = MutableStateFlow<List<TeamRun>>(emptyList())
         val repository = mockk<TeamRepository>()
         val sessions = mockk<SessionUseCase>()
@@ -358,8 +407,14 @@ class TeamRuntimeStartTest {
                 providerId = TeamExecutionPolicy.PROVIDER_ID, model = "root-model"
             )
         )
+        val sessionModes = mutableMapOf(ROOT to mode)
         private var nextSession = 0
         val runtime: TeamRuntime
+
+        fun addRoot(sessionId: String, mode: TeamDispatchMode) {
+            sessionModes[sessionId] = mode
+            storedSessions[sessionId] = storedSessions.getValue(ROOT).copy(id = sessionId)
+        }
 
         init {
             every { repository.runs } returns records
@@ -414,7 +469,9 @@ class TeamRuntimeStartTest {
             val workspaces = mockk<WorkspaceRepository>()
             every { workspaces.currentPath() } returns WORKSPACE
             val preferences = mockk<TeamDispatchPreferences>()
-            every { preferences.mode } returns MutableStateFlow(mode)
+            every { preferences.mode(any()) } answers {
+                sessionModes[firstArg()] ?: TeamDispatchMode.DIRECT_FOUR
+            }
             runtime = TeamRuntime(
                 repository = repository, sessions = sessions, messages = mockk(), providers = providers,
                 bus = bus, backends = backends, fingerprints = fingerprints,
@@ -423,22 +480,23 @@ class TeamRuntimeStartTest {
         }
     }
 
-    private fun context() = AgentContext(
+    internal fun context(sessionId: String = ROOT) = AgentContext(
         currentFile = null, selectedCode = null, projectRoot = WORKSPACE, language = null,
-        sessionId = ROOT, mode = AgentMode.BUILD,
+        sessionId = sessionId, mode = AgentMode.BUILD,
         teamPolicy = TeamExecutionPolicy(enabled = true, maxParallel = 6),
         teamProviderId = TeamExecutionPolicy.PROVIDER_ID, teamModel = "root-model"
     )
 
-    private fun modules() = (1..4).map { module("module-$it") }
+    internal fun modules() = (1..4).map { module("module-$it") }
 
-    private fun module(id: String) = TeamTask(
+    internal fun module(id: String) = TeamTask(
         id = id, title = "Implement $id", prompt = "Implement $id and verify its acceptance criteria",
         writePaths = listOf("src/$id"), readOnly = false
     )
 
-    private companion object {
+    internal companion object {
         const val ROOT = "main-session"
+        const val OTHER_ROOT = "other-main-session"
         const val WORKSPACE = "/workspace/project"
         const val BACKEND = "test-backend"
         const val GOAL = "Implement four independent modules"
