@@ -1231,6 +1231,11 @@ export interface HostMethodMap {
     params: { backendId: string; workspaces: WorkspaceItem[] };
     result: OkResult;
   };
+  /** 推到宿主的工作台实例旁注：key 为实例 id，value 为显示文本；空串或缺失表示清除。 */
+  'host.workspaceLabel': {
+    params: { labels: Record<string, string> };
+    result: OkResult;
+  };
 
   // 外部会话源
   'host.sessions.upsert': {
