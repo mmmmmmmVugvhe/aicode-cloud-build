@@ -1,0 +1,292 @@
+package com.aicode.feature.agent.domain.team
+
+import com.aicode.feature.agent.data.local.entity.ChatSessionEntity
+import com.aicode.feature.agent.domain.container.ExecutionBackendRegistry
+import com.aicode.feature.agent.domain.model.AgentContext
+import com.aicode.feature.agent.domain.model.AgentMode
+import com.aicode.feature.agent.domain.session.SessionUseCase
+import com.aicode.feature.agent.domain.subagent.SubAgentEvent
+import com.aicode.feature.agent.domain.subagent.SubAgentEventBus
+import com.aicode.feature.agent.domain.subagent.SubAgentEventType
+import com.aicode.feature.settings.domain.repository.AIProviderRepository
+import com.aicode.feature.workspace.data.repository.WorkspaceRepository
+import io.mockk.coEvery
+import io.mockk.coVerify
+import io.mockk.every
+import io.mockk.mockk
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.runTest
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
+import org.junit.Test
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class TeamRuntimeStartTest {
+    @Test
+    fun fourIndependentTasksSpawnFourWorkersWithoutStartingCoordinator() = runTest {
+        val fixture = Fixture()
+        val events = observe(fixture.bus)
+        val tasks = modules()
+
+        val run = fixture.runtime.start(context(), GOAL, tasks)
+
+        assertEquals(TeamStatus.RUNNING, run.status)
+        assertEquals(TeamDispatchMode.DIRECT_FOUR, run.dispatchMode)
+        assertEquals(4, run.maxParallel)
+        assertEquals(4, run.dispatchCount)
+        assertEquals(tasks.map { it.id }, run.tasks.map { it.id })
+        assertTrue(run.tasks.all { it.status == TeamTaskStatus.RUNNING && it.activeSessionId != null })
+        val spawned = events.filter { it.type == SubAgentEventType.SPAWNED }
+        assertEquals(4, spawned.size)
+        assertEquals(run.dispatchedSessionIds.toSet(), spawned.map { it.subSessionId }.toSet())
+        assertTrue(spawned.all { it.parentSessionId == run.coordinatorSessionId })
+        assertTrue(spawned.all { fixture.storedSessions[it.subSessionId]?.subagentType == "team-worker" })
+        assertFalse(spawned.any { it.subSessionId == run.coordinatorSessionId })
+        assertEquals(run.dispatchedSessionIds.toSet(), fixture.bus.activeSubSessionIds.value)
+        assertEquals(4, fixture.bus.activeCount)
+        assertEquals(run, fixture.records.value.single())
+    }
+
+    @Test
+    fun absentTasksRetainCoordinatorPlanning() = runTest {
+        val fixture = Fixture()
+        val events = observe(fixture.bus)
+
+        val run = fixture.runtime.start(context(), GOAL)
+
+        assertEquals(TeamStatus.RUNNING, run.status)
+        assertTrue(run.tasks.isEmpty())
+        assertEquals(0, run.dispatchCount)
+        val spawned = events.filter { it.type == SubAgentEventType.SPAWNED }.single()
+        assertEquals(run.coordinatorSessionId, spawned.subSessionId)
+        assertEquals(ROOT, spawned.parentSessionId)
+        assertEquals("team-coordinator", fixture.storedSessions[spawned.subSessionId]?.subagentType)
+        assertTrue(spawned.detail.contains("team(action=plan)"))
+        assertEquals(setOf(run.coordinatorSessionId), fixture.bus.activeSubSessionIds.value)
+        assertEquals(1, fixture.bus.activeCount)
+        assertEquals(run, fixture.records.value.single())
+    }
+
+    @Test
+    fun missingDependencyIsRejectedBeforePersistence() = runTest {
+        assertRejectedBeforePersistence(
+            listOf(module("one").copy(dependencies = listOf("missing"))),
+            "Missing dependency"
+        )
+    }
+
+    @Test
+    fun cyclicDagIsRejectedBeforePersistence() = runTest {
+        assertRejectedBeforePersistence(
+            listOf(
+                module("one").copy(dependencies = listOf("two")),
+                module("two").copy(dependencies = listOf("one"))
+            ),
+            "cycle"
+        )
+    }
+
+    @Test
+    fun pairedModeValidatesOriginalIdsBeforeCombiningModules() = runTest {
+        assertRejectedBeforePersistence(
+            listOf(module("one"), module("two"), module("one"), module("four")),
+            "Duplicate task id",
+            TeamDispatchMode.PAIRED_TWO
+        )
+    }
+
+    @Test
+    fun invalidWriteScopeIsRejectedBeforePersistence() = runTest {
+        assertRejectedBeforePersistence(
+            listOf(module("one").copy(writePaths = listOf("../outside"))),
+            "Parent traversal"
+        )
+    }
+
+    @Test
+    fun fullSlotPoolPausesSavedTasksWithoutClaimingExecution() = runTest {
+        val fixture = Fixture()
+        val events = observe(fixture.bus)
+        assertTrue(fixture.bus.tryReserveSlots(SubAgentEventBus.MAX_RUNNING))
+
+        val run = fixture.runtime.start(context(), GOAL, modules())
+
+        assertEquals(TeamStatus.PAUSED, run.status)
+        assertEquals(0, run.dispatchCount)
+        assertTrue(run.dispatchedSessionIds.isEmpty())
+        assertEquals(4, run.tasks.size)
+        assertTrue(run.tasks.all { it.status == TeamTaskStatus.PENDING && it.activeSessionId == null })
+        assertTrue(events.none { it.type == SubAgentEventType.SPAWNED })
+        assertTrue(events.any { it.type == SubAgentEventType.MESSAGE_FROM_SUB && it.detail.contains("paused") })
+        assertTrue(fixture.bus.activeSubSessionIds.value.isEmpty())
+        assertEquals(SubAgentEventBus.MAX_RUNNING, fixture.bus.activeCount)
+        assertEquals(listOf("team-coordinator"), fixture.storedSessions.values.filter { it.parentId != null }.map { it.subagentType })
+        assertEquals(run, fixture.records.value.single())
+    }
+
+    @Test
+    fun pairedModeCombinesFourModulesIntoTwoWorkers() = runTest {
+        val fixture = Fixture(TeamDispatchMode.PAIRED_TWO)
+        val events = observe(fixture.bus)
+        val tasks = modules()
+
+        val run = fixture.runtime.start(context(), GOAL, tasks)
+
+        assertEquals(TeamStatus.RUNNING, run.status)
+        assertEquals(TeamDispatchMode.PAIRED_TWO, run.dispatchMode)
+        assertEquals(2, run.maxParallel)
+        assertEquals(2, run.dispatchCount)
+        assertEquals(2, run.tasks.size)
+        assertTrue(run.tasks.all { it.status == TeamTaskStatus.RUNNING && it.activeSessionId != null })
+        assertEquals(tasks.flatMap { it.writePaths }.toSet(), run.tasks.flatMap { it.writePaths }.toSet())
+        for (task in tasks) {
+            val assignment = run.tasks.single { task.writePaths.single() in it.writePaths }
+            assertTrue(assignment.prompt.contains(task.id))
+            assertTrue(assignment.prompt.contains(task.prompt))
+        }
+        assertTrue(run.tasks.all { it.writePaths.size == 2 && !it.readOnly })
+        val spawned = events.filter { it.type == SubAgentEventType.SPAWNED }
+        assertEquals(2, spawned.size)
+        assertTrue(spawned.all { it.parentSessionId == run.coordinatorSessionId })
+        assertTrue(spawned.all { fixture.storedSessions[it.subSessionId]?.subagentType == "team-worker" })
+        assertFalse(spawned.any { it.subSessionId == run.coordinatorSessionId })
+        assertEquals(run.dispatchedSessionIds.toSet(), fixture.bus.activeSubSessionIds.value)
+        assertEquals(2, fixture.bus.activeCount)
+        assertEquals(run, fixture.records.value.single())
+    }
+
+    private suspend fun TestScope.assertRejectedBeforePersistence(
+        tasks: List<TeamTask>,
+        expectedReason: String,
+        mode: TeamDispatchMode = TeamDispatchMode.DIRECT_FOUR
+    ) {
+        val fixture = Fixture(mode)
+        val events = observe(fixture.bus)
+        try {
+            fixture.runtime.start(context(), GOAL, tasks)
+            fail("Invalid initial tasks must be rejected")
+        } catch (error: IllegalArgumentException) {
+            assertTrue(error.message.orEmpty(), error.message.orEmpty().contains(expectedReason))
+        }
+        coVerify(exactly = 0) { fixture.repository.save(any()) }
+        coVerify(exactly = 0) { fixture.repository.update(any(), any()) }
+        coVerify(exactly = 0) { fixture.sessions.upsertSession(any()) }
+        assertTrue(fixture.records.value.isEmpty())
+        assertEquals(setOf(ROOT), fixture.storedSessions.keys)
+        assertTrue(events.isEmpty())
+        assertEquals(0, fixture.bus.activeCount)
+    }
+
+    private fun TestScope.observe(bus: SubAgentEventBus): MutableList<SubAgentEvent> {
+        val events = mutableListOf<SubAgentEvent>()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            bus.events.collect { events += it }
+        }
+        return events
+    }
+
+    private class Fixture(mode: TeamDispatchMode = TeamDispatchMode.DIRECT_FOUR) {
+        val records = MutableStateFlow<List<TeamRun>>(emptyList())
+        val repository = mockk<TeamRepository>()
+        val sessions = mockk<SessionUseCase>()
+        val bus = SubAgentEventBus()
+        val storedSessions = mutableMapOf(
+            ROOT to ChatSessionEntity(
+                id = ROOT, title = "Main", createdAt = 1L, updatedAt = 1L,
+                workspacePath = WORKSPACE, backendInstanceId = BACKEND,
+                providerId = TeamExecutionPolicy.PROVIDER_ID, model = "root-model"
+            )
+        )
+        private var nextSession = 0
+        val runtime: TeamRuntime
+
+        init {
+            every { repository.runs } returns records
+            coEvery { repository.initialize() } returns Unit
+            coEvery { repository.get(any()) } coAnswers {
+                val id = firstArg<String>()
+                records.value.firstOrNull { it.id == id }
+            }
+            coEvery { repository.save(any()) } coAnswers {
+                firstArg<TeamRun>().also { run ->
+                    TeamTransitions.validate(run)
+                    check(records.value.none { it.id == run.id })
+                    records.value = records.value + run
+                }
+            }
+            coEvery { repository.update(any(), any()) } coAnswers {
+                val id = firstArg<String>()
+                val previous = records.value.single { it.id == id }
+                val updated = secondArg<(TeamRun) -> TeamRun>()(previous)
+                TeamTransitions.validate(updated)
+                records.value = records.value.map { if (it.id == id) updated else it }
+                updated
+            }
+            coEvery { sessions.getSessionById(any()) } coAnswers { storedSessions[firstArg<String>()] }
+            coEvery { sessions.upsertSession(any()) } coAnswers {
+                val session = firstArg<ChatSessionEntity>()
+                storedSessions[session.id] = session
+                Unit
+            }
+            every {
+                sessions.newSubSessionEntity(any(), any(), any(), any(), any(), any(), any(), any())
+            } answers {
+                val parent = thirdArg<ChatSessionEntity>()
+                ChatSessionEntity(
+                    id = "child-${++nextSession}", title = firstArg(),
+                    createdAt = 1L, updatedAt = 1L,
+                    workspacePath = parent.workspacePath, backendInstanceId = parent.backendInstanceId,
+                    parentId = secondArg(), subagentType = arg(3), providerId = arg(4), model = arg(5),
+                    mode = arg<AgentMode?>(7)?.name ?: parent.mode
+                )
+            }
+            val providers = mockk<AIProviderRepository>()
+            coEvery { providers.getProviderById(TeamExecutionPolicy.PROVIDER_ID) } returns mockk {
+                every { isEnabled } returns true
+                every { models } returns listOf("sn-glm-5-3-flash", "sn-glm-5-3")
+            }
+            val backends = mockk<ExecutionBackendRegistry>()
+            every { backends.currentBackend() } returns mockk {
+                every { instanceId } returns BACKEND
+            }
+            val fingerprints = mockk<TeamArtifactFingerprint>()
+            coEvery { fingerprints.capture(any()) } returns "artifact-version"
+            val workspaces = mockk<WorkspaceRepository>()
+            every { workspaces.currentPath() } returns WORKSPACE
+            val preferences = mockk<TeamDispatchPreferences>()
+            every { preferences.mode } returns MutableStateFlow(mode)
+            runtime = TeamRuntime(
+                repository = repository, sessions = sessions, messages = mockk(), providers = providers,
+                bus = bus, backends = backends, fingerprints = fingerprints,
+                workspaces = workspaces, dispatchPreferences = preferences
+            )
+        }
+    }
+
+    private fun context() = AgentContext(
+        currentFile = null, selectedCode = null, projectRoot = WORKSPACE, language = null,
+        sessionId = ROOT, mode = AgentMode.BUILD,
+        teamPolicy = TeamExecutionPolicy(enabled = true, maxParallel = 6),
+        teamProviderId = TeamExecutionPolicy.PROVIDER_ID, teamModel = "root-model"
+    )
+
+    private fun modules() = (1..4).map { module("module-$it") }
+
+    private fun module(id: String) = TeamTask(
+        id = id, title = "Implement $id", prompt = "Implement $id and verify its acceptance criteria",
+        writePaths = listOf("src/$id"), readOnly = false
+    )
+
+    private companion object {
+        const val ROOT = "main-session"
+        const val WORKSPACE = "/workspace/project"
+        const val BACKEND = "test-backend"
+        const val GOAL = "Implement four independent modules"
+    }
+}

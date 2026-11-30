@@ -2410,6 +2410,16 @@
     <string name="plugin_web_workspace_close">Close page</string>
     <string name="plugin_web_workspace_operation_failed">Operation failed. Return to the plugin to check the instance and try again.</string>
     <string name="plugin_web_workspace_label_copy">Copy %1$s</string>
+    <!-- Team dispatch mode -->
+    <string name="team_dispatch_mode_title">Team dispatch mode</string>
+    <string name="team_dispatch_mode_direct_four">Commander dispatches 4 modules</string>
+    <string name="team_dispatch_mode_paired_two">Two workers, 2 modules each</string>
+    <string name="team_dispatch_mode_direct_hint">Up to 4 workers, each handling one module.</string>
+    <string name="team_dispatch_mode_paired_hint">Up to 4 independent modules grouped into 2 assignments for 2 workers.</string>
+    <string name="team_dispatch_mode_independent_hint">Best for clearly scoped, independent modules; avoid grouping tasks with dependencies. Applies to new teams only; actual concurrency is capped by the gateway.</string>
+    <string name="team_dispatch_mode_run_direct">Run mode: Commander dispatches 4 modules</string>
+    <string name="team_dispatch_mode_run_paired">Run mode: Two workers, 2 modules each</string>
+    <string name="team_dispatch_mode_run_legacy">Run mode: Legacy team record</string>
     <!-- Raccoon fast team, disabled by default -->
     <string name="team_workflow_title">Fast team</string>
     <string name="team_workflow_expand">Expand team details</string>

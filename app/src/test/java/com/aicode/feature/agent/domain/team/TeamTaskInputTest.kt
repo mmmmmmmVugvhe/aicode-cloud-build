@@ -22,6 +22,25 @@ class TeamTaskInputTest {
         assertTrue(tasks("[]").single().readOnly)
     }
 
+    @Test fun omittedStartupTasksRetainCoordinatorPlanning() {
+        assertTrue(TeamTaskInput.startup(null).isEmpty())
+    }
+
+    @Test fun suppliedStartupTasksUseTheSameScopeAndAcceptanceParser() {
+        val input = Json.parseToJsonElement("""[{"id":"module","title":"Module","prompt":"Acceptance: test passes","dependencies":[],"write_paths":["src"]}]""")
+        val task = TeamTaskInput.startup(input).single()
+        assertEquals("module", task.id)
+        assertFalse(task.readOnly)
+        assertEquals("Acceptance: test passes", task.prompt)
+    }
+
+    @Test fun emptyOrMalformedStartupTasksAreRejectedInsteadOfStartingAPlanningRound() {
+        for (input in listOf("[]", "null", "{}", "\"tasks\"")) {
+            try { TeamTaskInput.startup(Json.parseToJsonElement(input)); fail("Invalid startup tasks accepted: $input") }
+            catch (_: IllegalArgumentException) { }
+        }
+    }
+
     @Test fun nonStringScopeIsRejectedAtTheToolInputBoundary() {
         try { tasks("[123]"); fail("Numeric write path must be rejected") }
         catch (_: IllegalArgumentException) { }

@@ -45,6 +45,7 @@ import com.aicode.core.theme.Spacing
 import com.aicode.core.theme.semanticColors
 import com.aicode.core.ui.ExpandableChevronIcon
 import com.aicode.feature.agent.domain.model.ChatSession
+import com.aicode.feature.agent.domain.team.TeamDispatchMode
 import com.aicode.feature.agent.domain.team.TeamRun
 import com.aicode.feature.agent.domain.team.TeamStatus
 import com.aicode.feature.agent.domain.team.TeamTask
@@ -181,6 +182,17 @@ internal fun TeamDashboard(
                 )
                 Text(
                     stringResource(R.string.team_workflow_dispatch_budget, team.dispatchCount, team.maxDispatches),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Text(
+                    stringResource(
+                        when (team.dispatchMode) {
+                            TeamDispatchMode.DIRECT_FOUR -> R.string.team_dispatch_mode_run_direct
+                            TeamDispatchMode.PAIRED_TWO -> R.string.team_dispatch_mode_run_paired
+                            null -> R.string.team_dispatch_mode_run_legacy
+                        }
+                    ),
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )

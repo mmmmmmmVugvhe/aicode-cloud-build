@@ -77,5 +77,7 @@ data class TeamRun(
     val finalAccepted: Boolean = false,
     val finalEvidence: String = "",
     val finalReviewActive: Boolean = false,
-    val finalReviewNeedsConfirmation: Boolean = false
+    val finalReviewNeedsConfirmation: Boolean = false,
+    /** Null on legacy records; new runs snapshot the client's selection. */
+    val dispatchMode: TeamDispatchMode? = null
 )
