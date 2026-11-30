@@ -5,16 +5,19 @@ import kotlinx.serialization.json.Json
 
 /** Hash Git artifacts plus every explicitly declared write scope, even when Git ignores it. */
 object TeamFingerprintScript {
-    fun build(writePaths: List<String>): String {
+    fun build(writePaths: List<String>, includeAllGitArtifacts: Boolean = true): String {
         val scopes = writePaths.distinct().sorted()
         require(scopes.all { path ->
             path == "." || (path.isNotBlank() && !path.startsWith('/') && !path.startsWith('~') &&
                 '\u0000' !in path && '\\' !in path && path.split('/').none { it == ".." || it == ".git" })
         }) { "Artifact scopes must remain inside the Git workspace" }
         val encoded = Json.encodeToString(Json.encodeToString(scopes))
+        val gitPaths = if (includeAllGitArtifacts) "[]" else "json.loads($encoded)"
         return """
 import hashlib, json, os, stat, subprocess
-paths = set(subprocess.check_output(['git','ls-files','--cached','--others','--exclude-standard','-z']).split(b'\0'))
+scopes = json.loads($encoded)
+git_scopes = $gitPaths
+paths = set(subprocess.check_output(['git','ls-files','--cached','--others','--exclude-standard','-z'] + (['--'] + git_scopes if git_scopes else [])).split(b'\0'))
 paths.discard(b'')
 root = os.path.realpath(b'.')
 def add_path(p):
@@ -22,7 +25,7 @@ def add_path(p):
     if b'.git' in p.split(b'/'): return
     paths.add(p)
     if len(paths) > 50000: raise RuntimeError('Too many artifact paths')
-for name in json.loads($encoded):
+for name in scopes:
     scope = os.fsencode(name)
     if os.path.commonpath([root, os.path.realpath(scope)]) != root:
         raise RuntimeError('Artifact scope leaves the workspace')

@@ -27,6 +27,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -34,7 +35,9 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -74,6 +77,7 @@ import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.unit.Velocity
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
@@ -1870,14 +1874,25 @@ fun AIChatPanel(
                 }
             }
 
-            if (activeExternalSession == null && currentSession?.parentId == null &&
-                activeProvider?.id == TeamExecutionPolicy.PROVIDER_ID) {
-                TeamDispatchModeSelector(
-                    mode = teamDispatchMode,
-                    onModeSelected = viewModel::setTeamDispatchMode,
-                    modifier = Modifier.padding(horizontal = Spacing.lg, vertical = Spacing.xs)
-                )
-            }
+            val showTeamDispatchSelector = activeExternalSession == null && currentSession?.parentId == null &&
+                activeProvider?.id == TeamExecutionPolicy.PROVIDER_ID
+            if (showTeamDispatchSelector || currentTeam != null) {
+                // Measure the input before allocating the remaining height to team controls.
+                Column(
+                    modifier = Modifier
+                        .weight(1f, fill = false)
+                        .heightIn(max = LocalConfiguration.current.screenHeightDp.dp * 0.4f)
+                        .verticalScroll(rememberScrollState())
+                ) {
+                    if (showTeamDispatchSelector) {
+                        TeamDispatchModeSelector(
+                            mode = teamDispatchMode,
+                            onModeSelected = viewModel::setTeamDispatchMode,
+                            forceCollapse = pendingPermission != null || pendingQuestion != null ||
+                                planApproval != null || imeVisible,
+                            modifier = Modifier.padding(horizontal = Spacing.lg, vertical = Spacing.xs)
+                        )
+                    }
 
             currentTeam?.let { team ->
                 val teamSessionStates by viewModel.agentStates.collectAsStateWithLifecycle()
@@ -1900,10 +1915,13 @@ fun AIChatPanel(
                     forceCollapse = pendingPermission != null || pendingQuestion != null ||
                         planApproval != null || imeVisible,
                     onExpandedChange = { teamExpanded = it },
+                    history = teamRuns,
                     modifier = Modifier
                         .padding(horizontal = Spacing.lg)
                         .graphicsLayer { alpha = floatingPanelAlpha }
                 )
+            }
+                }
             }
 
             ChatInputBar(

@@ -161,6 +161,43 @@ class TeamRuntimeStartTest {
         assertEquals(run, fixture.records.value.single())
     }
 
+    @Test
+    fun failedTaskCanReworkWhileIndependentWorkersContinue() = runTest {
+        val fixture = Fixture()
+        observe(fixture.bus)
+        val started = fixture.runtime.start(context(), GOAL, modules())
+        val target = started.tasks.first()
+        val oldSession = requireNotNull(target.activeSessionId)
+        fixture.records.value = listOf(TeamTransitions.finish(started, oldSession, "failed check", false))
+        fixture.bus.release(oldSession)
+
+        val reworked = fixture.runtime.rework(started.id, started.coordinatorSessionId, target.id, "Fix failing check")
+
+        assertEquals(TeamStatus.RUNNING, reworked.status)
+        assertEquals(2, reworked.tasks.first().attempt)
+        assertEquals(TeamTaskStatus.RUNNING, reworked.tasks.first().status)
+        assertEquals(started.tasks.drop(1), reworked.tasks.drop(1))
+        assertEquals(4, fixture.bus.activeCount)
+    }
+
+    @Test
+    fun finishedTaskCanBeAcceptedWhileIndependentWorkersContinue() = runTest {
+        val fixture = Fixture()
+        observe(fixture.bus)
+        val started = fixture.runtime.start(context(), GOAL, modules())
+        val target = started.tasks.first()
+        val oldSession = requireNotNull(target.activeSessionId)
+        fixture.records.value = listOf(TeamTransitions.finish(started, oldSession, "verified output", true, "task-v1:abc"))
+        fixture.bus.release(oldSession)
+        coEvery { fixture.fingerprints.captureTask(any(), any(), any()) } returns "task-v1:abc"
+
+        val accepted = fixture.runtime.decide(started.id, started.coordinatorSessionId, target.id, true, "Checks passed", "exit=0", "task-v1:abc")
+
+        assertEquals(TeamTaskStatus.ACCEPTED, accepted.tasks.first().status)
+        assertEquals(started.tasks.drop(1), accepted.tasks.drop(1))
+        coVerify(exactly = 0) { fixture.fingerprints.capture(any()) }
+    }
+
     private suspend fun TestScope.assertRejectedBeforePersistence(
         tasks: List<TeamTask>,
         expectedReason: String,
@@ -196,6 +233,7 @@ class TeamRuntimeStartTest {
         val repository = mockk<TeamRepository>()
         val sessions = mockk<SessionUseCase>()
         val bus = SubAgentEventBus()
+        val fingerprints = mockk<TeamArtifactFingerprint>()
         val storedSessions = mutableMapOf(
             ROOT to ChatSessionEntity(
                 id = ROOT, title = "Main", createdAt = 1L, updatedAt = 1L,
@@ -255,7 +293,6 @@ class TeamRuntimeStartTest {
             every { backends.currentBackend() } returns mockk {
                 every { instanceId } returns BACKEND
             }
-            val fingerprints = mockk<TeamArtifactFingerprint>()
             coEvery { fingerprints.capture(any()) } returns "artifact-version"
             val workspaces = mockk<WorkspaceRepository>()
             every { workspaces.currentPath() } returns WORKSPACE

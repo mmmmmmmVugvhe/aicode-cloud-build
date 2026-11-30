@@ -4,6 +4,7 @@ import com.aicode.feature.agent.domain.model.AgentContext
 import com.aicode.feature.agent.domain.team.TeamRuntime
 import com.aicode.feature.agent.domain.team.TeamTaskInput
 import com.aicode.feature.agent.domain.team.TeamProtocolView
+import com.aicode.feature.agent.domain.team.TeamProgressEstimator
 import com.aicode.feature.agent.domain.tool.AbstractContextualTool
 import com.aicode.feature.agent.domain.tool.ParameterType
 import com.aicode.feature.agent.domain.tool.ToolCapability
@@ -17,7 +18,7 @@ import javax.inject.Inject
 /** The only mutation interface for durable A → B → C teams. Caller identity comes from context. */
 class TeamTool @Inject constructor(private val runtime: TeamRuntime) : AbstractContextualTool() {
     override val name = "team"
-    override val description = "Opt-in Raccoon team: A starts with goal and optional tasks for immediate bounded C dispatch (no B planning round), or omits tasks for B planning. The client's selected team mode controls four direct modules or two paired workers. Assigned B accepts/reworks results, requests final_review and completes. Empty write_paths = read-only. Read is compact; read with task_id gets evidence. Completion is not acceptance; a matching passing independent review is mandatory."
+    override val description = "Opt-in Raccoon team: A starts with goal and optional tasks for immediate bounded C dispatch (no B planning round), or omits tasks for B planning. The client's selected team mode controls four direct modules or two paired workers. Assigned B accepts/reworks results, requests final_review and completes. Empty write_paths = read-only. Read is compact and includes stage, milestone progress and an estimated remaining-time range; read with task_id gets evidence. Completion is not acceptance; a matching passing independent review is mandatory."
     override val capabilities = setOf(ToolCapability.MODIFY_SESSION_STATE)
     override fun effectiveCapabilities(args: Map<String, JsonElement>) =
         if (args["action"]?.jsonPrimitive?.content == "read") emptySet() else capabilities
@@ -77,6 +78,12 @@ class TeamTool @Inject constructor(private val runtime: TeamRuntime) : AbstractC
             ToolResult.Success(JsonObject(view + mapOf(
                 "view" to JsonPrimitive(if (taskId == null) "compact" else "task_evidence"),
                 "total_tasks" to JsonPrimitive(run.tasks.size),
+                "progress" to json.parseToJsonElement(json.encodeToString(TeamProgressEstimator.estimate(run, history = runtime.runs.value))),
+                "ready_decision_ids" to JsonArray(run.tasks.filter {
+                    it.status == com.aicode.feature.agent.domain.team.TeamTaskStatus.AWAITING_REVIEW &&
+                        it.activeSessionId == null &&
+                        (run.reviewMode != com.aicode.feature.agent.domain.team.ReviewMode.PER_TASK || it.reviewCompleted)
+                }.map { JsonPrimitive(it.id) }),
                 "complete_evidence_persisted" to JsonPrimitive(true)
             )))
         } catch (cancelled: CancellationException) { throw cancelled }

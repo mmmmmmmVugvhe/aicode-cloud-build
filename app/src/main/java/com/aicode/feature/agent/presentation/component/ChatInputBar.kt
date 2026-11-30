@@ -13,6 +13,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -27,6 +28,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -554,11 +556,15 @@ internal fun ChatInputBar(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .heightIn(min = Spacing.xl * 2)
                         .padding(horizontal = Spacing.xs, vertical = Spacing.xs),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Row(
-                        modifier = Modifier.weight(1f),
+                        modifier = Modifier
+                            .weight(1f)
+                            .heightIn(min = Spacing.xl * 2)
+                            .horizontalScroll(rememberScrollState()),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         val modeColor = when (currentMode) {
@@ -572,7 +578,7 @@ internal fun ChatInputBar(
                             AgentMode.BUILD -> MaterialTheme.semanticColors.onSuccess
                         }
                         Surface(
-                            shape = RoundedCornerShape(16.dp),
+                            shape = RoundedCornerShape(Radius.xl),
                             color = modeColor,
                             modifier = Modifier
                                 .clickable {
@@ -586,16 +592,17 @@ internal fun ChatInputBar(
                         ) {
                             Box(
                                 modifier = Modifier
-                                    .width(46.dp)
-                                    .padding(vertical = 4.dp),
+                                    .widthIn(min = Spacing.xl * 2)
+                                    .heightIn(min = Spacing.xl * 2)
+                                    .padding(horizontal = Spacing.sm, vertical = Spacing.xs),
                                 contentAlignment = Alignment.Center
                             ) {
                                 Text(
                                     text = currentMode.name,
-                                    style = MaterialTheme.typography.labelSmall.copy(
-                                        fontWeight = FontWeight.Bold,
-                                        color = modeTextColor
-                                    )
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = modeTextColor,
+                                    maxLines = 1
                                 )
                             }
                         }
@@ -610,7 +617,9 @@ internal fun ChatInputBar(
                             onSelectSuccessInOnboarding = onSelectModelInOnboarding,
                             onSheetDismiss = onModelSheetDismiss,
                             runModelTest = onRunModelTest,
-                            modifier = Modifier.onboardingTarget(OnboardingStep.OPEN_MODEL_PICKER)
+                            modifier = Modifier
+                                .size(Spacing.xl * 2)
+                                .onboardingTarget(OnboardingStep.OPEN_MODEL_PICKER)
                         )
 
                         if (workspaceViewModel != null) {

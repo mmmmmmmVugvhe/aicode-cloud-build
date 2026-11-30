@@ -13,9 +13,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
@@ -27,13 +25,13 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
@@ -46,11 +44,14 @@ import com.aicode.core.theme.semanticColors
 import com.aicode.core.ui.ExpandableChevronIcon
 import com.aicode.feature.agent.domain.model.ChatSession
 import com.aicode.feature.agent.domain.team.TeamDispatchMode
+import com.aicode.feature.agent.domain.team.TeamProgressEstimator
+import com.aicode.feature.agent.domain.team.TeamProgressSnapshot
 import com.aicode.feature.agent.domain.team.TeamRun
 import com.aicode.feature.agent.domain.team.TeamStatus
 import com.aicode.feature.agent.domain.team.TeamTask
 import com.aicode.feature.agent.domain.team.TeamTaskStatus
 import com.aicode.feature.agent.presentation.AgentUIState
+import kotlinx.coroutines.delay
 
 internal fun findTeamForSession(runs: List<TeamRun>, sessionId: String?): TeamRun? {
     if (sessionId == null) return null
@@ -79,7 +80,8 @@ internal fun TeamDashboard(
     onDismiss: (String) -> Unit = {},
     modifier: Modifier = Modifier,
     forceCollapse: Boolean = false,
-    onExpandedChange: (Boolean) -> Unit = {}
+    onExpandedChange: (Boolean) -> Unit = {},
+    history: List<TeamRun> = emptyList()
 ) {
     var expanded by rememberSaveable(team.id) { mutableStateOf(false) }
     var confirmResume by rememberSaveable(team.id) { mutableStateOf(false) }
@@ -117,12 +119,20 @@ internal fun TeamDashboard(
     val canResume =
         (team.status == TeamStatus.PAUSED || team.status == TeamStatus.STOPPED) && !teamIsSettling
     val canStop = team.status == TeamStatus.RUNNING || team.status == TeamStatus.PAUSED
-    val acceptedCount = team.tasks.count { it.status == TeamTaskStatus.ACCEPTED }
+    val progress by produceState(
+        initialValue = TeamProgressEstimator.estimate(team, history = history),
+        key1 = team,
+        key2 = history
+    ) {
+        do {
+            value = TeamProgressEstimator.estimate(team, history = history)
+            if (team.status != TeamStatus.RUNNING) break
+            delay(5_000)
+        } while (true)
+    }
     val statusColor = teamStatusColor(team.status)
     val coordinatorUnavailable =
         team.status != TeamStatus.COMPLETED && sessionsById[team.coordinatorSessionId] == null
-    // Match the provider dashboard's bounded details, leaving room for chat and input.
-    val detailsMaxHeight = LocalConfiguration.current.screenHeightDp.dp * 0.4f
 
     Surface(
         modifier = modifier.fillMaxWidth().padding(bottom = Spacing.xs),
@@ -130,23 +140,38 @@ internal fun TeamDashboard(
         color = MaterialTheme.colorScheme.surface,
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
     ) {
-        Column(modifier = Modifier.padding(Spacing.md), verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
+        Column(
+            modifier = Modifier.padding(horizontal = Spacing.md, vertical = Spacing.xs),
+            verticalArrangement = Arrangement.spacedBy(Spacing.xs)
+        ) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(Radius.sm))
-                    .clickable(role = Role.Button) { expanded = !effectiveExpanded }
+                    .clickable(enabled = !forceCollapse, role = Role.Button) { expanded = !expanded }
                     .heightIn(min = Spacing.xl * 2)
                     .padding(vertical = Spacing.xs),
                 horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(
-                    text = stringResource(R.string.team_workflow_title),
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.Bold,
-                    modifier = Modifier.weight(1f)
-                )
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(Spacing.xs)
+                ) {
+                    Text(
+                        text = stringResource(
+                            R.string.team_compact_progress_summary,
+                            progress.progressPercent,
+                            progress.acceptedTasks,
+                            progress.totalTasks
+                        ),
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.Medium,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    TeamTimingSummary(progress = progress, status = team.status)
+                }
                 TeamStatusLabel(
                     stringResource(
                         if (team.status == TeamStatus.RUNNING && team.tasks.isEmpty()) {
@@ -163,54 +188,42 @@ internal fun TeamDashboard(
                     tint = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
-            Text(
-                text = team.goal,
-                style = MaterialTheme.typography.bodySmall,
-                maxLines = if (effectiveExpanded) 2 else 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.md)) {
-                Text(
-                    stringResource(R.string.team_workflow_accepted_count, acceptedCount, team.tasks.size),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.semanticColors.success
-                )
-                Text(
-                    stringResource(R.string.team_workflow_running_count, runningWorkers, team.maxParallel),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                Text(
-                    stringResource(R.string.team_workflow_dispatch_budget, team.dispatchCount, team.maxDispatches),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                Text(
-                    stringResource(
-                        when (team.dispatchMode) {
-                            TeamDispatchMode.DIRECT_FOUR -> R.string.team_dispatch_mode_run_direct
-                            TeamDispatchMode.PAIRED_TWO -> R.string.team_dispatch_mode_run_paired
-                            null -> R.string.team_dispatch_mode_run_legacy
-                        }
-                    ),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-            if (!effectiveExpanded && team.tasks.isNotEmpty() && acceptedCount == team.tasks.size && !team.finalAccepted) {
-                Text(
-                    stringResource(finalReviewLabel(team)),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
             AnimatedVisibility(visible = effectiveExpanded) {
-                Column(
-                    modifier = Modifier.heightIn(max = detailsMaxHeight).verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(Spacing.sm)
-                ) {
+                Column(verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+                    Text(
+                        text = stringResource(R.string.team_workflow_title),
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(text = team.goal, style = MaterialTheme.typography.bodySmall)
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.md)) {
+                        Text(
+                            stringResource(R.string.team_workflow_running_count, runningWorkers, team.maxParallel),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Text(
+                            stringResource(R.string.team_workflow_dispatch_budget, team.dispatchCount, team.maxDispatches),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Text(
+                            stringResource(
+                                when (team.dispatchMode) {
+                                    TeamDispatchMode.DIRECT_FOUR -> R.string.team_dispatch_mode_run_direct
+                                    TeamDispatchMode.PAIRED_TWO -> R.string.team_dispatch_mode_run_paired
+                                    null -> R.string.team_dispatch_mode_run_legacy
+                                }
+                            ),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Text(
+                        text = stringResource(R.string.team_compact_eta_hint),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                     Text(
                         stringResource(R.string.team_workflow_roles_hint),
                         style = MaterialTheme.typography.bodySmall,
@@ -377,6 +390,58 @@ internal fun TeamDashboard(
     }
 }
 
+@Composable
+private fun TeamTimingSummary(progress: TeamProgressSnapshot, status: TeamStatus) {
+    val lowerMs = progress.remainingLowerMs
+    val upperMs = progress.remainingUpperMs
+    val remaining = when {
+        status == TeamStatus.COMPLETED && progress.progressPercent == 100 ->
+            stringResource(R.string.team_compact_eta_complete)
+        status == TeamStatus.PAUSED -> stringResource(R.string.team_compact_eta_paused)
+        status == TeamStatus.STOPPED -> stringResource(R.string.team_compact_eta_stopped)
+        progress.stage == "blocked" -> stringResource(R.string.team_compact_eta_blocked)
+        lowerMs == null || upperMs == null -> stringResource(R.string.team_compact_eta_waiting)
+        upperMs < 60_000 -> stringResource(R.string.team_compact_eta_soon)
+        else -> {
+            val lowerMinutes = ((lowerMs + 59_999) / 60_000).coerceAtLeast(1)
+            val upperMinutes = ((upperMs + 59_999) / 60_000).coerceAtLeast(lowerMinutes)
+            if (lowerMinutes == upperMinutes) {
+                stringResource(R.string.team_compact_eta_minutes, upperMinutes)
+            } else {
+                stringResource(R.string.team_compact_eta_range, lowerMinutes, upperMinutes)
+            }
+        }
+    }
+    val elapsedSeconds = progress.elapsedMs.coerceAtLeast(0) / 1_000
+    val elapsed = stringResource(
+        R.string.team_compact_elapsed_value,
+        elapsedSeconds / 60,
+        elapsedSeconds % 60
+    )
+    val stage = stringResource(
+        when (progress.stage) {
+            "planning" -> R.string.team_compact_stage_planning
+            "executing" -> R.string.team_compact_stage_executing
+            "queued" -> R.string.team_compact_stage_queued
+            "awaiting_decision" -> R.string.team_compact_stage_awaiting_decision
+            "awaiting_final_review" -> R.string.team_compact_stage_awaiting_final_review
+            "final_review" -> R.string.team_compact_stage_final_review
+            "awaiting_completion" -> R.string.team_compact_stage_awaiting_completion
+            "completed" -> R.string.team_compact_stage_completed
+            "paused" -> R.string.team_compact_stage_paused
+            "stopped" -> R.string.team_compact_stage_stopped
+            else -> R.string.team_compact_stage_blocked
+        }
+    )
+    Text(
+        text = stringResource(R.string.team_compact_timing_summary, stage, elapsed, remaining),
+        style = MaterialTheme.typography.labelSmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        maxLines = 2,
+        overflow = TextOverflow.Ellipsis
+    )
+}
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun TeamTaskRow(
@@ -417,21 +482,22 @@ private fun TeamTaskRow(
                     tint = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.md)) {
-                Text(
-                    stringResource(R.string.team_workflow_task_attempt, task.attempt, team.maxAttempts),
+            if (expanded) {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.md)) {
+                    Text(
+                        stringResource(R.string.team_workflow_task_attempt, task.attempt, team.maxAttempts),
                     style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                Text(
-                    stringResource(R.string.team_workflow_task_tier, task.tier),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Text(
+                        stringResource(R.string.team_workflow_task_tier, task.tier),
                     style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-            Text(
-                stringResource(
-                    R.string.team_workflow_task_progress,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Text(
+                    stringResource(
+                        R.string.team_workflow_task_progress,
                     progressSnippet(task.output)
                         ?: stringResource(taskProgressFallbackLabel(task.status))
                 ),
@@ -489,7 +555,6 @@ private fun TeamTaskRow(
                     overflow = TextOverflow.Ellipsis
                 )
             }
-            if (expanded) {
                 if (task.dependencies.isNotEmpty()) {
                     Text(
                         stringResource(

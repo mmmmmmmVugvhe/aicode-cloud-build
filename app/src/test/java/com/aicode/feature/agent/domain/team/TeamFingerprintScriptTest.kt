@@ -15,8 +15,8 @@ class TeamFingerprintScriptTest {
         return process.waitFor() to output.trim()
     }
 
-    private fun fingerprint(root: File, scopes: List<String>): String {
-        val (code, output) = command(root, "python3", "-c", TeamFingerprintScript.build(scopes))
+    private fun fingerprint(root: File, scopes: List<String>, includeAllGitArtifacts: Boolean = true): String {
+        val (code, output) = command(root, "python3", "-c", TeamFingerprintScript.build(scopes, includeAllGitArtifacts))
         assertEquals(output, 0, code)
         assertTrue(output, output.matches(Regex("[0-9a-f]{64}")))
         return output
@@ -80,6 +80,39 @@ class TeamFingerprintScriptTest {
             val (code, _) = command(root, "python3", "-c", TeamFingerprintScript.build(listOf("external")))
             assertNotEquals(0, code)
         } finally { outside.deleteRecursively() }
+    }
+
+    @Test fun unrelatedTrackedWorkerCannotInvalidateScopedAcceptance() = inRepository { root ->
+        val first = File(root, "one/result.txt").apply { parentFile.mkdirs(); writeText("first") }
+        val second = File(root, "two/result.txt").apply { parentFile.mkdirs(); writeText("second") }
+        assertEquals(0, command(root, "git", "add", "one", "two").first)
+        val scoped = fingerprint(root, listOf("one"), false)
+        val global = fingerprint(root, listOf("one", "two"))
+        second.writeText("other worker still writing")
+        assertEquals(scoped, fingerprint(root, listOf("one"), false))
+        assertNotEquals(global, fingerprint(root, listOf("one", "two")))
+        first.writeText("changed task output")
+        assertNotEquals(scoped, fingerprint(root, listOf("one"), false))
+    }
+
+    @Test fun scopedTrackedDeletionAndIgnoredFileStillInvalidateAcceptance() = inRepository { root ->
+        val tracked = File(root, "one/tracked.txt").apply { parentFile.mkdirs(); writeText("tracked") }
+        assertEquals(0, command(root, "git", "add", "one").first)
+        val original = fingerprint(root, listOf("one"), false)
+        tracked.delete()
+        assertNotEquals(original, fingerprint(root, listOf("one"), false))
+        val deleted = fingerprint(root, listOf("one"), false)
+        File(root, ".gitignore").appendText("one/ignored.txt\n")
+        File(root, "one/ignored.txt").writeText("must count")
+        assertNotEquals(deleted, fingerprint(root, listOf("one"), false))
+    }
+
+    @Test fun dependencyOutputsInvalidateDependentScopedAcceptance() = inRepository { root ->
+        File(root, "one").mkdirs()
+        val dependency = File(root, "base/result.txt").apply { parentFile.mkdirs(); writeText("base") }
+        val first = fingerprint(root, listOf("one", "base"), false)
+        dependency.writeText("dependency changed")
+        assertNotEquals(first, fingerprint(root, listOf("one", "base"), false))
     }
 
     @Test(expected = IllegalArgumentException::class)
