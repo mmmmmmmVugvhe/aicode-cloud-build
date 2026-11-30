@@ -46,10 +46,20 @@ class TeamTaskGroupingTest {
         } catch (_: IllegalArgumentException) { }
     }
 
-    @Test fun unsupportedLargerPairedPlanIsRejectedBeforeDispatch() {
+    @Test fun moreThanFourModulesArePackedIntoExactlyTwoAssignments() {
+        val originals = (1..9).map { TeamTask("m$it", "Module $it", "Verify module $it", writePaths = listOf("src/m$it"), readOnly = false) }
+        val paired = TeamTaskGrouping.prepare(originals, TeamDispatchMode.PAIRED_TWO)
+        assertEquals(2, paired.size)
+        assertEquals(originals.flatMap { it.writePaths }, paired.flatMap { it.writePaths })
+        originals.forEach { original ->
+            assertEquals(1, paired.count { it.prompt.contains("Module ${original.id}:") })
+        }
+    }
+
+    @Test fun excessivePlansRemainBounded() {
         try {
-            TeamTaskGrouping.prepare(modules() + modules()[0].copy(id = "m5"), TeamDispatchMode.PAIRED_TWO)
-            fail("Five independent modules must not be mislabeled as two paired workers")
+            TeamTaskGrouping.prepare((1..25).map { TeamTask("m$it", "Module $it", "Verify") }, TeamDispatchMode.PAIRED_TWO)
+            fail("A plan must remain within the task budget")
         } catch (_: IllegalArgumentException) { }
     }
 

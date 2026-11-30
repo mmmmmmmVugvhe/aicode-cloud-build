@@ -257,11 +257,19 @@ class AIAgentViewModel @Inject constructor(
     val teamDispatchMode: StateFlow<TeamDispatchMode> = _currentSessionId
         .flatMapLatest { agentRunManager.teamDispatchMode(it) }
         .stateIn(viewModelScope, SharingStarted.Eagerly, TeamDispatchMode.DIRECT_FOUR)
+    val teamCustomization: StateFlow<com.aicode.feature.agent.domain.team.TeamCustomization> = _currentSessionId
+        .flatMapLatest { agentRunManager.teamCustomization(it) }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, com.aicode.feature.agent.domain.team.TeamCustomization())
     val teamControlError: StateFlow<String?> = agentRunManager.teamControlError
 
     fun setTeamDispatchMode(mode: TeamDispatchMode) {
         val sessionId = _currentSessionId.value ?: return
         agentRunManager.setTeamDispatchMode(sessionId, mode)
+    }
+
+    fun setTeamCustomization(value: com.aicode.feature.agent.domain.team.TeamCustomization) {
+        val sessionId = _currentSessionId.value ?: return
+        agentRunManager.setTeamCustomization(sessionId, value)
     }
 
     val agentState: StateFlow<AgentUIState> = combine(

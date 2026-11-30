@@ -52,6 +52,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -115,6 +116,7 @@ import java.io.File
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
 
@@ -751,6 +753,7 @@ fun AIChatPanel(
     val currentSessionId by viewModel.currentSessionId.collectAsStateWithLifecycle()
     val teamRuns by viewModel.teamRuns.collectAsStateWithLifecycle()
     val teamDispatchMode by viewModel.teamDispatchMode.collectAsStateWithLifecycle()
+    val teamCustomization by viewModel.teamCustomization.collectAsStateWithLifecycle()
     val teamControlError by viewModel.teamControlError.collectAsStateWithLifecycle()
     val activeExternalSession by viewModel.activeExternalSession.collectAsStateWithLifecycle()
     val currentTeam = remember(teamRuns, currentSessionId, activeExternalSession) {
@@ -1885,17 +1888,40 @@ fun AIChatPanel(
                         .verticalScroll(rememberScrollState())
                 ) {
                     if (showTeamDispatchSelector) {
-                        TeamDispatchModeSelector(
-                            mode = currentTeam?.dispatchMode ?: teamDispatchMode,
-                            onModeSelected = viewModel::setTeamDispatchMode,
-                            forceCollapse = pendingPermission != null || pendingQuestion != null ||
-                                planApproval != null || imeVisible,
-                            modifier = Modifier.padding(horizontal = Spacing.lg, vertical = Spacing.xs)
-                        )
+                        key(currentSessionId, activeProvider?.id) {
+                            TeamDispatchModeSelector(
+                                mode = teamDispatchMode,
+                                customization = teamCustomization,
+                                availableModels = activeProvider?.models.orEmpty(),
+                                onModeSelected = viewModel::setTeamDispatchMode,
+                                onCustomizationChanged = viewModel::setTeamCustomization,
+                                forceCollapse = pendingPermission != null || pendingQuestion != null ||
+                                    planApproval != null || imeVisible,
+                                modifier = Modifier.padding(horizontal = Spacing.lg, vertical = Spacing.xs)
+                            )
+                        }
                     }
 
             currentTeam?.let { team ->
-                val teamSessionStates by viewModel.agentStates.collectAsStateWithLifecycle()
+                val teamSessionIds = remember(team) {
+                    buildSet {
+                        add(team.coordinatorSessionId)
+                        addAll(team.dispatchedSessionIds)
+                        team.finalReviewSessionId?.let(::add)
+                        team.tasks.forEach { task ->
+                            task.sessionId?.let(::add)
+                            task.reviewSessionId?.let(::add)
+                            task.activeSessionId?.let(::add)
+                        }
+                    }
+                }
+                val runningTeamSessionIds by remember(viewModel, teamSessionIds) {
+                    viewModel.agentStates.map { states ->
+                        teamSessionIds.filterTo(mutableSetOf()) { id ->
+                            states[id] is AgentUIState.Loading || states[id] is AgentUIState.Streaming
+                        }
+                    }.distinctUntilChanged()
+                }.collectAsStateWithLifecycle(initialValue = emptySet())
                 val rootSessions by viewModel.sessions.collectAsStateWithLifecycle()
                 val subSessions by viewModel.subSessionsByParent.collectAsStateWithLifecycle()
                 val teamSessionsById = remember(rootSessions, subSessions) {
@@ -1905,7 +1931,7 @@ fun AIChatPanel(
                     team = team,
                     currentSessionId = currentSessionId,
                     sessionsById = teamSessionsById,
-                    sessionStates = teamSessionStates,
+                    runningSessionIds = runningTeamSessionIds,
                     onOpenSession = viewModel::selectSession,
                     onPause = viewModel::pauseTeam,
                     onResume = viewModel::resumeTeam,

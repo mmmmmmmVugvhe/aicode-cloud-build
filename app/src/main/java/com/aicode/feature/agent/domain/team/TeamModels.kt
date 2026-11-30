@@ -80,6 +80,7 @@ data class TeamRun(
     val finalReviewNeedsConfirmation: Boolean = false,
     /** Null on legacy records; new runs snapshot the client's selection. */
     val dispatchMode: TeamDispatchMode? = null,
+    val customization: TeamCustomization = TeamCustomization(),
     /** Durable coordinator wake: capacity pressure is a queue, never implicit cancellation. */
     val coordinatorWakePending: Boolean = false,
     val coordinatorWakeReason: String = "",

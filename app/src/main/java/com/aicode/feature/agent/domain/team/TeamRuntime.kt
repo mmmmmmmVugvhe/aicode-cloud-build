@@ -147,16 +147,20 @@ class TeamRuntime @Inject constructor(
         val backend = backends.currentBackend()
         require(context.projectRoot == workspaces.currentPath() && root.workspacePath == context.projectRoot) { "Select the main session's workspace before starting" }
         require(root.backendInstanceId.isNullOrBlank() || root.backendInstanceId == backend.instanceId) { "The main session belongs to another execution backend" }
-        val coordinator = newCoordinator(
-            root, goal, context.teamProviderId, context.teamModel, context.projectRoot, backend.instanceId
-        )
         val selectedMode = dispatchPreferences.mode(rootId)
+        val customization = dispatchPreferences.customization(rootId)
+        val provider = requireNotNull(providers.getProviderById(requireNotNull(context.teamProviderId))) { "Team provider is unavailable" }
+        require(provider.isEnabled) { "Team provider is disabled" }
+        customization.validate(provider.models)
+        val coordinator = newCoordinator(
+            root, goal, context.teamProviderId, customization.coordinatorModel ?: context.teamModel, context.projectRoot, backend.instanceId
+        )
         var run = TeamTransitions.create(
             id = UUID.randomUUID().toString(), rootSessionId = rootId, coordinatorSessionId = coordinator.id,
             goal = goal, providerId = requireNotNull(context.teamProviderId), model = context.teamModel, workspacePath = context.projectRoot,
-            mode = context.mode.name, reviewMode = policy.reviewMode, maxParallel = minOf(policy.maxParallel, selectedMode.maxWorkers), maxAttempts = policy.maxAttempts,
+            mode = context.mode.name, reviewMode = policy.reviewMode, maxParallel = customization.parallelism(selectedMode, policy.maxParallel), maxAttempts = policy.maxAttempts,
             maxDispatches = policy.maxDispatches, backendInstanceId = backend.instanceId
-        ).copy(dispatchMode = selectedMode)
+        ).copy(dispatchMode = selectedMode, customization = customization)
         // Validate original IDs, dependencies and write scopes before grouping; no partial runs.
         val checked = if (initialTasks.isEmpty()) null else TeamTransitions.addTasks(run, initialTasks)
         val assignments = checked?.let { TeamTaskGrouping.prepare(it.tasks, selectedMode) }.orEmpty()
@@ -302,7 +306,7 @@ class TeamRuntime @Inject constructor(
         val replacement = if (existingCoordinator == null ||
             (current.status == TeamStatus.STOPPED && current.coordinatorSessionId !in bus.activeSubSessionIds.value)) {
             val root = requireNotNull(sessions.getSessionById(current.rootSessionId)) { "The team's A session no longer exists" }
-            newCoordinator(root, current.goal, current.providerId, current.model, current.workspacePath, current.backendInstanceId)
+            newCoordinator(root, current.goal, current.providerId, current.customization.coordinatorModel ?: current.model, current.workspacePath, current.backendInstanceId)
                 .also { sessions.upsertSession(it) }
         } else null
         val resumed = repository.update(runId) {
@@ -433,7 +437,9 @@ class TeamRuntime @Inject constructor(
             val coordinator = requireNotNull(sessions.getSessionById(run.coordinatorSessionId))
             val provider = providers.getProviderById(run.providerId)
             require(provider?.isEnabled == true) { "The team's snapshotted provider is unavailable" }
-            val model = if (review) run.model else TeamModelSelection.worker(provider.models, run.model, task.tier)
+            run.customization.validate(provider.models)
+            val model = if (review) run.customization.reviewerModel ?: run.model
+                else run.customization.workerModel ?: TeamModelSelection.worker(provider.models, run.model, task.tier)
             if (!bus.tryReserveSlots(1)) continue
             var emitted = false
             try {
@@ -468,12 +474,15 @@ class TeamRuntime @Inject constructor(
     }
 
     private suspend fun dispatchFinalReview(run: TeamRun, version: String): TeamRun {
+        val provider = requireNotNull(providers.getProviderById(run.providerId)) { "Team provider is unavailable" }
+        require(provider.isEnabled) { "Team provider is disabled" }
+        run.customization.validate(provider.models)
         require(bus.tryReserveSlots(1)) { "No free sub-agent slot for final review" }
         var emitted = false
         try {
             val coordinator = requireNotNull(sessions.getSessionById(run.coordinatorSessionId))
             val child = sessions.newSubSessionEntity("C · Final review", coordinator.id, coordinator,
-                subagentType = "team-reviewer", providerId = run.providerId, model = run.model, mode = AgentMode.PLAN)
+                subagentType = "team-reviewer", providerId = run.providerId, model = run.customization.reviewerModel ?: run.model, mode = AgentMode.PLAN)
             sessions.upsertSession(child)
             val updated = repository.update(run.id) { TeamTransitions.startFinalReview(it, child.id, version) }
             val evidence = run.tasks.joinToString("\n") { "${it.id}: ${it.evidence}\nReview: ${it.reviewOutput}" }.take(32_000)
@@ -624,8 +633,10 @@ class TeamRuntime @Inject constructor(
         val id = context.sessionId ?: return null
         val run = activeRun(id)
         val selectedMode = dispatchPreferences.mode(id)
+        val customization = dispatchPreferences.customization(id)
+        val parallelism = customization.parallelism(selectedMode, context.teamPolicy?.maxParallel ?: 6)
         if (run == null) return if (context.teamPolicy?.enabled == true && context.mode != AgentMode.PLAN) {
-            "Fast Team is explicitly enabled for this Raccoon provider. For independent modules with clear boundaries, call team(action=start, goal=..., tasks=[...]) once with the complete bounded DAG and explicit acceptance criteria; ready C tasks start immediately without a B planning round. Leave tasks absent only when B must first investigate the decomposition. The client selected ${selectedMode}: ${if (selectedMode == TeamDispatchMode.PAIRED_TWO) "submit up to four independent modules; runtime combines them into two assignments, up to two modules per worker" else "dispatch up to four independent module workers"}. The selection and execution cap are snapshotted at start. A remains the user's main conversation; B accepts results and C works/reviews. Do not re-research an already clear division of work. Ordinary tasks remain appropriate for small requests. Never claim a team is accepted until team state is COMPLETED."
+            "Fast Team is explicitly enabled for this Raccoon provider. For independent modules with clear boundaries, call team(action=start, goal=..., tasks=[...]) once with the complete bounded DAG and explicit acceptance criteria; ready C tasks start immediately without a B planning round. Leave tasks absent only when B must first investigate the decomposition. The client selected ${selectedMode} with an execution cap of $parallelism C sessions: ${if (selectedMode == TeamDispatchMode.PAIRED_TWO) "submit up to 24 independent modules; runtime packs every module and its acceptance criteria into two assignments" else "submit a bounded DAG of up to 24 tasks; ready tasks are queued and dispatched within the execution cap"}. The user's explicit B/worker/reviewer model selections and concurrency cap are snapshotted at start; do not override them. A remains the user's main conversation; B accepts results and C works/reviews. Do not re-research an already clear division of work. Ordinary tasks remain appropriate for small requests. Never claim a team is accepted until team state is COMPLETED."
         } else null
         val reviewPolicy = when (run.reviewMode) {
             ReviewMode.PER_TASK -> "Every task requires an independent completed passing JSON review, actual tool evidence, and matching artifact_version before B acceptance."

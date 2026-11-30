@@ -2413,6 +2413,7 @@
     <string name="team_compact_dispatch_summary">Team setup: %1$s</string>
     <string name="team_compact_dispatch_direct">4 modules, direct</string>
     <string name="team_compact_dispatch_paired">2 worker groups</string>
+    <string name="team_compact_dispatch_custom">Custom: %1$d concurrent workers</string>
     <string name="team_compact_settings_expand">Expand dispatch settings</string>
     <string name="team_compact_settings_collapse">Collapse dispatch settings</string>
     <string name="team_compact_progress_summary">Team %1$d%% · Accepted %2$d/%3$d</string>
@@ -2421,6 +2422,7 @@
     <string name="team_compact_stage_planning">Planning</string>
     <string name="team_compact_stage_executing">Executing</string>
     <string name="team_compact_stage_queued">Queued</string>
+    <string name="team_compact_stage_awaiting_slot">Waiting for an execution slot</string>
     <string name="team_compact_stage_awaiting_decision">Awaiting acceptance</string>
     <string name="team_compact_stage_awaiting_final_review">Preparing final review</string>
     <string name="team_compact_stage_final_review">Final review</string>
@@ -2448,6 +2450,18 @@
     <string name="team_dispatch_mode_run_direct">Run mode: Commander dispatches 4 modules</string>
     <string name="team_dispatch_mode_run_paired">Run mode: Two workers, 2 modules each</string>
     <string name="team_dispatch_mode_run_legacy">Run mode: Legacy team record</string>
+    <string name="team_dispatch_mode_run_custom">Run mode: Custom %1$d workers · Effective limit %2$d</string>
+    <string name="team_customization_button">Customize / Settings</string>
+    <string name="team_customization_title">Customize team</string>
+    <string name="team_customization_parallelism">Worker concurrency</string>
+    <string name="team_customization_parallelism_default">Default (follow preset: %1$d)</string>
+    <string name="team_customization_parallelism_value">%1$d concurrent</string>
+    <string name="team_customization_parallelism_hint">Custom worker concurrency: %1$d. Modules follow task boundaries.</string>
+    <string name="team_customization_scope_hint">Settings are saved for the current root session and apply only to the next team start. Started teams keep their startup settings. Actual concurrency is capped by the provider policy. Switching presets restores preset concurrency and keeps role models.</string>
+    <string name="team_customization_models_hint">Choose only from models configured for the current provider. Default inherits the model configuration for each role.</string>
+    <string name="team_customization_models_empty">This provider has no selectable models. You can keep Default (inherit).</string>
+    <string name="team_customization_model_default">Default (inherit)</string>
+    <string name="team_customization_model_unavailable">Model %1$s is no longer in the current provider list. Choose an available model or Default (inherit) before saving.</string>
     <!-- Raccoon fast team, disabled by default -->
     <string name="team_workflow_title">Fast team</string>
     <string name="team_workflow_expand">Expand team details</string>
@@ -2489,6 +2503,7 @@
     <string name="team_workflow_final_stopped">Team stopped; final project acceptance is incomplete.</string>
     <string name="team_workflow_final_paused">Team paused; final project acceptance is incomplete.</string>
     <string name="team_workflow_final_reviewing">Final integration review in progress; accepted tasks alone do not complete the project.</string>
+    <string name="team_workflow_final_review_queued">Tasks accepted; final integration review is waiting for an execution slot. The project is not complete.</string>
     <string name="team_workflow_final_awaiting_acceptance">Final review returned; B must verify evidence and accept the project.</string>
     <string name="team_workflow_final_changes_requested">Final integration review did not pass. Check the review and B.</string>
     <string name="team_workflow_final_awaiting_review">Tasks accepted; independent integration review and project acceptance are still required.</string>

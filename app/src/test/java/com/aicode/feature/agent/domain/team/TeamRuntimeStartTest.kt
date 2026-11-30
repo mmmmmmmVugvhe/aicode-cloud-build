@@ -149,8 +149,10 @@ class TeamRuntimeStartTest {
         assertEquals(2, paired.maxParallel)
         assertEquals(listOf("module-1", "module-2", "module-3", "module-4"), direct.tasks.map { it.id })
         assertEquals(listOf("pair-1", "pair-2"), paired.tasks.map { it.id })
-        assertEquals(listOf("module-1", "module-2"), paired.tasks[0].mergedTaskIds)
-        assertEquals(listOf("module-3", "module-4"), paired.tasks[1].mergedTaskIds)
+        assertTrue(paired.tasks[0].prompt.contains("Module module-1:"))
+        assertTrue(paired.tasks[0].prompt.contains("Module module-2:"))
+        assertTrue(paired.tasks[1].prompt.contains("Module module-3:"))
+        assertTrue(paired.tasks[1].prompt.contains("Module module-4:"))
         assertEquals(4, direct.dispatchCount)
         assertEquals(2, paired.dispatchCount)
         assertEquals(4, events.count { it.type == SubAgentEventType.SPAWNED && it.parentSessionId == direct.coordinatorSessionId })
@@ -180,6 +182,34 @@ class TeamRuntimeStartTest {
         assertEquals(started.coordinatorSessionId, resumed.coordinatorSessionId)
         assertEquals(TeamDispatchMode.PAIRED_TWO, fixture.sessionModes[ROOT])
         assertEquals(1, fixture.bus.activeCount)
+    }
+
+    @Test
+    fun configuredModelsAndConcurrencyAreSnapshottedAtStart() = runTest {
+        val fixture = Fixture()
+        val selected = TeamCustomization(3, "sn-glm-5-3-flash", "sn-glm-5-3", "sn-glm-5-3-flash")
+        fixture.sessionCustomizations[ROOT] = selected
+        val run = fixture.runtime.start(context(), GOAL, modules())
+        assertEquals(selected, run.customization)
+        assertEquals(3, run.maxParallel)
+        assertEquals(3, run.tasks.count { it.activeSessionId != null })
+        assertEquals("sn-glm-5-3-flash", fixture.storedSessions.getValue(run.coordinatorSessionId).model)
+        assertTrue(run.tasks.filter { it.activeSessionId != null }.all { fixture.storedSessions.getValue(it.activeSessionId!!).model == "sn-glm-5-3" })
+        fixture.sessionCustomizations[ROOT] = TeamCustomization(workerParallelism = 1)
+        assertEquals(selected, fixture.runtime.read(run.id, ROOT).customization)
+        assertEquals(3, fixture.runtime.read(run.id, ROOT).maxParallel)
+    }
+
+    @Test
+    fun removedConfiguredModelFailsBeforeCreatingSessions() = runTest {
+        val fixture = Fixture()
+        fixture.sessionCustomizations[ROOT] = TeamCustomization(workerModel = "no-longer-configured")
+        try {
+            fixture.runtime.start(context(), GOAL, modules())
+            fail("The selected model must be validated before reserving a slot")
+        } catch (_: IllegalArgumentException) { }
+        assertEquals(0, fixture.bus.activeCount)
+        assertTrue(fixture.records.value.isEmpty())
     }
 
     @Test
@@ -408,6 +438,7 @@ class TeamRuntimeStartTest {
             )
         )
         val sessionModes = mutableMapOf(ROOT to mode)
+        val sessionCustomizations = mutableMapOf<String, TeamCustomization>()
         private var nextSession = 0
         val runtime: TeamRuntime
 
@@ -469,6 +500,7 @@ class TeamRuntimeStartTest {
             val workspaces = mockk<WorkspaceRepository>()
             every { workspaces.currentPath() } returns WORKSPACE
             val preferences = mockk<TeamDispatchPreferences>()
+            every { preferences.customization(any()) } answers { sessionCustomizations[firstArg()] ?: TeamCustomization() }
             every { preferences.mode(any()) } answers {
                 sessionModes[firstArg()] ?: TeamDispatchMode.DIRECT_FOUR
             }

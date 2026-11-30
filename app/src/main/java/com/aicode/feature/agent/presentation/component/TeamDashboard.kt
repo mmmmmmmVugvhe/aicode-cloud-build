@@ -5,6 +5,7 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -13,9 +14,14 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -26,6 +32,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -43,6 +50,7 @@ import com.aicode.core.theme.Spacing
 import com.aicode.core.theme.semanticColors
 import com.aicode.core.ui.ExpandableChevronIcon
 import com.aicode.feature.agent.domain.model.ChatSession
+import com.aicode.feature.agent.domain.team.TeamCustomization
 import com.aicode.feature.agent.domain.team.TeamDispatchMode
 import com.aicode.feature.agent.domain.team.TeamProgressEstimator
 import com.aicode.feature.agent.domain.team.TeamProgressSnapshot
@@ -52,7 +60,6 @@ import com.aicode.feature.agent.domain.team.TeamRun
 import com.aicode.feature.agent.domain.team.TeamStatus
 import com.aicode.feature.agent.domain.team.TeamTask
 import com.aicode.feature.agent.domain.team.TeamTaskStatus
-import com.aicode.feature.agent.presentation.AgentUIState
 import kotlinx.coroutines.delay
 
 internal fun findTeamForSession(runs: List<TeamRun>, sessionId: String?): TeamRun? {
@@ -64,7 +71,298 @@ internal fun findTeamForSession(runs: List<TeamRun>, sessionId: String?): TeamRu
                 sessionId == task.sessionId || sessionId == task.reviewSessionId ||
                     sessionId == task.activeSessionId
             }
-    }.maxByOrNull { it.updatedAt }
+    }.let { matches ->
+        matches.filter { it.status == TeamStatus.RUNNING }.ifEmpty { matches }.maxByOrNull { it.updatedAt }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun TeamDispatchModeSelector(
+    mode: TeamDispatchMode,
+    customization: TeamCustomization,
+    availableModels: List<String>,
+    onModeSelected: (TeamDispatchMode) -> Unit,
+    onCustomizationChanged: (TeamCustomization) -> Unit,
+    modifier: Modifier = Modifier,
+    forceCollapse: Boolean = false
+) {
+    var expanded by rememberSaveable { mutableStateOf(false) }
+    var showSettings by rememberSaveable { mutableStateOf(false) }
+    val effectiveExpanded = expanded && !forceCollapse
+    val parallelism = customization.workerParallelism
+    val summary = if (parallelism != null) {
+        stringResource(R.string.team_compact_dispatch_custom, parallelism)
+    } else {
+        stringResource(
+            if (mode == TeamDispatchMode.DIRECT_FOUR) R.string.team_compact_dispatch_direct
+            else R.string.team_compact_dispatch_paired
+        )
+    }
+
+    Surface(
+        modifier = modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(Radius.lg),
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+    ) {
+        Column {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(Radius.lg))
+                    .clickable(enabled = !forceCollapse, role = Role.Button) { expanded = !expanded }
+                    .heightIn(min = Spacing.xl * 2)
+                    .padding(horizontal = Spacing.md, vertical = Spacing.xs),
+                horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = stringResource(R.string.team_compact_dispatch_summary, summary),
+                    style = MaterialTheme.typography.labelMedium,
+                    modifier = Modifier.weight(1f),
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+                ExpandableChevronIcon(
+                    expanded = effectiveExpanded,
+                    contentDescription = stringResource(
+                        if (effectiveExpanded) R.string.team_compact_settings_collapse
+                        else R.string.team_compact_settings_expand
+                    ),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            AnimatedVisibility(visible = effectiveExpanded) {
+                Column(
+                    modifier = Modifier.padding(horizontal = Spacing.md).padding(bottom = Spacing.sm),
+                    verticalArrangement = Arrangement.spacedBy(Spacing.xs)
+                ) {
+                    Text(
+                        text = stringResource(R.string.team_dispatch_mode_title),
+                        style = MaterialTheme.typography.labelLarge
+                    )
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.xs)) {
+                        FilterChip(
+                            selected = parallelism == null && mode == TeamDispatchMode.DIRECT_FOUR,
+                            onClick = { onModeSelected(TeamDispatchMode.DIRECT_FOUR) },
+                            label = { Text(stringResource(R.string.team_dispatch_mode_direct_four)) }
+                        )
+                        FilterChip(
+                            selected = parallelism == null && mode == TeamDispatchMode.PAIRED_TWO,
+                            onClick = { onModeSelected(TeamDispatchMode.PAIRED_TWO) },
+                            label = { Text(stringResource(R.string.team_dispatch_mode_paired_two)) }
+                        )
+                        TextButton(onClick = { showSettings = true }) {
+                            Text(stringResource(R.string.team_customization_button))
+                        }
+                    }
+                    Text(
+                        text = if (parallelism != null) {
+                            stringResource(R.string.team_customization_parallelism_hint, parallelism)
+                        } else {
+                            stringResource(
+                                if (mode == TeamDispatchMode.DIRECT_FOUR) R.string.team_dispatch_mode_direct_hint
+                                else R.string.team_dispatch_mode_paired_hint
+                            )
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Text(
+                        text = stringResource(R.string.team_dispatch_mode_independent_hint),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.semanticColors.warning
+                    )
+                    Text(
+                        text = stringResource(R.string.team_customization_scope_hint),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+        }
+    }
+
+    if (showSettings) {
+        TeamCustomizationDialog(
+            mode = mode,
+            customization = customization,
+            availableModels = availableModels,
+            onDismiss = { showSettings = false },
+            onSave = { value ->
+                onCustomizationChanged(value)
+                showSettings = false
+            }
+        )
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun TeamCustomizationDialog(
+    mode: TeamDispatchMode,
+    customization: TeamCustomization,
+    availableModels: List<String>,
+    onDismiss: () -> Unit,
+    onSave: (TeamCustomization) -> Unit
+) {
+    var parallelism by rememberSaveable { mutableStateOf(customization.workerParallelism) }
+    var coordinatorModel by rememberSaveable { mutableStateOf(customization.coordinatorModel) }
+    var workerModel by rememberSaveable { mutableStateOf(customization.workerModel) }
+    var reviewerModel by rememberSaveable { mutableStateOf(customization.reviewerModel) }
+    val modelsValid = listOfNotNull(coordinatorModel, workerModel, reviewerModel)
+        .all { it in availableModels }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.team_customization_title)) },
+        text = {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(Spacing.sm)
+            ) {
+                Text(
+                    text = stringResource(R.string.team_customization_scope_hint),
+                    style = MaterialTheme.typography.bodySmall
+                )
+                Text(
+                    text = stringResource(R.string.team_customization_parallelism),
+                    style = MaterialTheme.typography.labelLarge
+                )
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.xs)) {
+                    FilterChip(
+                        selected = parallelism == null,
+                        onClick = { parallelism = null },
+                        label = {
+                            Text(stringResource(R.string.team_customization_parallelism_default, mode.maxWorkers))
+                        }
+                    )
+                    (1..6).forEach { count ->
+                        FilterChip(
+                            selected = parallelism == count,
+                            onClick = { parallelism = count },
+                            label = { Text(stringResource(R.string.team_customization_parallelism_value, count)) }
+                        )
+                    }
+                }
+                Text(
+                    text = stringResource(R.string.team_customization_models_hint),
+                    style = MaterialTheme.typography.bodySmall
+                )
+                if (availableModels.isEmpty()) {
+                    Text(
+                        text = stringResource(R.string.team_customization_models_empty),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.semanticColors.warning
+                    )
+                }
+                TeamRoleModelDropdown(
+                    label = stringResource(R.string.team_workflow_role_b),
+                    selectedModel = coordinatorModel,
+                    availableModels = availableModels,
+                    onModelSelected = { coordinatorModel = it }
+                )
+                TeamRoleModelDropdown(
+                    label = stringResource(R.string.team_workflow_role_c_worker),
+                    selectedModel = workerModel,
+                    availableModels = availableModels,
+                    onModelSelected = { workerModel = it }
+                )
+                TeamRoleModelDropdown(
+                    label = stringResource(R.string.team_workflow_role_c_reviewer),
+                    selectedModel = reviewerModel,
+                    availableModels = availableModels,
+                    onModelSelected = { reviewerModel = it }
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(
+                enabled = modelsValid,
+                onClick = {
+                    if (modelsValid) {
+                        onSave(
+                            TeamCustomization(
+                                workerParallelism = parallelism,
+                                coordinatorModel = coordinatorModel,
+                                workerModel = workerModel,
+                                reviewerModel = reviewerModel
+                            )
+                        )
+                    }
+                }
+            ) { Text(stringResource(R.string.common_save)) }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text(stringResource(R.string.common_cancel)) }
+        }
+    )
+}
+
+@Composable
+private fun TeamRoleModelDropdown(
+    label: String,
+    selectedModel: String?,
+    availableModels: List<String>,
+    onModelSelected: (String?) -> Unit
+) {
+    var expanded by remember { mutableStateOf(false) }
+    Column(verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
+        Text(text = label, style = MaterialTheme.typography.labelLarge)
+        Box {
+            FilterChip(
+                modifier = Modifier.fillMaxWidth(),
+                selected = selectedModel != null,
+                onClick = { expanded = !expanded },
+                label = {
+                    Text(
+                        text = selectedModel ?: stringResource(R.string.team_customization_model_default),
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                },
+                trailingIcon = {
+                    ExpandableChevronIcon(
+                        expanded = expanded,
+                        contentDescription = label,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            )
+            DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+                DropdownMenuItem(
+                    text = {
+                        Text(
+                            text = stringResource(R.string.team_customization_model_default),
+                            fontWeight = if (selectedModel == null) FontWeight.Bold else FontWeight.Normal
+                        )
+                    },
+                    onClick = { onModelSelected(null); expanded = false }
+                )
+                availableModels.forEach { model ->
+                    DropdownMenuItem(
+                        text = {
+                            Text(
+                                text = model,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                                fontWeight = if (selectedModel == model) FontWeight.Bold else FontWeight.Normal
+                            )
+                        },
+                        onClick = { onModelSelected(model); expanded = false }
+                    )
+                }
+            }
+        }
+        if (selectedModel != null && selectedModel !in availableModels) {
+            Text(
+                text = stringResource(R.string.team_customization_model_unavailable, selectedModel),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.error
+            )
+        }
+    }
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -73,7 +371,7 @@ internal fun TeamDashboard(
     team: TeamRun,
     currentSessionId: String?,
     sessionsById: Map<String, ChatSession>,
-    sessionStates: Map<String, AgentUIState>,
+    runningSessionIds: Set<String>,
     onOpenSession: (String) -> Unit,
     onPause: (String) -> Unit,
     onResume: (String) -> Unit,
@@ -111,9 +409,7 @@ internal fun TeamDashboard(
         remove(team.rootSessionId)
         remove(team.coordinatorSessionId)
     }
-    fun isRunning(id: String?): Boolean = sessionStates[id].let {
-        it is AgentUIState.Loading || it is AgentUIState.Streaming
-    }
+    fun isRunning(id: String?): Boolean = id in runningSessionIds
     val runningWorkers = workerSessionIds.count(::isRunning)
     val teamIsSettling = runningWorkers > 0 || isRunning(team.coordinatorSessionId)
     val canPause = team.status == TeamStatus.RUNNING
@@ -121,17 +417,7 @@ internal fun TeamDashboard(
     val canResume =
         (team.status == TeamStatus.PAUSED || team.status == TeamStatus.STOPPED) && !teamIsSettling
     val canStop = team.status == TeamStatus.RUNNING || team.status == TeamStatus.PAUSED
-    val progress by produceState(
-        initialValue = TeamProgressEstimator.estimate(team, history = history),
-        key1 = team,
-        key2 = history
-    ) {
-        do {
-            value = TeamProgressEstimator.estimate(team, history = history)
-            if (team.status != TeamStatus.RUNNING) break
-            delay(5_000)
-        } while (true)
-    }
+    val progress = remember(team, history) { TeamProgressEstimator.estimate(team, history = history) }
     val statusColor = teamStatusColor(team.status)
     val coordinatorUnavailable =
         team.status != TeamStatus.COMPLETED && sessionsById[team.coordinatorSessionId] == null
@@ -172,7 +458,12 @@ internal fun TeamDashboard(
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis
                     )
-                    TeamTimingSummary(progress = progress, status = team.status)
+                    TeamTimingSummary(
+                        progress = progress,
+                        status = team.status,
+                        createdAt = team.createdAt,
+                        updatedAt = team.updatedAt
+                    )
                 }
                 TeamStatusLabel(
                     stringResource(
@@ -210,13 +501,21 @@ internal fun TeamDashboard(
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                         Text(
-                            stringResource(
-                                when (team.dispatchMode) {
-                                    TeamDispatchMode.DIRECT_FOUR -> R.string.team_dispatch_mode_run_direct
-                                    TeamDispatchMode.PAIRED_TWO -> R.string.team_dispatch_mode_run_paired
-                                    null -> R.string.team_dispatch_mode_run_legacy
-                                }
-                            ),
+                            text = if (team.customization.workerParallelism != null) {
+                                stringResource(
+                                    R.string.team_dispatch_mode_run_custom,
+                                    team.customization.workerParallelism,
+                                    team.maxParallel
+                                )
+                            } else {
+                                stringResource(
+                                    when (team.dispatchMode) {
+                                        TeamDispatchMode.DIRECT_FOUR -> R.string.team_dispatch_mode_run_direct
+                                        TeamDispatchMode.PAIRED_TWO -> R.string.team_dispatch_mode_run_paired
+                                        null -> R.string.team_dispatch_mode_run_legacy
+                                    }
+                                )
+                            },
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -393,7 +692,12 @@ internal fun TeamDashboard(
 }
 
 @Composable
-private fun TeamTimingSummary(progress: TeamProgressSnapshot, status: TeamStatus) {
+private fun TeamTimingSummary(
+    progress: TeamProgressSnapshot,
+    status: TeamStatus,
+    createdAt: Long,
+    updatedAt: Long
+) {
     val lowerMs = progress.remainingLowerMs
     val upperMs = progress.remainingUpperMs
     val remaining = when {
@@ -414,7 +718,18 @@ private fun TeamTimingSummary(progress: TeamProgressSnapshot, status: TeamStatus
             }
         }
     }
-    val elapsedSeconds = progress.elapsedMs.coerceAtLeast(0) / 1_000
+    val terminal = status == TeamStatus.COMPLETED || status == TeamStatus.STOPPED
+    val elapsedSeconds by produceState(
+        initialValue = ((if (terminal) updatedAt else System.currentTimeMillis()) - createdAt).coerceAtLeast(0) / 1_000,
+        key1 = createdAt,
+        key2 = updatedAt,
+        key3 = terminal
+    ) {
+        while (!terminal) {
+            value = (System.currentTimeMillis() - createdAt).coerceAtLeast(0) / 1_000
+            delay(1_000)
+        }
+    }
     val elapsed = stringResource(
         R.string.team_compact_elapsed_value,
         elapsedSeconds / 60,
@@ -425,6 +740,7 @@ private fun TeamTimingSummary(progress: TeamProgressSnapshot, status: TeamStatus
             "planning" -> R.string.team_compact_stage_planning
             "executing" -> R.string.team_compact_stage_executing
             "queued" -> R.string.team_compact_stage_queued
+            "awaiting_slot" -> R.string.team_compact_stage_awaiting_slot
             "awaiting_decision" -> R.string.team_compact_stage_awaiting_decision
             "awaiting_final_review" -> R.string.team_compact_stage_awaiting_final_review
             "final_review" -> R.string.team_compact_stage_final_review
@@ -699,6 +1015,7 @@ private fun finalReviewLabel(team: TeamRun): Int = when {
     team.status == TeamStatus.STOPPED -> R.string.team_workflow_final_stopped
     team.status == TeamStatus.PAUSED -> R.string.team_workflow_final_paused
     team.finalReviewActive -> R.string.team_workflow_final_reviewing
+    team.finalReviewQueued -> R.string.team_workflow_final_review_queued
     team.finalReviewCompleted && team.finalReviewSucceeded &&
         (team.reviewMode == ReviewMode.NONE || TeamReviewGate.rejection(team.finalReviewOutput) == null) ->
         R.string.team_workflow_final_awaiting_acceptance

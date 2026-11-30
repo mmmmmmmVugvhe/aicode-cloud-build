@@ -2412,6 +2412,7 @@
     <string name="team_compact_dispatch_summary">派工：%1$s</string>
     <string name="team_compact_dispatch_direct">直派 4 模块</string>
     <string name="team_compact_dispatch_paired">2 人分组</string>
+    <string name="team_compact_dispatch_custom">自定义 %1$d 并发</string>
     <string name="team_compact_settings_expand">展开派工设置</string>
     <string name="team_compact_settings_collapse">收起派工设置</string>
     <string name="team_compact_progress_summary">团队进度 %1$d%% · 验收 %2$d/%3$d</string>
@@ -2420,6 +2421,7 @@
     <string name="team_compact_stage_planning">规划中</string>
     <string name="team_compact_stage_executing">执行中</string>
     <string name="team_compact_stage_queued">等待调度</string>
+    <string name="team_compact_stage_awaiting_slot">等待可用执行槽</string>
     <string name="team_compact_stage_awaiting_decision">等待验收</string>
     <string name="team_compact_stage_awaiting_final_review">准备最终复审</string>
     <string name="team_compact_stage_final_review">最终复审中</string>
@@ -2447,6 +2449,18 @@
     <string name="team_dispatch_mode_run_direct">本次模式：主帅直派4模块</string>
     <string name="team_dispatch_mode_run_paired">本次模式：两人各负责2模块</string>
     <string name="team_dispatch_mode_run_legacy">本次模式：旧团队记录</string>
+    <string name="team_dispatch_mode_run_custom">本次模式：自定义 %1$d 并发 · 实际上限 %2$d</string>
+    <string name="team_customization_button">自定义 / 设置</string>
+    <string name="team_customization_title">自定义团队</string>
+    <string name="team_customization_parallelism">执行并发</string>
+    <string name="team_customization_parallelism_default">默认（跟随预设：%1$d）</string>
+    <string name="team_customization_parallelism_value">%1$d 并发</string>
+    <string name="team_customization_parallelism_hint">自定义执行并发：%1$d；模块按任务边界拆分。</string>
+    <string name="team_customization_scope_hint">设置保存在当前主会话，仅影响下次启动的团队；已启动团队沿用启动时的设置。实际并发受提供商并发策略上限限制。切换预设会恢复预设并发，保留角色模型。</string>
+    <string name="team_customization_models_hint">仅可选择当前提供商已配置的模型；默认继承对应角色的模型配置。</string>
+    <string name="team_customization_models_empty">当前提供商暂无可选模型，可保留默认继承。</string>
+    <string name="team_customization_model_default">默认（继承）</string>
+    <string name="team_customization_model_unavailable">模型 %1$s 已不在当前提供商列表中。请重新选择或选择默认继承后保存。</string>
     <!-- 极速团队（小浣熊，默认关闭） -->
     <string name="team_workflow_title">极速团队</string>
     <string name="team_workflow_expand">展开团队详情</string>
@@ -2488,6 +2502,7 @@
     <string name="team_workflow_final_stopped">团队已停止；项目未完成最终验收。</string>
     <string name="team_workflow_final_paused">团队已暂停；项目尚未完成最终验收。</string>
     <string name="team_workflow_final_reviewing">最终集成审查中；逐项验收不等于项目完成。</string>
+    <string name="team_workflow_final_review_queued">任务已逐项验收，最终集成审查正在等待可用执行槽；项目尚未完成。</string>
     <string name="team_workflow_final_awaiting_acceptance">最终审查已返回，等待 B 核验证据并验收项目。</string>
     <string name="team_workflow_final_changes_requested">最终集成审查未通过，请查看审查结论与 B 会话。</string>
     <string name="team_workflow_final_awaiting_review">任务已逐项验收，仍需独立集成审查与项目验收。</string>

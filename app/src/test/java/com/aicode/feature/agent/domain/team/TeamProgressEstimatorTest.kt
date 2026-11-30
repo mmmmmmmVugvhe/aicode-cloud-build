@@ -47,6 +47,23 @@ class TeamProgressEstimatorTest {
         assertTrue(result.remainingLowerMs!! > 0)
     }
 
+    @Test fun queuedFinalReviewWaitsForSlotWithoutCountdownOrCompletionClaim() {
+        val result = TeamProgressEstimator.estimate(run(listOf(task("one").copy(status = TeamTaskStatus.ACCEPTED))).copy(
+            finalReviewQueued = true
+        ), now = 10_000)
+        assertEquals(90, result.progressPercent)
+        assertEquals("awaiting_slot", result.stage)
+        assertNull(result.remainingLowerMs)
+        assertNull(result.remainingUpperMs)
+    }
+
+    @Test fun queuedCoordinatorWaitsForSlotEvenWhenOtherWorkCouldBeEstimated() {
+        val active = task("one").copy(status = TeamTaskStatus.RUNNING, activeSessionId = "c")
+        val result = TeamProgressEstimator.estimate(run(listOf(active)).copy(coordinatorWakePending = true), now = 10_000)
+        assertEquals("awaiting_slot", result.stage)
+        assertNull(result.remainingUpperMs)
+    }
+
     @Test fun finishedReviewStillNeedsCoordinatorCompletion() {
         val result = TeamProgressEstimator.estimate(run(listOf(task("one").copy(status = TeamTaskStatus.ACCEPTED))).copy(
             finalReviewCompleted = true, finalReviewSucceeded = true, finalReviewOutput = passingReview

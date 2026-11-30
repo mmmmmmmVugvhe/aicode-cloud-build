@@ -68,6 +68,34 @@ class TeamDispatchPreferencesTest {
         assertEquals(TeamDispatchMode.PAIRED_TWO.name, sharedPreferences().getString("mode", null))
     }
 
+    @Test
+    fun customModelsAndConcurrencyAreIsolatedAndPersisted() = runTest {
+        val preferences = TeamDispatchPreferences(context)
+        val selected = TeamCustomization(3, "coordinator", "worker", "reviewer")
+        preferences.setCustomization("session-a", selected)
+        val restored = TeamDispatchPreferences(context)
+        assertEquals(selected, restored.customization("session-a"))
+        assertEquals(selected, restored.customizationFlow("session-a").first())
+        assertEquals(TeamCustomization(), restored.customization("session-b"))
+    }
+
+    @Test
+    fun choosingPresetResetsOnlyConcurrencyOverride() {
+        val preferences = TeamDispatchPreferences(context)
+        preferences.setCustomization("session-a", TeamCustomization(1, workerModel = "worker"))
+        preferences.setMode("session-a", TeamDispatchMode.DIRECT_FOUR)
+        assertEquals(TeamCustomization(workerModel = "worker"), preferences.customization("session-a"))
+        assertEquals(TeamCustomization(workerModel = "worker"), TeamDispatchPreferences(context).customization("session-a"))
+    }
+
+    @Test
+    fun malformedStoredCustomizationDoesNotBreakModeLoading() {
+        sharedPreferences().edit().putString("custom:session-a", "broken").commit()
+        val preferences = TeamDispatchPreferences(context)
+        assertEquals(TeamCustomization(), preferences.customization("session-a"))
+        assertEquals(TeamDispatchMode.DIRECT_FOUR, preferences.mode("session-a"))
+    }
+
     private fun sharedPreferences() =
         context.getSharedPreferences("agent_team_dispatch", Context.MODE_PRIVATE)
 }

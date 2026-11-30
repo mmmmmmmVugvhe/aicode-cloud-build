@@ -1,13 +1,13 @@
 package com.aicode.feature.agent.domain.team
 
-/** Converts four independent modules to two bounded assignments without losing their checks. */
+/** Packs independent modules into two bounded assignments without losing their checks. */
 object TeamTaskGrouping {
     fun prepare(tasks: List<TeamTask>, mode: TeamDispatchMode): List<TeamTask> {
         if (mode != TeamDispatchMode.PAIRED_TWO || tasks.size <= 2) return tasks
-        require(tasks.size <= 4 && tasks.all { it.dependencies.isEmpty() }) {
-            "Paired mode accepts at most four independent modules; combine dependent modules into at most two assignments or select direct mode"
+        require(tasks.size <= 24 && tasks.all { it.dependencies.isEmpty() }) {
+            "Paired mode accepts up to 24 independent modules; use direct mode for a dependency graph"
         }
-        return tasks.chunked(2).map { modules ->
+        return tasks.chunked((tasks.size + 1) / 2).map { modules ->
             val paths = modules.flatMap { it.writePaths }.distinct()
             val tier = when {
                 modules.any { it.tier == "strong" } -> "strong"

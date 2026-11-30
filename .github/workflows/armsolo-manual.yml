@@ -69,6 +69,8 @@ jobs:
           --tests 'com.aicode.feature.agent.data.local.entity.AgentMessageEntityReviewNoticeTest'
           --tests 'com.aicode.feature.agent.domain.notification.AgentNotificationStartGateTest'
           --tests 'com.aicode.feature.agent.domain.tool.explorer.ShellArgsTest'
+          --tests 'com.aicode.feature.agent.presentation.component.TeamDashboardSelectionTest'
+          --tests 'com.aicode.feature.plugin.presentation.web.PluginWebSession*Test'
           -PAICODE_VERSION_CODE=${{ inputs.version_code }}
           -PAICODE_VERSION_NAME=${{ inputs.version_name }}
 

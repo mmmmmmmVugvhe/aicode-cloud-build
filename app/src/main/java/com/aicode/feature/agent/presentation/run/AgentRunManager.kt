@@ -189,6 +189,11 @@ class AgentRunManager @Inject constructor(
     fun setTeamDispatchMode(sessionId: String, mode: TeamDispatchMode) {
         teamDispatchPreferences?.setMode(sessionId, mode)
     }
+    fun teamCustomization(sessionId: String?): Flow<com.aicode.feature.agent.domain.team.TeamCustomization> =
+        teamDispatchPreferences?.customizationFlow(sessionId) ?: flowOf(com.aicode.feature.agent.domain.team.TeamCustomization())
+    fun setTeamCustomization(sessionId: String, value: com.aicode.feature.agent.domain.team.TeamCustomization) {
+        teamDispatchPreferences?.setCustomization(sessionId, value)
+    }
     private val _teamControlError = MutableStateFlow<String?>(null)
     val teamControlError: StateFlow<String?> = _teamControlError.asStateFlow()
     fun clearTeamControlError() { _teamControlError.value = null }
