@@ -195,7 +195,9 @@ class TeamRuntimeStartTest {
 
         assertEquals(TeamTaskStatus.ACCEPTED, accepted.tasks.first().status)
         assertEquals(started.tasks.drop(1), accepted.tasks.drop(1))
-        coVerify(exactly = 0) { fixture.fingerprints.capture(any()) }
+        // start() captures one full-workspace baseline; accepting the task must add only its scoped check.
+        coVerify(exactly = 1) { fixture.fingerprints.capture(any()) }
+        coVerify(exactly = 1) { fixture.fingerprints.captureTask(any(), match { it.id == target.id }, "task-v1:abc") }
     }
 
     @Test
