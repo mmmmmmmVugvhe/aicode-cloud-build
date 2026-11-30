@@ -77,11 +77,16 @@ class TeamRuntime @Inject constructor(
         val root = requireNotNull(sessions.getSessionById(rootId))
         require(root.parentId == null) { "Only the main session can create a team" }
         require(runs.value.none { it.rootSessionId == rootId && holdsWorkspace(it) }) { "This session already has an unfinished team" }
-        require(runs.value.none { sameWorkspace(it, context) && holdsWorkspace(it) }) { "Another unfinished team owns this workspace" }
+        // Multiple independent Teams may be planned in the same workspace. Ordinary task
+        // sub-agents are still rejected there because they have no declared write scope; Team
+        // workers are admitted and the dispatch scheduler below serializes conflicting writes.
         for (id in bus.activeSubSessionIds.value) {
             val running = sessions.getSessionById(id) ?: continue
-            require(running.workspacePath != root.workspacePath || running.backendInstanceId != root.backendInstanceId) {
-                "Wait for existing workspace sub-agents to finish before starting a team"
+            val sameWorkspaceSession = running.workspacePath == root.workspacePath && running.backendInstanceId == root.backendInstanceId
+            if (sameWorkspaceSession) {
+                require(runs.value.any { existing -> existing.isTeamSession(id) && sameWorkspace(existing, context) }) {
+                    "Wait for existing workspace sub-agents to finish before starting a team"
+                }
             }
         }
         val backend = backends.currentBackend()
@@ -123,19 +128,28 @@ class TeamRuntime @Inject constructor(
             require(TeamReviewGate.rejection(task.reviewOutput) == null) { TeamReviewGate.rejection(task.reviewOutput).orEmpty() }
             require(fingerprints.capture(run) == version) { "Workspace changed after independent review; rework and review again" }
         }
-        pumpLocked(repository.update(runId) { TeamTransitions.decide(it, taskId, accept, reason, evidence, version) })
+        val updated = pumpLocked(repository.update(runId) { TeamTransitions.decide(it, taskId, accept, reason, evidence, version) })
+        pumpWaitingRunsLocked(runId)
+        updated
     }
 
     suspend fun rework(runId: String, caller: String, taskId: String, reason: String): TeamRun = mutation.withLock {
         val run = coordinator(runId, caller)
         require(run.tasks.none { it.activeSessionId != null } && !run.finalReviewActive) { "Pause and wait for all C sessions before revising the task graph" }
-        pumpLocked(repository.update(runId) { TeamTransitions.rework(it, taskId, reason) })
+        val updated = pumpLocked(repository.update(runId) { TeamTransitions.rework(it, taskId, reason) })
+        pumpWaitingRunsLocked(runId)
+        updated
     }
 
     suspend fun finalReview(runId: String, caller: String): TeamRun = mutation.withLock {
         val run = coordinator(runId, caller)
         require(run.status == TeamStatus.RUNNING && run.tasks.isNotEmpty() && run.tasks.all { it.status == TeamTaskStatus.ACCEPTED }) { "All tasks must be accepted before final review" }
         require(run.tasks.none { it.activeSessionId != null }) { "Wait for all workers to stop" }
+        val conflictingTeam = runs.value.firstOrNull { other ->
+            other.id != run.id && sameWorkspace(other, run) && holdsWorkspace(other) &&
+                TeamWorkspaceConcurrency.conflictsReadOnly(other)
+        }
+        require(conflictingTeam == null) { "Another team is still changing this workspace" }
         val version = fingerprints.capture(run)
         dispatchFinalReview(run, version)
     }
@@ -146,6 +160,7 @@ class TeamRuntime @Inject constructor(
         require(fingerprints.capture(run) == version) { "Workspace changed after final review" }
         val completed = repository.update(runId) { TeamTransitions.complete(it, version, evidence) }
         notifyRoot(completed, "Team accepted the final artifact $version. Evidence: $evidence")
+        pumpWaitingRunsLocked(runId)
         completed
     }
 
@@ -157,7 +172,10 @@ class TeamRuntime @Inject constructor(
             }.also { beginCleanup(it.id) }
         }
         try { stopChildren(run) } finally { endCleanup(run.id) }
-        return requireNotNull(repository.get(runId))
+        return mutation.withLock {
+            pumpWaitingRunsLocked(runId)
+            requireNotNull(repository.get(runId))
+        }
     }
 
     suspend fun stop(runId: String, reason: String = "Stopped by the user"): TeamRun {
@@ -165,7 +183,10 @@ class TeamRuntime @Inject constructor(
             repository.update(runId) { TeamTransitions.stop(it, reason) }.also { beginCleanup(it.id) }
         }
         try { stopChildren(run) } finally { endCleanup(run.id) }
-        return requireNotNull(repository.get(runId))
+        return mutation.withLock {
+            pumpWaitingRunsLocked(runId)
+            requireNotNull(repository.get(runId))
+        }
     }
 
     private suspend fun stopChildren(run: TeamRun) {
@@ -198,7 +219,13 @@ class TeamRuntime @Inject constructor(
 
     suspend fun onSessionFinished(sessionId: String, success: Boolean, stopped: Boolean, detail: String = "") {
         mutation.withLock {
-            val original = owningRun(sessionId) ?: return
+            val original = owningRun(sessionId)
+            if (original == null) {
+                // Ordinary task sessions share the same global slot pool. A Team that was
+                // waiting only because that pool was full must be retried when one finishes.
+                pumpWaitingRunsLocked("")
+                return
+            }
             if (sessionId == original.rootSessionId) return
             if (sessionId == original.coordinatorSessionId) {
                 if (original.status == TeamStatus.RUNNING && (!success || (original.tasks.none { it.activeSessionId != null } && !original.finalReviewActive))) {
@@ -206,6 +233,9 @@ class TeamRuntime @Inject constructor(
                     queueCleanup(paused)
                     notifyRoot(paused, "Team paused: ${detail.ifBlank { "Coordinator needs a decision; inspect the team panel" }}")
                 }
+                // B itself owns a global sub-agent slot; releasing it may unblock a different
+                // Team even when this coordinator has no remaining C work to report.
+                pumpWaitingRunsLocked(original.id)
                 return
             }
             val task = original.tasks.firstOrNull { it.activeSessionId == sessionId }
@@ -239,10 +269,12 @@ class TeamRuntime @Inject constructor(
             if (stopped) {
                 updated = repository.update(updated.id) { TeamTransitions.pause(it, "A team child was manually stopped") }
                 queueCleanup(updated)
+                pumpWaitingRunsLocked(updated.id)
                 notifyRoot(updated, "Team paused after a child was stopped; explicitly resume to continue")
                 return
             }
             updated = pumpLocked(updated)
+            pumpWaitingRunsLocked(updated.id)
             if (final || !actualSuccess || task?.reviewSessionId == sessionId) {
                 wakeCoordinator(updated, "A C session finished. Read team state and evidence; decide/rework the matching version. session=$sessionId; status=${if (actualSuccess) "completed" else "failed"}; detail=$failure")
             }
@@ -276,6 +308,11 @@ class TeamRuntime @Inject constructor(
             val held = run.tasks.firstOrNull { it.writePaths.isNotEmpty() && (it.status == TeamTaskStatus.RUNNING || it.status == TeamTaskStatus.AWAITING_REVIEW) }
             if (held != null && held.id != task.id) continue
             if (task.writePaths.isNotEmpty() && run.tasks.any { it.id != task.id && it.activeSessionId != null }) continue
+            val conflictingTeam = runs.value.firstOrNull { other ->
+                other.id != run.id && sameWorkspace(other, run) && holdsWorkspace(other) &&
+                    TeamWorkspaceConcurrency.conflicts(task, other)
+            }
+            if (conflictingTeam != null) continue
             if (run.tasks.count { it.activeSessionId != null } >= run.maxParallel || bus.isFull) continue
             if (review && fingerprints.capture(run) != task.artifactVersion) {
                 run = repository.update(run.id) { TeamTransitions.pause(it, "Artifact changed before review; inspect and rework") }
@@ -361,9 +398,21 @@ class TeamRuntime @Inject constructor(
         require(run.status == TeamStatus.RUNNING) { "Team is paused or terminal" }
         return run
     }
+    private suspend fun pumpWaitingRunsLocked(excludeRunId: String) {
+        val backendId = backends.currentBackend().instanceId
+        val workspace = workspaces.currentPath()
+        runs.value
+            .filter { it.id != excludeRunId && it.status == TeamStatus.RUNNING && it.backendInstanceId == backendId && it.workspacePath == workspace }
+            .forEach { candidate -> pumpLocked(candidate) }
+    }
+
     private fun holdsWorkspace(run: TeamRun): Boolean = run.status !in terminal || closing.containsKey(run.id) || run.tasks.any { it.activeSessionId != null } || run.finalReviewActive || run.finalReviewNeedsConfirmation
     private fun sameWorkspace(run: TeamRun, context: AgentContext): Boolean =
         run.workspacePath == context.projectRoot && run.backendInstanceId == backends.currentBackend().instanceId
+    private fun sameWorkspace(first: TeamRun, second: TeamRun): Boolean =
+        first.workspacePath == second.workspacePath && first.backendInstanceId == second.backendInstanceId
+    private fun TeamRun.isTeamSession(sessionId: String): Boolean =
+        coordinatorSessionId == sessionId || sessionId in dispatchedSessionIds || finalReviewSessionId == sessionId
 
     /** Called for every tool execution, including streamed tools and already-built tool lists. */
     fun denial(tool: AgentTool, args: Map<String, kotlinx.serialization.json.JsonElement>, context: AgentContext): String? {

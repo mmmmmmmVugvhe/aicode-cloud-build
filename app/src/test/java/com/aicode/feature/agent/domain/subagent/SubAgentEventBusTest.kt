@@ -8,6 +8,9 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * 活跃子代理集合的维护语义：并发槽位靠它计数，只要有一条路径忘了交回槽位，
@@ -25,9 +28,14 @@ class SubAgentEventBusTest {
         assertEquals((0 until 512).map(Int::toString), received.map { it.detail })
     }
 
-    private fun spawn(bus: SubAgentEventBus, id: String) = bus.emit(
-        SubAgentEvent(subSessionId = id, parentSessionId = "parent", type = SubAgentEventType.SPAWNED)
+    private fun spawn(bus: SubAgentEventBus, id: String, parentId: String = "parent") = bus.emit(
+        SubAgentEvent(subSessionId = id, parentSessionId = parentId, type = SubAgentEventType.SPAWNED)
     )
+
+    @Test
+    fun globalRunningLimit_isSixteen() {
+        assertEquals(16, SubAgentEventBus.MAX_RUNNING)
+    }
 
     @Test
     fun spawn_marksActive() {
@@ -44,7 +52,8 @@ class SubAgentEventBusTest {
         listOf(
             SubAgentEventType.COMPLETED,
             SubAgentEventType.FAILED,
-            SubAgentEventType.STOPPED
+            SubAgentEventType.STOPPED,
+            SubAgentEventType.DELETED
         ).forEach { type ->
             val bus = SubAgentEventBus()
             spawn(bus, "sub-1")
@@ -147,8 +156,12 @@ class SubAgentEventBusTest {
         // 预留未落地时 active 集合还是空，但计数必须把预留算进去，否则并行的创建会双双通过检查
         assertEquals(0, bus.activeSubSessionIds.value.size)
         assertEquals(3, bus.activeCount)
-        assertFalse("3 预留 + 3 再要 > 5，应拒绝", bus.tryReserveSlots(3))
-        assertTrue("3 预留 + 2 再要 = 5，应允许", bus.tryReserveSlots(2))
+        assertTrue("3 预留 + 12 再要 = 15，应允许", bus.tryReserveSlots(12))
+        assertEquals(15, bus.activeCount)
+        assertTrue("15 个已预留 + 1 再要 = 16，应允许", bus.tryReserveSlots(1))
+        assertEquals(16, bus.activeCount)
+        assertFalse("16 个已预留 + 1 再要 = 17，应拒绝", bus.tryReserveSlots(1))
+        assertEquals(16, bus.activeCount)
     }
 
     @Test
@@ -188,25 +201,57 @@ class SubAgentEventBusTest {
         assertTrue(bus.tryReserveSlots(SubAgentEventBus.MAX_RUNNING))
     }
 
-    /** 并发 reserve 总占位不会超过上限：串行循环里每次读到的都是最新计数。 */
+    @Test
+    fun activeSessionsAndReservations_shareOneGlobalLimitAcrossParents() {
+        val bus = SubAgentEventBus()
+        assertTrue(bus.tryReserveSlots(8))
+        repeat(8) { spawn(bus, "first-$it", parentId = "first-parent") }
+        assertTrue(bus.tryReserveSlots(8))
+
+        assertEquals(8, bus.activeSubSessionIds.value.size)
+        assertEquals(16, bus.activeCount)
+        assertTrue(bus.isFull)
+        assertFalse(bus.tryReserveSlots(1))
+        repeat(8) { spawn(bus, "second-$it", parentId = "second-parent") }
+        assertEquals(16, bus.activeSubSessionIds.value.size)
+        assertEquals(16, bus.activeCount)
+
+        bus.emit(SubAgentEvent("first-0", "first-parent", SubAgentEventType.COMPLETED))
+        assertFalse(bus.isFull)
+        assertEquals(15, bus.activeCount)
+        assertTrue(bus.tryReserveSlots(1))
+        spawn(bus, "replacement", parentId = "second-parent")
+        assertEquals(16, bus.activeCount)
+        assertTrue(bus.isFull)
+        assertFalse(bus.tryReserveSlots(1))
+    }
+
+    /** 同步起跑后占住名额，所有线程结束前都不归还，避免测试退化为串行抢占。 */
     @Test
     fun reserve_concurrentRequestsDoNotOversubscribe() {
         val bus = SubAgentEventBus()
-        val acquired = java.util.concurrent.atomic.AtomicInteger()
+        val acquired = AtomicInteger()
+        val ready = CountDownLatch(20)
+        val start = CountDownLatch(1)
         val threads = (1..20).map {
             Thread {
-                // 每个线程反复抢 1 个名额再立即归还，与其它线程交错执行
-                repeat(50) {
-                    if (bus.tryReserveSlots(1)) bus.releaseSlots(1)
-                }
-                // 最后真实占住：全部线程占完后总数不得超过上限
+                ready.countDown()
+                start.await()
                 if (bus.tryReserveSlots(1)) acquired.incrementAndGet()
-            }
+            }.apply { isDaemon = true }
         }
         threads.forEach { it.start() }
-        threads.forEach { it.join() }
+        try {
+            assertTrue("所有抢槽线程应及时就绪", ready.await(5, TimeUnit.SECONDS))
+        } finally {
+            start.countDown()
+            threads.forEach { it.join(1000) }
+        }
 
-        assertEquals("并发下恰好只有 5 个线程能占住名额", SubAgentEventBus.MAX_RUNNING, acquired.get())
-        assertEquals(SubAgentEventBus.MAX_RUNNING, bus.activeCount)
+        assertTrue("所有抢槽线程应及时结束", threads.none { it.isAlive })
+        assertEquals("并发下恰好只有 16 个线程能占住名额", 16, acquired.get())
+        assertEquals(16, bus.activeCount)
+        assertTrue(bus.isFull)
+        assertFalse(bus.tryReserveSlots(1))
     }
 }

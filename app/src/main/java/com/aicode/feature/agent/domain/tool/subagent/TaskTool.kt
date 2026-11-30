@@ -56,7 +56,7 @@ import javax.inject.Inject
  * - `del`：删除指定子代理会话及其全部消息。
  * - `list`：列出当前会话的全部子代理及其状态。
  *
- * 最多同时允许 5 个运行中的子代理（create 时检查上限）。
+ * 最多同时允许 16 个运行中的子代理（create 时检查上限；所有对话共享）。
  * 子代理不能嵌套创建子代理（其工具集中不含 `task`）。
  *
  * `create` 可用 `agent` 参数指定自定义子代理定义（`agents/<name>.md`），
@@ -93,7 +93,7 @@ class TaskTool @Inject constructor(
         }
     }
 
-    override val description = "把可独立并行的有界工作交给子代理（代码库探索/调研/批量定位/独立模块修改/独立验证），比主代理串行处理更快。**触发条件：任务涉及 ≥2 个彼此独立、边界清晰的模块或工作流时，本轮应优先实际调用 task 创建 1–2 个子任务，再并行推进主线**；简单、紧密耦合或强依赖的任务自己完成，不要只口头宣布分工。最小创建示例：{\"action\":\"create\",\"description\":\"短标题\",\"prompt\":\"目标/边界/交付标准\"}；用 tasks 数组可一次建多个。子代理有独立上下文，按所选代理的工具集工作，不能嵌套创建；全局最多同时运行 5 个（所有会话共享名额）。任务完成会通知主会话，无需轮询；运行中也可能主动发消息，用 send 可追加指令或继续追问。read/list 的 completed 只表示本轮流程结束，是否达成目标须核对 lastOutput；failed、stopped、unknown 不得当成成功。手动继续会启动新一轮，可用 startedAt/finishedAt 区分。创建时可用 tier 选档（light 只读探索/机械活 · standard 单文件修改/常规修复 · strong 跨模块重构/疑难排查），档位可用性取决于用户配置，未配置则继承。"
+    override val description = "把可独立并行的有界工作交给子代理（代码库探索/调研/批量定位/独立模块修改/独立验证），比主代理串行处理更快。**触发条件：任务涉及 ≥2 个彼此独立、边界清晰的模块或工作流时，本轮应优先实际调用 task 创建 1–2 个子任务，再并行推进主线**；简单、紧密耦合或强依赖的任务自己完成，不要只口头宣布分工。最小创建示例：{\"action\":\"create\",\"description\":\"短标题\",\"prompt\":\"目标/边界/交付标准\"}；用 tasks 数组可一次建多个。子代理有独立上下文，按所选代理的工具集工作，不能嵌套创建；全局最多同时运行 16 个（所有会话共享名额）。任务完成会通知主会话，无需轮询；运行中也可能主动发消息，用 send 可追加指令或继续追问。read/list 的 completed 只表示本轮流程结束，是否达成目标须核对 lastOutput；failed、stopped、unknown 不得当成成功。手动继续会启动新一轮，可用 startedAt/finishedAt 区分。创建时可用 tier 选档（light 只读探索/机械活 · standard 单文件修改/常规修复 · strong 跨模块重构/疑难排查），档位可用性取决于用户配置，未配置则继承。"
 
     /** tasks 数组中单个任务项的 JSON Schema */
     private val taskItemSchema: Map<String, Any> = mapOf(

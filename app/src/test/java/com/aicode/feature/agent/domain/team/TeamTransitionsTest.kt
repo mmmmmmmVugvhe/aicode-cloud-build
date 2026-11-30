@@ -156,6 +156,41 @@ class TeamTransitionsTest {
         assertEquals(state.revision, state.events.last().revision)
     }
 
+    @Test fun independentTeamsKeepTheirOwnParallelBudgets() {
+        val tasks = (1..4).map { task("read-$it") }
+        val first = TeamTransitions.start(
+            TeamTransitions.addTasks(run(maxParallel = 1), tasks), "read-1", "first-worker"
+        )
+        var second = TeamTransitions.addTasks(
+            run(maxParallel = 3).copy(
+                id = "team-2", rootSessionId = "root-2", coordinatorSessionId = "coord-2"
+            ),
+            tasks
+        )
+        repeat(3) { index ->
+            second = TeamTransitions.start(second, "read-${index + 1}", "second-worker-$index")
+        }
+
+        assertEquals(1, first.tasks.count { it.activeSessionId != null })
+        assertEquals(3, second.tasks.count { it.activeSessionId != null })
+        assertTrue(TeamTransitions.ready(first).isEmpty())
+        assertTrue(TeamTransitions.ready(second).isEmpty())
+        assertThrows<IllegalArgumentException> { TeamTransitions.start(first, "read-2", "first-extra") }
+        assertThrows<IllegalArgumentException> { TeamTransitions.start(second, "read-4", "second-extra") }
+
+        second = TeamTransitions.finish(second, "second-worker-0", "Inspection report", true, "v1")
+        second = TeamTransitions.start(second, "read-1", "second-reviewer", review = true)
+        second = TeamTransitions.finish(
+            second, "second-reviewer", "{\"pass\":true,\"version\":\"v1\"}", true, "v1"
+        )
+        second = TeamTransitions.decide(second, "read-1", true, "verified", "review evidence", "v1")
+        second = TeamTransitions.start(second, "read-4", "second-replacement")
+        assertEquals(3, second.tasks.count { it.activeSessionId != null })
+        assertTrue(TeamTransitions.ready(first).isEmpty())
+        TeamTransitions.validate(first)
+        TeamTransitions.validate(second)
+    }
+
     @Test fun readOnlyTasksCanRunConcurrentlyButWritableLeaseExcludesOtherWork() {
         var state = TeamTransitions.addTasks(run(), listOf(
             task("write", writePaths = listOf("src/a"), readOnly = false),
