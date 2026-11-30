@@ -86,6 +86,7 @@ import com.aicode.core.ui.LocalImageViewer
 import com.aicode.core.ui.readableContentMaxWidth
 import com.aicode.core.ui.rememberImageViewerState
 import com.aicode.core.ui.rememberViewerDecodeSpec
+import com.aicode.feature.agent.domain.team.TeamExecutionPolicy
 import com.aicode.feature.agent.domain.tool.question.UserQuestionAnswer
 import com.aicode.feature.agent.presentation.AgentUIMessage
 import com.aicode.feature.agent.presentation.AgentUIState
@@ -745,6 +746,7 @@ fun AIChatPanel(
 
     val currentSessionId by viewModel.currentSessionId.collectAsStateWithLifecycle()
     val teamRuns by viewModel.teamRuns.collectAsStateWithLifecycle()
+    val teamDispatchMode by viewModel.teamDispatchMode.collectAsStateWithLifecycle()
     val teamControlError by viewModel.teamControlError.collectAsStateWithLifecycle()
     val activeExternalSession by viewModel.activeExternalSession.collectAsStateWithLifecycle()
     val currentTeam = remember(teamRuns, currentSessionId, activeExternalSession) {
@@ -1866,6 +1868,15 @@ fun AIChatPanel(
                         sessionTitle = planApprovalSessionTitle
                     )
                 }
+            }
+
+            if (activeExternalSession == null && currentSession?.parentId == null &&
+                activeProvider?.id == TeamExecutionPolicy.PROVIDER_ID) {
+                TeamDispatchModeSelector(
+                    mode = teamDispatchMode,
+                    onModeSelected = viewModel::setTeamDispatchMode,
+                    modifier = Modifier.padding(horizontal = Spacing.lg, vertical = Spacing.xs)
+                )
             }
 
             currentTeam?.let { team ->

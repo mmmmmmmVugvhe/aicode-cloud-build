@@ -63,6 +63,7 @@ import com.aicode.core.watch.asDirtySignal
 import com.aicode.feature.agent.domain.subagent.SubAgentDigester
 import com.aicode.feature.agent.domain.subagent.SubAgentDigest
 import com.aicode.feature.agent.domain.subagent.SubAgentEventType
+import com.aicode.feature.agent.domain.team.TeamDispatchMode
 import com.aicode.feature.agent.domain.team.TeamRun
 import com.aicode.feature.agent.domain.workflow.AgentWorkflow
 import com.aicode.feature.agent.domain.workflow.AgentWorkflowRegistry
@@ -253,7 +254,12 @@ class AIAgentViewModel @Inject constructor(
     val subAgentCards: StateFlow<Map<String, SubAgentCardState>> = agentRunManager.subAgentCards
 
     val teamRuns: StateFlow<List<TeamRun>> = agentRunManager.teamRuns
+    val teamDispatchMode: StateFlow<TeamDispatchMode> = agentRunManager.teamDispatchMode
     val teamControlError: StateFlow<String?> = agentRunManager.teamControlError
+
+    fun setTeamDispatchMode(mode: TeamDispatchMode) {
+        agentRunManager.setTeamDispatchMode(mode)
+    }
 
     val agentState: StateFlow<AgentUIState> = combine(
         _currentSessionId,

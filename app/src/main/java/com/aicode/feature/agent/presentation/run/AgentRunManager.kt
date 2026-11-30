@@ -43,6 +43,8 @@ import com.aicode.feature.agent.domain.subagent.AgentDefinitionRepository
 import com.aicode.feature.agent.domain.subagent.SubAgentDigest
 import com.aicode.feature.agent.domain.subagent.SubAgentDigester
 import com.aicode.feature.agent.domain.subagent.SubAgentEvent
+import com.aicode.feature.agent.domain.team.TeamDispatchMode
+import com.aicode.feature.agent.domain.team.TeamDispatchPreferences
 import com.aicode.feature.agent.domain.team.TeamRuntime
 import com.aicode.feature.agent.domain.team.TeamPolicyLoader
 import com.aicode.feature.agent.domain.team.TeamRun
@@ -171,13 +173,21 @@ class AgentRunManager @Inject constructor(
     private val agentDefinitionRepository: AgentDefinitionRepository,
     @ApplicationContext private val context: Context,
     private val teamRuntime: TeamRuntime? = null,
-    private val teamPolicyLoader: TeamPolicyLoader? = null
+    private val teamPolicyLoader: TeamPolicyLoader? = null,
+    private val teamDispatchPreferences: TeamDispatchPreferences? = null
 ) {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
     private val noTeams = MutableStateFlow<List<TeamRun>>(emptyList())
+    private val noDispatchMode = MutableStateFlow(TeamDispatchMode.DIRECT_FOUR)
     val teamRuns: StateFlow<List<TeamRun>> get() = teamRuntime?.runs ?: noTeams
+    val teamDispatchMode: StateFlow<TeamDispatchMode>
+        get() = teamRuntime?.dispatchMode ?: teamDispatchPreferences?.mode ?: noDispatchMode
+    fun setTeamDispatchMode(mode: TeamDispatchMode) {
+        if (teamRuntime != null) teamRuntime.setDispatchMode(mode)
+        else teamDispatchPreferences?.setMode(mode)
+    }
     private val _teamControlError = MutableStateFlow<String?>(null)
     val teamControlError: StateFlow<String?> = _teamControlError.asStateFlow()
     fun clearTeamControlError() { _teamControlError.value = null }

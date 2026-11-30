@@ -17,7 +17,7 @@ import javax.inject.Inject
 /** The only mutation interface for durable A → B → C teams. Caller identity comes from context. */
 class TeamTool @Inject constructor(private val runtime: TeamRuntime) : AbstractContextualTool() {
     override val name = "team"
-    override val description = "Opt-in Raccoon team: A starts/reads/messages/pauses/resumes/stops; assigned B plans, reworks, decides reviewed versions, requests final_review, completes. Runtime dispatches bounded C tasks. Empty write_paths = read-only. Read is compact; read with task_id gets evidence. Completion is not acceptance; a matching passing independent review is mandatory."
+    override val description = "Opt-in Raccoon team: A starts with goal and optional tasks for immediate bounded C dispatch (no B planning round), or omits tasks for B planning. The client's selected team mode controls four direct modules or two paired workers. Assigned B accepts/reworks results, requests final_review and completes. Empty write_paths = read-only. Read is compact; read with task_id gets evidence. Completion is not acceptance; a matching passing independent review is mandatory."
     override val capabilities = setOf(ToolCapability.MODIFY_SESSION_STATE)
     override fun effectiveCapabilities(args: Map<String, JsonElement>) =
         if (args["action"]?.jsonPrimitive?.content == "read") emptySet() else capabilities
@@ -25,7 +25,7 @@ class TeamTool @Inject constructor(private val runtime: TeamRuntime) : AbstractC
         ToolParameter("action", ParameterType.STRING, "Team operation", enum = listOf("start", "read", "plan", "decide", "rework", "final_review", "complete", "message", "pause", "resume", "stop")),
         ToolParameter("run_id", ParameterType.STRING, "Team id; omit to select the caller's team", false),
         ToolParameter("goal", ParameterType.STRING, "Full goal for A to start", false),
-        ToolParameter("tasks", ParameterType.ARRAY, "New DAG tasks; each prompt must include explicit acceptance criteria", false, itemsSchema = mapOf(
+        ToolParameter("tasks", ParameterType.ARRAY, "Initial DAG for start (omit only if B must plan), or new DAG tasks for plan; each prompt needs explicit acceptance criteria", false, itemsSchema = mapOf(
             "type" to "object", "properties" to mapOf(
                 "id" to mapOf("type" to "string"), "title" to mapOf("type" to "string"),
                 "prompt" to mapOf("type" to "string"),
@@ -50,7 +50,7 @@ class TeamTool @Inject constructor(private val runtime: TeamRuntime) : AbstractC
             fun text(key: String): String = args[key]?.jsonPrimitive?.contentOrNull.orEmpty()
             fun required(key: String): String = text(key).also { require(it.isNotBlank()) { "$key is required" } }
             val action = required("action")
-            val run = if (action == "start") runtime.start(context, required("goal")) else {
+            val run = if (action == "start") runtime.start(context, required("goal"), TeamTaskInput.startup(args["tasks"])) else {
                 val id = text("run_id").ifBlank { runtime.owningRun(caller)?.id.orEmpty() }
                 val existing = runtime.runs.value.firstOrNull { it.id == id } ?: error("Unknown team")
                 require(caller == existing.rootSessionId || caller == existing.coordinatorSessionId || caller in existing.dispatchedSessionIds) { "This team belongs to a different session" }

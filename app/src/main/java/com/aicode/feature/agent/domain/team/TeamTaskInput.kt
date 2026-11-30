@@ -1,11 +1,18 @@
 package com.aicode.feature.agent.domain.team
 
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 
-/** Shared, tested parser for the real team(plan) entry point. Scope determines mutability. */
+/** Shared input boundary for team(start, tasks=...) and team(plan). */
 object TeamTaskInput {
+    fun startup(value: JsonElement?): List<TeamTask> {
+        if (value == null) return emptyList()
+        require(value is JsonArray && value.isNotEmpty()) { "tasks must be a non-empty array when supplied" }
+        return parse(value)
+    }
+
     fun parse(tasks: JsonArray): List<TeamTask> = tasks.map { element ->
         val item = element as? JsonObject ?: error("Each task must be an object")
         fun field(name: String, required: Boolean = true): String {

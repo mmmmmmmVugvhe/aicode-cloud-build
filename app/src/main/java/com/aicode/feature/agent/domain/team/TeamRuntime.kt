@@ -40,7 +40,8 @@ class TeamRuntime @Inject constructor(
     private val bus: SubAgentEventBus,
     private val backends: ExecutionBackendRegistry,
     private val fingerprints: TeamArtifactFingerprint,
-    private val workspaces: WorkspaceRepository
+    private val workspaces: WorkspaceRepository,
+    private val dispatchPreferences: TeamDispatchPreferences
 ) {
     private val mutation = Mutex()
     private val cleanupScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -53,6 +54,8 @@ class TeamRuntime @Inject constructor(
     }
     private var cancelAndJoin: (suspend (String) -> Unit)? = null
     val runs get() = repository.runs
+    val dispatchMode get() = dispatchPreferences.mode
+    fun setDispatchMode(mode: TeamDispatchMode) = dispatchPreferences.setMode(mode)
 
     fun attachCancellation(cancel: suspend (String) -> Unit) { cancelAndJoin = cancel }
     suspend fun initialize() = repository.initialize()
@@ -69,7 +72,7 @@ class TeamRuntime @Inject constructor(
         sessionId == it.coordinatorSessionId || sessionId in it.dispatchedSessionIds || sessionId == it.finalReviewSessionId
     }
 
-    suspend fun start(context: AgentContext, goal: String): TeamRun = mutation.withLock {
+    suspend fun start(context: AgentContext, goal: String, initialTasks: List<TeamTask> = emptyList()): TeamRun = mutation.withLock {
         repository.initialize()
         require(context.mode != AgentMode.PLAN) { "Team execution is unavailable in PLAN mode" }
         val policy = context.teamPolicy ?: TeamExecutionPolicy()
@@ -96,18 +99,33 @@ class TeamRuntime @Inject constructor(
         val coordinator = newCoordinator(
             root, goal, context.teamProviderId, context.teamModel, context.projectRoot, backend.instanceId
         )
+        val selectedMode = dispatchMode.value
         var run = TeamTransitions.create(
             id = UUID.randomUUID().toString(), rootSessionId = rootId, coordinatorSessionId = coordinator.id,
             goal = goal, providerId = requireNotNull(context.teamProviderId), model = context.teamModel, workspacePath = context.projectRoot,
-            mode = context.mode.name, reviewMode = policy.reviewMode, maxParallel = policy.maxParallel, maxAttempts = policy.maxAttempts,
+            mode = context.mode.name, reviewMode = policy.reviewMode, maxParallel = minOf(policy.maxParallel, selectedMode.maxWorkers), maxAttempts = policy.maxAttempts,
             maxDispatches = policy.maxDispatches, backendInstanceId = backend.instanceId
-        )
+        ).copy(dispatchMode = selectedMode)
+        // Validate original IDs, dependencies and write scopes before grouping; no partial runs.
+        val checked = if (initialTasks.isEmpty()) null else TeamTransitions.addTasks(run, initialTasks)
+        val assignments = checked?.let { TeamTaskGrouping.prepare(it.tasks, selectedMode) }.orEmpty()
+        val planned = if (checked == null) null else TeamTransitions.addTasks(run, assignments)
         // Refuse unsupported/non-Git workspaces before launching an LLM or reserving a slot.
-        fingerprints.capture(run)
+        fingerprints.capture(planned ?: run)
         sessions.upsertSession(coordinator)
         run = repository.save(run)
         try {
-            wakeCoordinator(run, "Create a bounded task DAG for the user's goal using team(action=plan). Goal: $goal")
+            if (planned == null) {
+                wakeCoordinator(run, "Create a bounded task DAG for the user's goal using team(action=plan). Goal: $goal")
+            } else {
+                // B remains dormant until results need acceptance; A's plan starts C immediately.
+                run = repository.update(run.id) { TeamTransitions.addTasks(it, assignments) }
+                run = pumpLocked(run)
+                if (run.status == TeamStatus.RUNNING && run.dispatchCount == 0) {
+                    run = repository.update(run.id) { TeamTransitions.pause(it, "No free sub-agent slot for initial tasks; resume explicitly when a slot is free") }
+                    notifyRoot(run, "Team paused: initial tasks are saved, but no execution slot is available")
+                }
+            }
         } catch (error: Exception) {
             repository.update(run.id) { TeamTransitions.pause(it, error.message.orEmpty()) }
             throw error
@@ -116,8 +134,12 @@ class TeamRuntime @Inject constructor(
     }
 
     suspend fun addTasks(runId: String, caller: String, tasks: List<TeamTask>): TeamRun = mutation.withLock {
-        coordinator(runId, caller)
-        val run = repository.update(runId) { TeamTransitions.addTasks(it, tasks) }
+        val current = coordinator(runId, caller)
+        val checked = TeamTransitions.addTasks(current, tasks)
+        val assignments = if (current.tasks.isEmpty() && current.dispatchMode != null) {
+            TeamTaskGrouping.prepare(checked.tasks, current.dispatchMode)
+        } else tasks
+        val run = repository.update(runId) { TeamTransitions.addTasks(it, assignments) }
         pumpLocked(run)
     }
 
@@ -496,14 +518,14 @@ class TeamRuntime @Inject constructor(
         val id = context.sessionId ?: return null
         val run = activeRun(id)
         if (run == null) return if (context.teamPolicy?.enabled == true && context.mode != AgentMode.PLAN) {
-            "Fast Team is explicitly enabled for this Raccoon provider. For a multi-part implementation you may use team(action=start, goal=...). A remains the user's main conversation; B coordinates and C works/reviews. Ordinary tasks remain appropriate for small requests. Never claim a team is accepted until team state is COMPLETED."
+            "Fast Team is explicitly enabled for this Raccoon provider. For independent modules with clear boundaries, call team(action=start, goal=..., tasks=[...]) once with the complete bounded DAG and explicit acceptance criteria; ready C tasks start immediately without a B planning round. Leave tasks absent only when B must first investigate the decomposition. The client selected ${dispatchMode.value}: ${if (dispatchMode.value == TeamDispatchMode.PAIRED_TWO) "submit up to four independent modules; runtime combines them into two assignments, up to two modules per worker" else "dispatch up to four independent module workers"}. The selection and execution cap are snapshotted at start. A remains the user's main conversation; B accepts results and C works/reviews. Do not re-research an already clear division of work. Ordinary tasks remain appropriate for small requests. Never claim a team is accepted until team state is COMPLETED."
         } else null
         val reviewPolicy = when (run.reviewMode) {
             ReviewMode.PER_TASK -> "Every task requires an independent completed passing JSON review, actual tool evidence, and matching artifact_version before B acceptance."
             ReviewMode.FINAL_ONLY -> "Accept each task directly from its worker report, actual evidence, and matching artifact_version; no per-task reviewer will be dispatched. A final independent review is still mandatory."
             ReviewMode.NONE -> "Accept tasks and the final artifact directly from worker reports, actual evidence, and matching fingerprints; no independent reviewer will be dispatched."
         }
-        if (id == run.coordinatorSessionId) return """You are B, the coordinator of team ${run.id}. You may inspect files but cannot modify files or execute commands. Use only team to create a DAG, inspect persisted state, decide matching reviewed artifacts, rework affected dependencies, request final_review and complete. Never use task or spawn another coordinator. The runtime dispatches bounded C sessions automatically. Every task needs explicit acceptance criteria in prompt. Set write_paths to an explicit relative scope for writable tasks; empty means fully read-only. Finish after planning while C works; you will be woken by relevant results. Read the state on each wake. $reviewPolicy A rejected or failed review needs rework; preserve the issue details in the next task prompt/rework reason. All tasks accepted is only a milestone: request final_review then complete the same fingerprint with evidence. If blocked, report the concrete issue to A and do not spin. Current summary: revision=${run.revision}, status=${run.status}, accepted=${run.tasks.count { it.status == TeamTaskStatus.ACCEPTED }}/${run.tasks.size}. Call team(action=read) for valid compact JSON, team(action=read, task_id=...) for full bounded task evidence, or task_id=@final for the complete final review. Prefer narrow file/directory write scopes instead of the whole project."""
+        if (id == run.coordinatorSessionId) return """You are B, the coordinator of team ${run.id}. You may inspect files but cannot modify files or execute commands. Use only team to create a DAG, inspect persisted state, decide matching reviewed artifacts, rework affected dependencies, request final_review and complete. Never use task or spawn another coordinator. The runtime dispatches bounded C sessions automatically. Every task needs explicit acceptance criteria in prompt. Set write_paths to an explicit relative scope for writable tasks; empty means fully read-only. If A supplied an initial DAG, use it as given and do not repeat the initial planning or repository exploration unless concrete evidence requires a correction. Finish after planning while C works; you will be woken by relevant results. Read the state on each wake. $reviewPolicy A rejected or failed review needs rework; preserve the issue details in the next task prompt/rework reason. All tasks accepted is only a milestone: request final_review then complete the same fingerprint with evidence. If blocked, report the concrete issue to A and do not spin. Current summary: revision=${run.revision}, status=${run.status}, accepted=${run.tasks.count { it.status == TeamTaskStatus.ACCEPTED }}/${run.tasks.size}. Call team(action=read) for valid compact JSON, team(action=read, task_id=...) for full bounded task evidence, or task_id=@final for the complete final review. Prefer narrow file/directory write scopes instead of the whole project."""
         if (id == run.rootSessionId) return """You are A for team ${run.id}. Keep talking with the user and use team(action=read/message/pause/resume/stop) for control. Do not perform competing workspace writes or ordinary task delegation. Only B changes task decisions. Paused/stopped teams never resume implicitly. Task completion is not final project acceptance. Current team status=${run.status}; accepted=${run.tasks.count { it.status == TeamTaskStatus.ACCEPTED }}/${run.tasks.size}; finalAccepted=${run.finalAccepted}."""
         return "You are C in team ${run.id}. Do only your assigned worker/reviewer task. No nested delegation. Report actual evidence and uncertainty; B decides acceptance. Independent reviewers and empty-write-scope tasks are read-only."
     }
