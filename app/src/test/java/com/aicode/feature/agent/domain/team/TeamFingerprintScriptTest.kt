@@ -115,6 +115,17 @@ class TeamFingerprintScriptTest {
         assertNotEquals(first, fingerprint(root, listOf("one", "base"), false))
     }
 
+    @Test fun literalDirectoryNamesDoNotIncludeOtherWorkersThroughGitPatterns() = inRepository { root ->
+        val target = File(root, "module[one]/result.txt").apply { parentFile.mkdirs(); writeText("target") }
+        val unrelated = File(root, "moduleo/result.txt").apply { parentFile.mkdirs(); writeText("unrelated") }
+        assertEquals(0, command(root, "git", "--literal-pathspecs", "add", "module[one]", "moduleo").first)
+        val before = fingerprint(root, listOf("module[one]"), false)
+        unrelated.writeText("independent worker changed")
+        assertEquals(before, fingerprint(root, listOf("module[one]"), false))
+        target.writeText("target changed")
+        assertNotEquals(before, fingerprint(root, listOf("module[one]"), false))
+    }
+
     @Test(expected = IllegalArgumentException::class)
     fun parentTraversalIsRejectedBeforeCommandConstruction() {
         TeamFingerprintScript.build(listOf("../outside"))

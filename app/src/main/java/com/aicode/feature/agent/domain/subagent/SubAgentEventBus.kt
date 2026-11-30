@@ -47,7 +47,9 @@ data class SubAgentEvent(
     val subSessionId: String,
     val parentSessionId: String,
     val type: SubAgentEventType,
-    val detail: String = ""
+    val detail: String = "",
+    /** Team wake payload is already in AgentNotificationCenter; this event only starts/flushes it. */
+    val notificationQueued: Boolean = false
 )
 
 /**
@@ -95,6 +97,14 @@ class SubAgentEventBus @Inject constructor() {
             reservedSlots += count
             return true
         }
+    }
+
+    /** Restore a notification-driven child turn without taking a second slot for an active child. */
+    fun tryActivateSession(sessionId: String): Boolean = synchronized(slotLock) {
+        if (sessionId in _activeSubSessionIds.value) return@synchronized true
+        if (_activeSubSessionIds.value.size + reservedSlots >= MAX_RUNNING) return@synchronized false
+        _activeSubSessionIds.update { it + sessionId }
+        true
     }
 
     /** 归还 [tryReserveSlots] 占住但未用掉的名额（每个 SPAWNED 自动消耗一个）。 */

@@ -33,6 +33,7 @@ import com.aicode.feature.agent.domain.model.AgentMessage
 import com.aicode.feature.agent.domain.model.AgentMode
 import com.aicode.feature.agent.domain.model.GoalStatus
 import com.aicode.feature.agent.domain.notification.AgentNotificationCenter
+import com.aicode.feature.agent.domain.notification.AgentNotificationStartGate
 import com.aicode.feature.agent.domain.notification.AgentNotificationFormatter
 import com.aicode.feature.agent.domain.notification.AgentNotificationKind
 import com.aicode.feature.agent.domain.notification.NotificationOutcome
@@ -204,6 +205,7 @@ class AgentRunManager @Inject constructor(
     fun dismissTeam(runId: String) = controlTeam { it.dismiss(runId) }
 
     private val sessionJobs = mutableMapOf<String, Job>()
+    private val notificationStarts = AgentNotificationStartGate()
     private val externalSessionIds: MutableSet<String> = ConcurrentHashMap.newKeySet()
     private val commandJobs = mutableMapOf<String, Job>()
     private val chatRequestConsumerId = UUID.randomUUID().toString()
@@ -1364,6 +1366,10 @@ class AgentRunManager @Inject constructor(
         }
         if (_subAgentCards.value[event.subSessionId]?.status == SubAgentCardStatus.STOPPED) return
         if (sessionJobs[event.subSessionId]?.isActive == true) return
+        if (event.notificationQueued) {
+            flushPendingNotifications(event.subSessionId)
+            return
+        }
 
         executeAgentRequestStream(
             request = event.detail,
@@ -1429,6 +1435,10 @@ class AgentRunManager @Inject constructor(
 
     private suspend fun deliverMessageToSubAgent(event: SubAgentEvent) {
         markSubAgentRunning(event.subSessionId)
+        if (event.notificationQueued) {
+            flushPendingNotifications(event.subSessionId)
+            return
+        }
         val senderTitle = sessionUseCase.getSessionById(event.parentSessionId)?.title ?: "主会话"
         deliverAgentMessage(
             recipientSessionId = event.subSessionId,
@@ -1536,20 +1546,28 @@ class AgentRunManager @Inject constructor(
     private fun flushPendingNotifications(sessionId: String) {
         if (teamRuntime?.canWake(sessionId) == false) return
         if (sessionJobs[sessionId]?.isActive == true || sessionId in _runningCommandSessions.value) return
-        val items = agentNotificationCenter.peek(sessionId)
-        if (items.isEmpty()) return
-        FileLogger.d(
-            TAG,
-            "flushPendingNotifications: sid=$sessionId items=${items.size} state=${_agentStates.value[sessionId]}"
-        )
-        scope.launch {
-            val workspacePath = sessionUseCase.getSessionById(sessionId)?.workspacePath.orEmpty()
-            executeAgentRequestStream(
-                request = AgentNotificationFormatter.buildMessage(items),
-                projectRoot = workspacePath,
-                targetSessionId = sessionId,
-                notificationSeqs = items.map { it.seq }
-            )
+        if (!notificationStarts.tryAcquire(sessionId)) return
+        scope.launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) {
+            try {
+                val workspacePath = sessionUseCase.getSessionById(sessionId)?.workspacePath.orEmpty()
+                if (teamRuntime?.canWake(sessionId) == false ||
+                    sessionJobs[sessionId]?.isActive == true || sessionId in _runningCommandSessions.value
+                ) return@launch
+                val items = agentNotificationCenter.peek(sessionId)
+                if (items.isEmpty()) return@launch
+                FileLogger.d(
+                    TAG,
+                    "flushPendingNotifications: sid=$sessionId items=${items.size} state=${_agentStates.value[sessionId]}"
+                )
+                executeAgentRequestStream(
+                    request = AgentNotificationFormatter.buildMessage(items),
+                    projectRoot = workspacePath,
+                    targetSessionId = sessionId,
+                    notificationSeqs = items.map { it.seq }
+                )
+            } finally {
+                notificationStarts.release(sessionId)
+            }
         }
     }
 
@@ -1640,6 +1658,11 @@ class AgentRunManager @Inject constructor(
         var runStatus = "success"
         var runError: String? = null
         try {
+            if (isSubSession) {
+                check(subAgentEventBus.tryActivateSession(sessionId)) {
+                    "No free sub-agent slot for notification-driven continuation"
+                }
+            }
             agentRunStateStore.started(sessionId)
             var failed = false
             val historyStartedNs = System.nanoTime()
@@ -2055,10 +2078,6 @@ class AgentRunManager @Inject constructor(
             val isOwnJob = sessionJobs[sessionId] == finishingJob
             FileLogger.d(TAG, "stream finally: sid=$sessionId isOwnJob=$isOwnJob state=${_agentStates.value[sessionId]}")
             if (isSubSession) subAgentEventBus.release(sessionId)
-            if (isOwnJob) {
-                sessionJobs.remove(sessionId)
-                streamingAssistantStore.finishRun(sessionId, runToken, System.currentTimeMillis())
-            }
             _runningTools.value = _runningTools.value - sessionId
             setPreparingTool(sessionId, null)
             setCompacting(sessionId, false)
@@ -2101,6 +2120,12 @@ class AgentRunManager @Inject constructor(
             } catch (error: Exception) {
                 FileLogger.e(TAG, "Team terminal-state reconciliation failed", error)
                 _teamControlError.value = "Team state needs inspection: ${error.message}"
+            }
+            // Keep the old job registered through terminal reconciliation. A queued wake
+            // must not start/ack the next B turn before this turn checks its pending inbox.
+            if (sessionJobs[sessionId] == finishingJob) {
+                sessionJobs.remove(sessionId)
+                streamingAssistantStore.finishRun(sessionId, runToken, System.currentTimeMillis())
             }
 
             if (notificationSeqs.isEmpty() ||

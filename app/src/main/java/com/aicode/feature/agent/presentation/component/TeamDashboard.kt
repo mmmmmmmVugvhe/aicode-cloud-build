@@ -46,6 +46,8 @@ import com.aicode.feature.agent.domain.model.ChatSession
 import com.aicode.feature.agent.domain.team.TeamDispatchMode
 import com.aicode.feature.agent.domain.team.TeamProgressEstimator
 import com.aicode.feature.agent.domain.team.TeamProgressSnapshot
+import com.aicode.feature.agent.domain.team.ReviewMode
+import com.aicode.feature.agent.domain.team.TeamReviewGate
 import com.aicode.feature.agent.domain.team.TeamRun
 import com.aicode.feature.agent.domain.team.TeamStatus
 import com.aicode.feature.agent.domain.team.TeamTask
@@ -697,7 +699,9 @@ private fun finalReviewLabel(team: TeamRun): Int = when {
     team.status == TeamStatus.STOPPED -> R.string.team_workflow_final_stopped
     team.status == TeamStatus.PAUSED -> R.string.team_workflow_final_paused
     team.finalReviewActive -> R.string.team_workflow_final_reviewing
-    team.finalReviewCompleted && team.finalReviewSucceeded -> R.string.team_workflow_final_awaiting_acceptance
+    team.finalReviewCompleted && team.finalReviewSucceeded &&
+        (team.reviewMode == ReviewMode.NONE || TeamReviewGate.rejection(team.finalReviewOutput) == null) ->
+        R.string.team_workflow_final_awaiting_acceptance
     team.finalReviewCompleted -> R.string.team_workflow_final_changes_requested
     team.tasks.isNotEmpty() && team.tasks.all { it.status == TeamTaskStatus.ACCEPTED } ->
         R.string.team_workflow_final_awaiting_review

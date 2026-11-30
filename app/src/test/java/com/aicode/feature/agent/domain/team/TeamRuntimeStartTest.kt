@@ -4,6 +4,7 @@ import com.aicode.feature.agent.data.local.entity.ChatSessionEntity
 import com.aicode.feature.agent.domain.container.ExecutionBackendRegistry
 import com.aicode.feature.agent.domain.model.AgentContext
 import com.aicode.feature.agent.domain.model.AgentMode
+import com.aicode.feature.agent.domain.notification.AgentNotificationCenter
 import com.aicode.feature.agent.domain.session.SessionUseCase
 import com.aicode.feature.agent.domain.subagent.SubAgentEvent
 import com.aicode.feature.agent.domain.subagent.SubAgentEventBus
@@ -67,7 +68,9 @@ class TeamRuntimeStartTest {
         assertEquals(run.coordinatorSessionId, spawned.subSessionId)
         assertEquals(ROOT, spawned.parentSessionId)
         assertEquals("team-coordinator", fixture.storedSessions[spawned.subSessionId]?.subagentType)
-        assertTrue(spawned.detail.contains("team(action=plan)"))
+        assertTrue(spawned.notificationQueued)
+        assertTrue(spawned.detail.isEmpty())
+        assertTrue(fixture.notifications.peek(run.coordinatorSessionId).single().message.orEmpty().contains("team(action=plan)"))
         assertEquals(setOf(run.coordinatorSessionId), fixture.bus.activeSubSessionIds.value)
         assertEquals(1, fixture.bus.activeCount)
         assertEquals(run, fixture.records.value.single())
@@ -201,6 +204,73 @@ class TeamRuntimeStartTest {
     }
 
     @Test
+    fun queuedWakePreventsPausingBeforeTheEventConsumerRuns() = runTest {
+        val fixture = Fixture()
+        fixture.runtime.attachCancellation { }
+        val started = fixture.runtime.start(context(), GOAL, modules())
+        val finished = finishWorkers(fixture, started)
+
+        fixture.runtime.deliverCoordinatorWake(started.id, listOf("All worker outputs are ready"))
+        assertEquals(1, fixture.notifications.pendingCount(started.coordinatorSessionId))
+        fixture.bus.release(started.coordinatorSessionId)
+        fixture.runtime.onSessionFinished(started.coordinatorSessionId, true, false)
+        assertEquals(TeamStatus.RUNNING, fixture.records.value.single().status)
+
+        fixture.notifications.ack(started.coordinatorSessionId, fixture.notifications.peek(started.coordinatorSessionId).map { it.seq })
+        fixture.runtime.onSessionFinished(started.coordinatorSessionId, true, false)
+        assertEquals(TeamStatus.PAUSED, fixture.records.value.single().status)
+        assertEquals(finished.tasks, fixture.records.value.single().tasks)
+    }
+
+    @Test
+    fun notificationDrivenCoordinatorRestartRetainsTheNextWorkerWake() = runTest {
+        val fixture = Fixture()
+        val events = observe(fixture.bus)
+        val started = fixture.runtime.start(context(), GOAL, modules())
+        finishWorkers(fixture, started)
+        val coordinator = started.coordinatorSessionId
+        fixture.runtime.deliverCoordinatorWake(started.id, listOf("First worker result"))
+        fixture.bus.release(coordinator)
+        fixture.runtime.onSessionFinished(coordinator, true, false)
+
+        assertTrue(fixture.bus.tryActivateSession(coordinator))
+        fixture.notifications.ack(coordinator, fixture.notifications.peek(coordinator).map { it.seq })
+        fixture.runtime.deliverCoordinatorWake(started.id, listOf("Second worker result"))
+        val inbox = fixture.notifications.peek(coordinator)
+        assertEquals(1, inbox.size)
+        assertTrue(inbox.single().message.orEmpty().contains("Second worker result"))
+        val signals = events.filter { it.subSessionId == coordinator }
+        assertEquals(listOf(SubAgentEventType.SPAWNED, SubAgentEventType.MESSAGE_FROM_PARENT), signals.map { it.type })
+        assertTrue(signals.all { it.notificationQueued && it.detail.isEmpty() })
+        fixture.bus.release(coordinator)
+        fixture.runtime.onSessionFinished(coordinator, true, false)
+        assertEquals(TeamStatus.RUNNING, fixture.records.value.single().status)
+    }
+
+    @Test
+    fun pendingNotificationsNeverResurrectAStoppedTeam() = runTest {
+        val fixture = Fixture()
+        val started = fixture.runtime.start(context(), GOAL, modules())
+        fixture.runtime.deliverCoordinatorWake(started.id, listOf("Queued result"))
+        val stopped = TeamTransitions.stop(fixture.records.value.single(), "User stopped")
+        fixture.records.value = listOf(stopped)
+
+        fixture.runtime.onSessionFinished(started.coordinatorSessionId, true, false)
+
+        assertEquals(stopped, fixture.records.value.single())
+    }
+
+    private fun finishWorkers(fixture: Fixture, started: TeamRun): TeamRun {
+        val finished = started.tasks.fold(started) { run, task ->
+            val session = requireNotNull(task.activeSessionId)
+            fixture.bus.release(session)
+            TeamTransitions.finish(run, session, "Verified worker output", true, "task-v1:test")
+        }
+        fixture.records.value = listOf(finished)
+        return finished
+    }
+
+    @Test
     fun asynchronousWakeFailurePausesInsteadOfLeavingAnUnownedRunningTeam() = runTest {
         val fixture = Fixture()
         observe(fixture.bus)
@@ -279,6 +349,7 @@ class TeamRuntimeStartTest {
         val repository = mockk<TeamRepository>()
         val sessions = mockk<SessionUseCase>()
         val bus = SubAgentEventBus()
+        val notifications = AgentNotificationCenter()
         val fingerprints = mockk<TeamArtifactFingerprint>()
         val storedSessions = mutableMapOf(
             ROOT to ChatSessionEntity(
@@ -347,7 +418,7 @@ class TeamRuntimeStartTest {
             runtime = TeamRuntime(
                 repository = repository, sessions = sessions, messages = mockk(), providers = providers,
                 bus = bus, backends = backends, fingerprints = fingerprints,
-                workspaces = workspaces, dispatchPreferences = preferences
+                workspaces = workspaces, dispatchPreferences = preferences, notifications = notifications
             )
         }
     }

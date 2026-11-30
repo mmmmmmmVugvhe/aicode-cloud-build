@@ -17,7 +17,7 @@ object TeamFingerprintScript {
 import hashlib, json, os, stat, subprocess
 scopes = json.loads($encoded)
 git_scopes = $gitPaths
-paths = set(subprocess.check_output(['git','ls-files','--cached','--others','--exclude-standard','-z'] + (['--'] + git_scopes if git_scopes else [])).split(b'\0'))
+paths = set(subprocess.check_output(['git','--literal-pathspecs','ls-files','--cached','--others','--exclude-standard','-z'] + (['--'] + git_scopes if git_scopes else [])).split(b'\0'))
 paths.discard(b'')
 root = os.path.realpath(b'.')
 def add_path(p):

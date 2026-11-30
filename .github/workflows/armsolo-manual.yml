@@ -64,6 +64,7 @@ jobs:
           ./gradlew :app:testArmsoloBetaUnitTest --stacktrace
           --tests 'com.aicode.feature.agent.domain.team.*'
           --tests 'com.aicode.feature.agent.domain.subagent.SubAgentEventBusTest'
+          --tests 'com.aicode.feature.agent.domain.notification.AgentNotificationStartGateTest'
           --tests 'com.aicode.feature.agent.domain.tool.explorer.ShellArgsTest'
           -PAICODE_VERSION_CODE=${{ inputs.version_code }}
           -PAICODE_VERSION_NAME=${{ inputs.version_name }}

@@ -38,6 +38,57 @@ class SubAgentEventBusTest {
     }
 
     @Test
+    fun notificationContinuationRestoresItsReleasedSlotExactlyOnce() {
+        val bus = SubAgentEventBus()
+        spawn(bus, "coordinator")
+        bus.release("coordinator")
+
+        assertTrue(bus.tryActivateSession("coordinator"))
+        assertTrue(bus.tryActivateSession("coordinator"))
+        assertEquals(setOf("coordinator"), bus.activeSubSessionIds.value)
+        assertEquals(1, bus.activeCount)
+    }
+
+    @Test
+    fun activeContinuationRemainsIdempotentWhenPoolIsFull() {
+        val bus = SubAgentEventBus()
+        repeat(SubAgentEventBus.MAX_RUNNING) { spawn(bus, "child-$it") }
+        assertTrue(bus.tryActivateSession("child-0"))
+        assertFalse(bus.tryActivateSession("new-coordinator"))
+        assertEquals(SubAgentEventBus.MAX_RUNNING, bus.activeCount)
+    }
+
+    @Test
+    fun continuationCannotStealAnUnspawnedReservation() {
+        val bus = SubAgentEventBus()
+        assertTrue(bus.tryReserveSlots(SubAgentEventBus.MAX_RUNNING))
+        assertFalse(bus.tryActivateSession("coordinator"))
+        assertTrue(bus.activeSubSessionIds.value.isEmpty())
+        assertEquals(SubAgentEventBus.MAX_RUNNING, bus.activeCount)
+    }
+
+    @Test
+    fun concurrentNotificationContinuationsShareTheGlobalLimit() {
+        val bus = SubAgentEventBus()
+        val start = CountDownLatch(1)
+        val done = CountDownLatch(32)
+        val successful = AtomicInteger()
+        val threads = (1..32).map { index ->
+            Thread {
+                try {
+                    start.await()
+                    if (bus.tryActivateSession("continuation-$index")) successful.incrementAndGet()
+                } finally { done.countDown() }
+            }.apply { isDaemon = true }
+        }
+        threads.forEach { it.start() }
+        start.countDown()
+        assertTrue(done.await(5, TimeUnit.SECONDS))
+        assertEquals(SubAgentEventBus.MAX_RUNNING, successful.get())
+        assertEquals(SubAgentEventBus.MAX_RUNNING, bus.activeCount)
+    }
+
+    @Test
     fun spawn_marksActive() {
         val bus = SubAgentEventBus()
         spawn(bus, "sub-1")

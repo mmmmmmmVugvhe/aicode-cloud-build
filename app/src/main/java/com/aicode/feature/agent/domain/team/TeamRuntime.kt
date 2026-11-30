@@ -5,6 +5,10 @@ import com.aicode.feature.agent.data.local.entity.ChatSessionEntity
 import com.aicode.feature.agent.domain.container.ExecutionBackendRegistry
 import com.aicode.feature.agent.domain.model.AgentContext
 import com.aicode.feature.agent.domain.model.AgentMode
+import com.aicode.feature.agent.domain.notification.AgentNotificationCenter
+import com.aicode.feature.agent.domain.notification.AgentNotificationKind
+import com.aicode.feature.agent.domain.notification.NotificationOutcome
+import com.aicode.feature.agent.domain.notification.PendingNotification
 import com.aicode.feature.agent.domain.session.SessionUseCase
 import com.aicode.feature.agent.domain.subagent.SubAgentEvent
 import com.aicode.feature.agent.domain.subagent.SubAgentEventBus
@@ -41,7 +45,8 @@ class TeamRuntime @Inject constructor(
     private val backends: ExecutionBackendRegistry,
     private val fingerprints: TeamArtifactFingerprint,
     private val workspaces: WorkspaceRepository,
-    private val dispatchPreferences: TeamDispatchPreferences
+    private val dispatchPreferences: TeamDispatchPreferences,
+    private val notifications: AgentNotificationCenter
 ) {
     private val mutation = Mutex()
     private val cleanupScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -297,7 +302,7 @@ class TeamRuntime @Inject constructor(
             }
             if (sessionId == original.rootSessionId) return
             if (sessionId == original.coordinatorSessionId) {
-                if (original.status == TeamStatus.RUNNING && (!success || (original.tasks.none { it.activeSessionId != null } && !original.finalReviewActive && !coordinatorWakes.hasPending(original.id)))) {
+                if (original.status == TeamStatus.RUNNING && (!success || (original.tasks.none { it.activeSessionId != null } && !original.finalReviewActive && !coordinatorWakes.hasPending(original.id) && notifications.pendingCount(sessionId) == 0))) {
                     val paused = repository.update(original.id) { TeamTransitions.pause(it, detail.ifBlank { "Coordinator stopped without active work or final acceptance" }) }
                     queueCleanup(paused)
                     notifyRoot(paused, "Team paused: ${detail.ifBlank { "Coordinator needs a decision; inspect the team panel" }}")
@@ -463,17 +468,25 @@ class TeamRuntime @Inject constructor(
 
     private suspend fun wakeCoordinator(run: TeamRun, message: String) {
         if (run.status != TeamStatus.RUNNING) return
-        if (run.coordinatorSessionId in bus.activeSubSessionIds.value) {
-            bus.emit(SubAgentEvent(run.coordinatorSessionId, run.rootSessionId, SubAgentEventType.MESSAGE_FROM_PARENT, message))
-        } else {
-            if (!bus.tryReserveSlots(1)) {
-                val paused = repository.update(run.id) { TeamTransitions.pause(it, "No free sub-agent slot for coordinator") }
-                queueCleanup(paused)
-                notifyRoot(paused, "Team paused: no coordinator slot is available; resume explicitly when a slot is free")
-                return
-            }
-            bus.emit(SubAgentEvent(run.coordinatorSessionId, run.rootSessionId, SubAgentEventType.SPAWNED, message))
+        val active = run.coordinatorSessionId in bus.activeSubSessionIds.value
+        if (!active && !bus.tryReserveSlots(1)) {
+            val paused = repository.update(run.id) { TeamTransitions.pause(it, "No free sub-agent slot for coordinator") }
+            queueCleanup(paused)
+            notifyRoot(paused, "Team paused: no coordinator slot is available; resume explicitly when a slot is free")
+            return
         }
+        // Queue in the shared peek/ack inbox before emitting a wake signal. B can finish
+        // before the event consumer runs; an already-running B must not lose this message.
+        notifications.enqueue(run.coordinatorSessionId, PendingNotification(
+            kind = AgentNotificationKind.AGENT_MESSAGE, sourceId = run.rootSessionId,
+            title = "Team coordinator", outcome = NotificationOutcome.COMPLETED,
+            message = message, fromParent = true
+        ))
+        bus.emit(SubAgentEvent(
+            run.coordinatorSessionId, run.rootSessionId,
+            if (active) SubAgentEventType.MESSAGE_FROM_PARENT else SubAgentEventType.SPAWNED,
+            notificationQueued = true
+        ))
     }
     private fun notifyRoot(run: TeamRun, message: String) {
         bus.emit(SubAgentEvent(run.coordinatorSessionId, run.rootSessionId, SubAgentEventType.MESSAGE_FROM_SUB, message))
