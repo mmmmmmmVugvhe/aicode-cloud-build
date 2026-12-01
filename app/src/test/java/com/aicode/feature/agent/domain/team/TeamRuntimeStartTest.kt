@@ -538,9 +538,12 @@ class TeamRuntimeStartTest {
                 every { isEnabled } returns true
                 every { models } returns listOf("sn-glm-5-3-flash", "sn-glm-5-3")
             }
+            val fileAccessProvider = mockk<com.aicode.feature.workspace.domain.FileAccessProvider>()
+            every { fileAccessProvider.toDisplayPath(any()) } answers { firstArg() }
             val backends = mockk<ExecutionBackendRegistry>()
             every { backends.currentBackend() } returns mockk {
                 every { instanceId } returns BACKEND
+                every { fileAccess } returns fileAccessProvider
             }
             coEvery { fingerprints.capture(any()) } returns "artifact-version"
             val workspaces = mockk<WorkspaceRepository>()

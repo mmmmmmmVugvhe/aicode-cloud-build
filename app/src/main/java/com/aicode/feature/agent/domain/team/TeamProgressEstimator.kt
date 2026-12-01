@@ -28,7 +28,8 @@ object TeamProgressEstimator {
     fun estimate(
         run: TeamRun,
         now: Long = System.currentTimeMillis(),
-        history: List<TeamRun> = emptyList()
+        history: List<TeamRun> = emptyList(),
+        schedulingBlocked: Boolean = false
     ): TeamProgressSnapshot {
         val records = (listOf(run) + history.filter { it.providerId == run.providerId && it.model == run.model }).distinctBy { it.id }
         val workSamples = durations(records, "task_started", "task_finished")
@@ -57,7 +58,7 @@ object TeamProgressEstimator {
             run.status == TeamStatus.STOPPED -> "stopped"
             run.status == TeamStatus.PAUSED -> "paused"
             blocked -> "blocked"
-            run.coordinatorWakePending || run.finalReviewQueued -> "awaiting_slot"
+            run.coordinatorWakePending || run.finalReviewQueued || (schedulingBlocked && running == 0) -> "awaiting_slot"
             run.tasks.isEmpty() -> "planning"
             run.finalReviewActive -> "final_review"
             reviewRejected -> "awaiting_decision"
@@ -84,6 +85,7 @@ object TeamProgressEstimator {
             percent, elapsed, lower, upper, stage, samples, accepted, run.tasks.size, running, awaiting
         )
         if (stage == "completed") return snapshot(0, 0)
+        if (schedulingBlocked && run.status == TeamStatus.RUNNING) return snapshot(null, null)
         if (stage in setOf("planning", "paused", "stopped", "blocked", "awaiting_slot") || run.finalReviewNeedsConfirmation || reviewRejected) {
             return snapshot(null, null)
         }

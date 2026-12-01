@@ -82,7 +82,7 @@ class TeamTool @Inject constructor(private val runtime: TeamRuntime) : AbstractC
             val result = ToolResult.Success(JsonObject(view + mapOf(
                 "view" to JsonPrimitive(if (taskId == null) "compact" else "task_evidence"),
                 "total_tasks" to JsonPrimitive(run.tasks.size),
-                "progress" to json.parseToJsonElement(json.encodeToString(TeamProgressEstimator.estimate(run, history = runtime.runs.value))),
+                "progress" to json.parseToJsonElement(json.encodeToString(TeamProgressEstimator.estimate(run, history = runtime.runs.value, schedulingBlocked = runtime.waitingTasks(run).isNotEmpty()))),
                 "waiting_tasks" to json.parseToJsonElement(json.encodeToString(runtime.waitingTasks(run))),
                 "ready_decision_ids" to JsonArray(run.tasks.filter {
                     it.status == com.aicode.feature.agent.domain.team.TeamTaskStatus.AWAITING_REVIEW &&

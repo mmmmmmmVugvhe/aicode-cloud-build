@@ -13,6 +13,23 @@ class TeamProgressEstimatorTest {
         createdAt = 0, updatedAt = 1_000, tasks = tasks, maxParallel = 4
     )
 
+    @Test fun externalTeamWaitDoesNotInventACompletionTime() {
+        val result = TeamProgressEstimator.estimate(run(listOf(task("one"))), now = 30_000, schedulingBlocked = true)
+        assertEquals("awaiting_slot", result.stage)
+        assertNull(result.remainingLowerMs)
+        assertNull(result.remainingUpperMs)
+        assertEquals(30_000L, result.elapsedMs)
+        assertEquals(0, result.progressPercent)
+    }
+
+    @Test fun partialExecutionStillCannotPredictAnUnboundedExternalWait() {
+        val working = task("one").copy(status = TeamTaskStatus.RUNNING, activeSessionId = "c")
+        val result = TeamProgressEstimator.estimate(run(listOf(working, task("two"))), now = 30_000, schedulingBlocked = true)
+        assertEquals("executing", result.stage)
+        assertNull(result.remainingUpperMs)
+        assertEquals(1, result.runningTasks)
+    }
+
     @Test fun independentWorkUsesWorkerParallelism() {
         val parallel = TeamProgressEstimator.estimate(run((1..4).map { task("$it") }), now = 0)
         val serial = TeamProgressEstimator.estimate(run((1..4).map { task("$it") }).copy(maxParallel = 1), now = 0)

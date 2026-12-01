@@ -419,8 +419,10 @@ internal fun TeamDashboard(
     val canResume =
         (team.status == TeamStatus.PAUSED || team.status == TeamStatus.STOPPED) && !teamIsSettling
     val canStop = team.status == TeamStatus.RUNNING || team.status == TeamStatus.PAUSED
-    val progress = remember(team, history) { TeamProgressEstimator.estimate(team, history = history) }
     val waitingTasks = remember(team, history) { TeamSchedulingState.waitingTasks(team, history) }
+    val progress = remember(team, history, waitingTasks) {
+        TeamProgressEstimator.estimate(team, history = history, schedulingBlocked = waitingTasks.isNotEmpty())
+    }
     val waitingForAnotherTeam = waitingTasks.isNotEmpty() && runningWorkers == 0 && !isRunning(team.coordinatorSessionId)
     val statusColor = teamStatusColor(team.status)
     val coordinatorUnavailable =

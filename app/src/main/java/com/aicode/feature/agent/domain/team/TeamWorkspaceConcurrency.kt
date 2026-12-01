@@ -15,7 +15,7 @@ internal object TeamWorkspaceConcurrency {
         return other.tasks.firstOrNull { task ->
             when {
                 // A scope-free active reader can inspect any file: keep its snapshot stable.
-                task.activeSessionId != null && (task.writePaths.isEmpty() || task.reviewSessionId == task.activeSessionId) -> writable
+                writable && task.activeSessionId != null && (task.writePaths.isEmpty() || task.reviewSessionId == task.activeSessionId) -> true
                 !holdsWriteScope(task) -> false
                 // Scope-free reads may inspect any writer's output, so stay conservative.
                 !writable -> true
@@ -28,8 +28,7 @@ internal object TeamWorkspaceConcurrency {
     }
 
     private fun holdsWriteScope(task: TeamTask): Boolean = task.writePaths.isNotEmpty() && (
-        task.activeSessionId != null || task.status == TeamTaskStatus.RUNNING ||
-            task.status == TeamTaskStatus.AWAITING_REVIEW
+        task.activeSessionId != null || task.status == TeamTaskStatus.AWAITING_REVIEW
         )
 
     private fun pathsOverlap(first: String, second: String): Boolean =
