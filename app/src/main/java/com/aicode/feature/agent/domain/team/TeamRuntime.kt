@@ -115,6 +115,8 @@ class TeamRuntime @Inject constructor(
             (sessionId == run.rootSessionId || sessionId == run.coordinatorSessionId || sessionId in run.dispatchedSessionIds)
     }
     fun canWake(sessionId: String): Boolean = TeamSessionPolicy.canWake(owningRun(sessionId), sessionId)
+    fun waitingTasks(run: TeamRun): List<TeamTaskWait> =
+        TeamSchedulingState.waitingTasks(run, runs.value, capacityFull = bus.isFull)
     fun isTeamChild(sessionId: String): Boolean = runs.value.any {
         sessionId == it.coordinatorSessionId || sessionId in it.dispatchedSessionIds || sessionId == it.finalReviewSessionId
     }
@@ -177,7 +179,9 @@ class TeamRuntime @Inject constructor(
                 run = repository.update(run.id) { TeamTransitions.addTasks(it, assignments) }
                 run = pumpLocked(run)
                 if (run.status == TeamStatus.RUNNING && run.dispatchCount == 0) {
-                    notifyRoot(run, "Team queued: tasks are saved and will be dispatched when capacity or conflicting write scopes become available")
+                    notifyRoot(run, "Team queued; tasks have not started. " + waitingTasks(run).joinToString("; ") {
+                        "task=${it.taskId} reason=${it.reason} blockingTeam=${it.blockingTeamId.orEmpty()} blockingTask=${it.blockingTaskId.orEmpty()}"
+                    })
                 }
             }
         } catch (error: Exception) {
@@ -284,6 +288,13 @@ class TeamRuntime @Inject constructor(
     }
 
     suspend fun dismiss(runId: String) = mutation.withLock {
+        val run = repository.get(runId) ?: return@withLock
+        if (closing.containsKey(runId) || run.finalReviewActive || run.finalReviewNeedsConfirmation ||
+            run.tasks.any { it.activeSessionId != null } ||
+            (run.dispatchedSessionIds + run.coordinatorSessionId).any { it in bus.activeSubSessionIds.value }) {
+            slotDiagnostics?.invoke("Dismiss deferred until stop cleanup finishes: team=$runId")
+            return@withLock
+        }
         try {
             repository.remove(runId)
         } catch (_: IllegalArgumentException) {
@@ -425,7 +436,10 @@ class TeamRuntime @Inject constructor(
                 other.id != run.id && sameWorkspace(other, run) && holdsWorkspace(other) &&
                     TeamWorkspaceConcurrency.conflicts(task, other)
             }
-            if (conflictingTeam != null) continue
+            if (conflictingTeam != null) {
+                slotDiagnostics?.invoke("Team ${run.id} task ${task.id} waiting: " + waitingTasks(run).filter { it.taskId == task.id })
+                continue
+            }
             if (run.tasks.count { it.activeSessionId != null } >= run.maxParallel || bus.isFull) continue
             if (review && fingerprints.captureTask(run, task, task.artifactVersion) != task.artifactVersion) {
                 run = repository.update(run.id) { TeamTransitions.pause(it, "Artifact changed before review; inspect and rework") }
@@ -606,6 +620,10 @@ class TeamRuntime @Inject constructor(
         if (owned.backendInstanceId != backends.currentBackend().instanceId || owned.workspacePath != workspaces.currentPath() || context.projectRoot != owned.workspacePath) return "Switch back to the team's snapshotted backend and workspace before using its tools"
         if (tool.name == "task") return "Team sessions use the bounded team engine; ordinary task delegation is disabled while this team owns the workspace"
         if (writable) {
+            if (task?.fileToolsOnly == true && tool.name.lowercase() !in setOf(
+                    "readfile", "writefile", "editfile", "list", "search", "viewimage", "sendfile",
+                    "loadskill", "websearch", "webfetch", "todo", "messageparent"
+                )) return "This task permits only scoped native file tools; shell, plugins and extra agents are disabled"
             if ((tool.name == "writeFile" || tool.name == "editFile") && args.containsKey("path")) {
                 val path = args["path"]?.jsonPrimitive?.contentOrNull.orEmpty()
                 val access = backends.currentBackend().fileAccess
@@ -636,7 +654,7 @@ class TeamRuntime @Inject constructor(
         val customization = dispatchPreferences.customization(id)
         val parallelism = customization.parallelism(selectedMode, context.teamPolicy?.maxParallel ?: 6)
         if (run == null) return if (context.teamPolicy?.enabled == true && context.mode != AgentMode.PLAN) {
-            "Fast Team is explicitly enabled for this Raccoon provider. For independent modules with clear boundaries, call team(action=start, goal=..., tasks=[...]) once with the complete bounded DAG and explicit acceptance criteria; ready C tasks start immediately without a B planning round. Leave tasks absent only when B must first investigate the decomposition. The client selected ${selectedMode} with an execution cap of $parallelism C sessions: ${if (selectedMode == TeamDispatchMode.PAIRED_TWO) "submit up to 24 independent modules; runtime packs every module and its acceptance criteria into two assignments" else "submit a bounded DAG of up to 24 tasks; ready tasks are queued and dispatched within the execution cap"}. The user's explicit B/worker/reviewer model selections and concurrency cap are snapshotted at start; do not override them. A remains the user's main conversation; B accepts results and C works/reviews. Do not re-research an already clear division of work. Ordinary tasks remain appropriate for small requests. Never claim a team is accepted until team state is COMPLETED."
+            "Fast Team is explicitly enabled for this Raccoon provider. For independent modules with clear boundaries, call team(action=start, goal=..., tasks=[...]) once with the complete bounded DAG and explicit acceptance criteria; ready C tasks start immediately without a B planning round. Leave tasks absent only when B must first investigate the decomposition. The client selected ${selectedMode} with an execution cap of $parallelism C sessions: ${if (selectedMode == TeamDispatchMode.PAIRED_TWO) "submit up to 24 independent modules; runtime packs every module and its acceptance criteria into two assignments" else "submit a bounded DAG of up to 24 tasks; ready tasks are queued and dispatched within the execution cap"}. For file-edit-only tasks, set file_tools_only=true to disable shell/plugin execution and allow disjoint projects to run concurrently. Tasks requiring commands/builds must leave it false and retain workspace isolation. If startup returns waiting_tasks, report the blocker to the user instead of claiming C has started. The user's explicit B/worker/reviewer model selections and concurrency cap are snapshotted at start; do not override them. A remains the user's main conversation; B accepts results and C works/reviews. Do not re-research an already clear division of work. Ordinary tasks remain appropriate for small requests. Never claim a team is accepted until team state is COMPLETED."
         } else null
         val reviewPolicy = when (run.reviewMode) {
             ReviewMode.PER_TASK -> "Every task requires an independent completed passing JSON review, actual tool evidence, and matching artifact_version before B acceptance."

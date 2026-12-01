@@ -33,7 +33,8 @@ class TeamTool @Inject constructor(private val runtime: TeamRuntime) : AbstractC
                 "prompt" to mapOf("type" to "string"),
                 "dependencies" to mapOf("type" to "array", "items" to mapOf("type" to "string")),
                 "write_paths" to mapOf("type" to "array", "items" to mapOf("type" to "string")),
-                "tier" to mapOf("type" to "string", "enum" to listOf("light", "standard", "strong"))
+                "tier" to mapOf("type" to "string", "enum" to listOf("light", "standard", "strong")),
+                "file_tools_only" to mapOf("type" to "boolean", "description" to "Use only native scoped file tools; disables shell/plugin execution and permits disjoint projects to run in parallel. Omit/false when commands or builds are required.")
             ), "required" to listOf("id", "title", "prompt", "dependencies", "write_paths")
         )),
         ToolParameter("task_id", ParameterType.STRING, "Task to decide/rework; read with task_id gets task evidence; @final gets full final review", false),
@@ -82,6 +83,7 @@ class TeamTool @Inject constructor(private val runtime: TeamRuntime) : AbstractC
                 "view" to JsonPrimitive(if (taskId == null) "compact" else "task_evidence"),
                 "total_tasks" to JsonPrimitive(run.tasks.size),
                 "progress" to json.parseToJsonElement(json.encodeToString(TeamProgressEstimator.estimate(run, history = runtime.runs.value))),
+                "waiting_tasks" to json.parseToJsonElement(json.encodeToString(runtime.waitingTasks(run))),
                 "ready_decision_ids" to JsonArray(run.tasks.filter {
                     it.status == com.aicode.feature.agent.domain.team.TeamTaskStatus.AWAITING_REVIEW &&
                         it.activeSessionId == null &&

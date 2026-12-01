@@ -57,6 +57,7 @@ import com.aicode.feature.agent.domain.team.TeamProgressSnapshot
 import com.aicode.feature.agent.domain.team.ReviewMode
 import com.aicode.feature.agent.domain.team.TeamReviewGate
 import com.aicode.feature.agent.domain.team.TeamRun
+import com.aicode.feature.agent.domain.team.TeamSchedulingState
 import com.aicode.feature.agent.domain.team.TeamStatus
 import com.aicode.feature.agent.domain.team.TeamTask
 import com.aicode.feature.agent.domain.team.TeamTaskStatus
@@ -411,13 +412,16 @@ internal fun TeamDashboard(
     }
     fun isRunning(id: String?): Boolean = id in runningSessionIds
     val runningWorkers = workerSessionIds.count(::isRunning)
-    val teamIsSettling = runningWorkers > 0 || isRunning(team.coordinatorSessionId)
+    val stopping = com.aicode.feature.agent.domain.team.TeamSessionPolicy.isStopping(team, runningSessionIds)
+    val teamIsSettling = stopping || runningWorkers > 0 || isRunning(team.coordinatorSessionId)
     val canPause = team.status == TeamStatus.RUNNING
     // 已停止的团队也允许恢复：停止只结束当前调度，不销毁任务与工作区状态。
     val canResume =
         (team.status == TeamStatus.PAUSED || team.status == TeamStatus.STOPPED) && !teamIsSettling
     val canStop = team.status == TeamStatus.RUNNING || team.status == TeamStatus.PAUSED
     val progress = remember(team, history) { TeamProgressEstimator.estimate(team, history = history) }
+    val waitingTasks = remember(team, history) { TeamSchedulingState.waitingTasks(team, history) }
+    val waitingForAnotherTeam = waitingTasks.isNotEmpty() && runningWorkers == 0 && !isRunning(team.coordinatorSessionId)
     val statusColor = teamStatusColor(team.status)
     val coordinatorUnavailable =
         team.status != TeamStatus.COMPLETED && sessionsById[team.coordinatorSessionId] == null
@@ -467,7 +471,9 @@ internal fun TeamDashboard(
                 }
                 TeamStatusLabel(
                     stringResource(
-                        if (team.status == TeamStatus.RUNNING && team.tasks.isEmpty()) {
+                        if (stopping) R.string.team_workflow_status_stopping
+                        else if (waitingForAnotherTeam) R.string.team_workflow_status_waiting_scope
+                        else if (team.status == TeamStatus.RUNNING && team.tasks.isEmpty()) {
                             R.string.team_workflow_status_starting
                         } else teamStatusLabel(team.status)
                     ),
@@ -480,6 +486,28 @@ internal fun TeamDashboard(
                     ),
                     tint = MaterialTheme.colorScheme.onSurfaceVariant
                 )
+            }
+            waitingTasks.firstOrNull()?.let { wait ->
+                Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text = stringResource(
+                            when (wait.reason) {
+                                "other_team_final_review" -> R.string.team_workflow_waiting_other_review
+                                "other_team_unrestricted" -> R.string.team_workflow_waiting_other_unrestricted
+                                else -> R.string.team_workflow_waiting_other_scope
+                            },
+                            wait.taskId, wait.blockingTeamId.orEmpty().take(8)
+                        ),
+                        modifier = Modifier.weight(1f),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    wait.blockingRootSessionId?.let { blockingRoot ->
+                        TextButton(onClick = { onOpenSession(blockingRoot) }) {
+                            Text(stringResource(R.string.team_workflow_open_blocking_team))
+                        }
+                    }
+                }
             }
             AnimatedVisibility(visible = effectiveExpanded) {
                 Column(verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
@@ -574,7 +602,7 @@ internal fun TeamDashboard(
                             Text(stringResource(R.string.team_workflow_stop))
                         }
                         if (isTerminal) {
-                            TextButton(onClick = { onDismiss(team.id) }) {
+                            TextButton(onClick = { onDismiss(team.id) }, enabled = !stopping) {
                                 Text(stringResource(R.string.team_workflow_dismiss_record))
                             }
                         }

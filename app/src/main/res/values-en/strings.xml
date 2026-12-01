@@ -2521,4 +2521,10 @@
     <string name="team_workflow_dependencies">Dependencies: %1$s</string>
     <string name="team_workflow_failure_unrecorded">Execution failed; no reason recorded yet. Check the worker session and B.</string>
     <string name="team_workflow_block_unrecorded">Task blocked; no reason recorded yet. Check B.</string>
+    <string name="team_workflow_status_waiting_scope">Waiting for another team</string>
+    <string name="team_workflow_waiting_other_scope">Task %1$s is waiting for team %2$s to release an overlapping scope</string>
+    <string name="team_workflow_waiting_other_review">Task %1$s is waiting for team %2$s to finish reviewing</string>
+    <string name="team_workflow_open_blocking_team">View blocking team</string>
+    <string name="team_workflow_waiting_other_unrestricted">Waiting for team %1$s: its unrestricted command tools require exclusive workspace access</string>
+    <string name="team_workflow_status_stopping">Stopping; waiting for child tasks to exit</string>
 </resources>

@@ -32,6 +32,7 @@ class TeamToolTest {
         val runtime = mockk<TeamRuntime>()
         coEvery { runtime.initialize() } returns Unit
         every { runtime.runs } returns MutableStateFlow(listOf(run))
+        every { runtime.waitingTasks(any()) } returns emptyList()
         val previousLevel = FileLogger.minLevel
         FileLogger.init(ApplicationProvider.getApplicationContext())
 

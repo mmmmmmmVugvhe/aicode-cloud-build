@@ -2537,4 +2537,10 @@
     <string name="team_workflow_stopped_hint">团队已停止；点「恢复」可重新推进待办，或核对后重新规划任务。</string>
     <string name="team_workflow_stop_hint_resumable">停止后将结束团队调度并取消当前 B / C 运行；已写入的文件不会自动回滚。停止后仍可点「恢复」重新推进。</string>
     <string name="team_workflow_dismiss_record">移除记录</string>
+    <string name="team_workflow_status_waiting_scope">等待其他团队</string>
+    <string name="team_workflow_waiting_other_scope">任务 %1$s 等待团队 %2$s 释放冲突范围</string>
+    <string name="team_workflow_waiting_other_review">任务 %1$s 等待团队 %2$s 完成审查</string>
+    <string name="team_workflow_open_blocking_team">查看占用团队</string>
+    <string name="team_workflow_waiting_other_unrestricted">等待团队 %1$s：其任务可执行任意命令，暂时独占工作区</string>
+    <string name="team_workflow_status_stopping">正在停止，等待子任务退出</string>
 </resources>

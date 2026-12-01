@@ -27,6 +27,7 @@ data class TeamTask(
     val writePaths: List<String> = emptyList(),
     val tier: String = "standard",
     val readOnly: Boolean = true,
+    val fileToolsOnly: Boolean = false,
     val status: TeamTaskStatus = TeamTaskStatus.PENDING,
     val attempt: Int = 0,
     val sessionId: String? = null,

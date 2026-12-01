@@ -134,6 +134,52 @@ class TeamRuntimeStartTest {
     }
 
     @Test
+    fun differentProjectsDispatchWritableWorkersFromBothTeamsImmediately() = runTest {
+        val fixture = Fixture()
+        fixture.addRoot(OTHER_ROOT, TeamDispatchMode.PAIRED_TWO)
+        val events = observe(fixture.bus)
+        val direct = fixture.runtime.start(context(), GOAL,
+            modules().map { it.copy(writePaths = listOf("31_RevSearch/${it.id}"), fileToolsOnly = true) })
+        val paired = fixture.runtime.start(context(OTHER_ROOT), GOAL,
+            modules().map { it.copy(writePaths = listOf("超能战队_work/${it.id}"), fileToolsOnly = true) })
+
+        assertEquals(4, direct.dispatchCount)
+        assertEquals(2, paired.dispatchCount)
+        assertEquals(6, fixture.bus.activeCount)
+        assertTrue(paired.tasks.all { it.status == TeamTaskStatus.RUNNING && it.attempt == 1 })
+        assertEquals(2, events.count { it.type == SubAgentEventType.SPAWNED && it.parentSessionId == paired.coordinatorSessionId })
+        assertTrue(fixture.runtime.waitingTasks(paired).isEmpty())
+    }
+
+    @Test
+    fun conflictingTeamNamesItsBlockerAndStartsWhenThatTeamStops() = runTest {
+        val fixture = Fixture()
+        fixture.addRoot(OTHER_ROOT, TeamDispatchMode.DIRECT_FOUR)
+        fixture.runtime.attachCancellation { sessionId ->
+            fixture.bus.release(sessionId)
+            fixture.runtime.onSessionFinished(sessionId, success = false, stopped = true,
+                detail = "Stopped for regression test", startupFailure = true)
+        }
+        val tasks = modules().take(1).map { it.copy(fileToolsOnly = true) }
+        val direct = fixture.runtime.start(context(), GOAL, tasks)
+        val queued = fixture.runtime.start(context(OTHER_ROOT), GOAL, tasks)
+        assertEquals(0, queued.dispatchCount)
+        assertEquals(0, queued.tasks.single().attempt)
+        val wait = fixture.runtime.waitingTasks(queued).single()
+        assertEquals("other_team_scope", wait.reason)
+        assertEquals(direct.id, wait.blockingTeamId)
+        assertEquals(ROOT, wait.blockingRootSessionId)
+        assertEquals("module-1", wait.blockingTaskId)
+
+        fixture.runtime.stop(direct.id)
+        val resumed = fixture.records.value.single { it.id == queued.id }
+        assertEquals(TeamStatus.RUNNING, resumed.status)
+        assertEquals(1, resumed.dispatchCount)
+        assertEquals(TeamTaskStatus.RUNNING, resumed.tasks.single().status)
+        assertTrue(fixture.runtime.waitingTasks(resumed).isEmpty())
+    }
+
+    @Test
     fun differentSessionsConstructTheirSelectedModesAndShareTheGlobalSlotPool() = runTest {
         val fixture = Fixture()
         fixture.addRoot(OTHER_ROOT, TeamDispatchMode.PAIRED_TWO)

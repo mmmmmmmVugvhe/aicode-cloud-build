@@ -7,6 +7,27 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class TeamWorkspaceConcurrencyTest {
+    @Test fun boundedWritersInDifferentProjectsCanRunTogether() {
+        assertFalse(TeamWorkspaceConcurrency.conflicts(task("project-b", true), run(task("project-a", true))))
+    }
+
+    @Test fun unrestrictedShellKeepsTheWorkspaceBarrier() {
+        assertTrue(TeamWorkspaceConcurrency.conflicts(task("project-b", true).copy(fileToolsOnly = false), run(task("project-a", true))))
+        assertTrue(TeamWorkspaceConcurrency.conflicts(task("project-b", true), run(task("project-a", true).copy(fileToolsOnly = false))))
+    }
+
+    @Test fun directoryBoundariesDoNotMatchSimilarProjectNames() {
+        assertFalse(TeamWorkspaceConcurrency.conflicts(task("b", true).copy(writePaths = listOf("project-work")),
+            run(task("a", true).copy(writePaths = listOf("project")))))
+        assertTrue(TeamWorkspaceConcurrency.conflicts(task("b", true).copy(writePaths = listOf("project/sub")),
+            run(task("a", true).copy(writePaths = listOf("project")))))
+    }
+
+    @Test fun activeReviewStillBlocksAnIndependentProjectWriter() {
+        val reviewer = task("a", true).copy(reviewSessionId = "a-session")
+        assertTrue(TeamWorkspaceConcurrency.conflicts(task("b", true), run(reviewer)))
+    }
+
     private fun task(
         id: String,
         write: Boolean,
@@ -16,8 +37,9 @@ class TeamWorkspaceConcurrencyTest {
         id = id,
         title = id,
         prompt = id,
-        writePaths = if (write) listOf("src/$id") else emptyList(),
+        writePaths = if (write) listOf(if (id == "write-next") "src/write/next" else "src/$id") else emptyList(),
         readOnly = !write,
+        fileToolsOnly = true,
         status = status,
         activeSessionId = if (active) "$id-session" else null
     )
@@ -41,6 +63,36 @@ class TeamWorkspaceConcurrencyTest {
         finalReviewActive = finalReview,
         finalReviewNeedsConfirmation = finalReviewNeedsConfirmation
     )
+
+    @Test
+    fun differentProjectWritersShareTheWorkspaceWithoutBlocking() {
+        val first = task("a", true).copy(writePaths = listOf("31_RevSearch/core"))
+        val second = task("b", true).copy(writePaths = listOf("超能战队_work/battle"))
+        assertFalse(TeamWorkspaceConcurrency.conflicts(second, run(first)))
+        assertFalse(TeamWorkspaceConcurrency.conflicts(first, run(second)))
+    }
+
+    @Test
+    fun overlappingDirectoriesStillBlockInBothDirections() {
+        val parent = task("a", true).copy(writePaths = listOf("project/src"))
+        val child = task("b", true).copy(writePaths = listOf("project/src/main.kt"))
+        assertTrue(TeamWorkspaceConcurrency.conflicts(child, run(parent)))
+        assertTrue(TeamWorkspaceConcurrency.conflicts(parent, run(child)))
+        assertFalse(TeamWorkspaceConcurrency.conflicts(child.copy(writePaths = listOf("project/src-other")), run(parent)))
+    }
+
+    @Test
+    fun unrelatedWriterCanProceedWhileAnotherProjectAwaitsAcceptance() {
+        val awaiting = task("a", true, false, TeamTaskStatus.AWAITING_REVIEW).copy(writePaths = listOf("project-a"))
+        assertFalse(TeamWorkspaceConcurrency.conflicts(task("b", true).copy(writePaths = listOf("project-b")), run(awaiting)))
+        assertTrue(TeamWorkspaceConcurrency.conflicts(task("b", true).copy(writePaths = listOf("project-a/nested")), run(awaiting)))
+    }
+
+    @Test
+    fun activeIndependentReviewerStillBlocksUnrelatedWrites() {
+        val review = task("a", true, status = TeamTaskStatus.AWAITING_REVIEW).copy(reviewSessionId = "a-session")
+        assertTrue(TeamWorkspaceConcurrency.conflicts(task("b", true), run(review)))
+    }
 
     @Test
     fun readOnlyTeamsMayInspectTogether() {

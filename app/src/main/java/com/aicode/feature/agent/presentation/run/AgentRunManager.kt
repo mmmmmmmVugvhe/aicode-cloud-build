@@ -1537,7 +1537,9 @@ class AgentRunManager @Inject constructor(
         resultExcerpt: String? = null,
         changedFiles: List<String> = emptyList()
     ) {
-        if (teamRuntime?.isTeamChild(subSessionId) == true) return
+        if (teamRuntime?.isTeamChild(subSessionId) == true ||
+            com.aicode.feature.agent.domain.team.TeamSessionPolicy.isTeamType(sessionUseCase.getSessionById(subSessionId)?.subagentType) ||
+            com.aicode.feature.agent.domain.team.TeamSessionPolicy.isTeamType(sessionUseCase.getSessionById(parentSessionId)?.subagentType)) return
         val item = PendingNotification(
             kind = AgentNotificationKind.SUBAGENT,
             sourceId = subSessionId,
@@ -1586,6 +1588,11 @@ class AgentRunManager @Inject constructor(
             try {
                 val target = sessionUseCase.getSessionById(sessionId) ?: return@launch
                 val workspacePath = target.workspacePath.orEmpty()
+                if (!com.aicode.feature.agent.domain.team.TeamSessionPolicy.canWake(teamRuntime?.owningRun(sessionId), sessionId, target.subagentType)) {
+                    if (teamRuntime?.owningRun(sessionId) == null) agentNotificationCenter.clear(sessionId)
+                    FileLogger.i(TAG, "Suppressed stale team continuation: sid=$sessionId type=${target.subagentType}")
+                    return@launch
+                }
                 if (teamRuntime?.canWake(sessionId) == false ||
                     sessionJobs[sessionId]?.isActive == true || sessionId in _runningCommandSessions.value
                 ) return@launch
@@ -1669,14 +1676,15 @@ class AgentRunManager @Inject constructor(
         val sessionId = targetSessionId ?: return@launch
         try {
         val teamStorageAvailable = initializeTeamStorageSafely()
-        if ((!teamStorageAvailable && sessionUseCase.getSessionById(sessionId)?.subagentType?.startsWith("team-") == true) || teamRuntime?.canWake(sessionId) == false) {
+        val currentSession = sessionUseCase.getSessionById(sessionId)
+        if ((!teamStorageAvailable && currentSession?.subagentType?.startsWith("team-") == true) ||
+            !com.aicode.feature.agent.domain.team.TeamSessionPolicy.canWake(teamRuntime?.owningRun(sessionId), sessionId, currentSession?.subagentType)) {
             streamingAssistantStore.finishRun(sessionId, runToken)
             subAgentEventBus.release(sessionId)
             teamRuntime?.onSessionFinished(sessionId, success = false, stopped = true, detail = "Team paused before request execution")
             return@launch
         }
         coroutineContext[Job]?.let { sessionJobs[sessionId] = it }
-        val currentSession = sessionUseCase.getSessionById(sessionId)
         if (currentSession != null && (currentSession.providerId.isNullOrBlank() || currentSession.model.isNullOrBlank())) {
             val defaultProviderId = defaultModelSettingsRepository.getDefaultProviderId().takeIf { it.isNotBlank() }
             val defaultModel = defaultModelSettingsRepository.getDefaultModel().takeIf { it.isNotBlank() }

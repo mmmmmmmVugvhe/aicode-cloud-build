@@ -20,6 +20,7 @@ object TeamTaskGrouping {
                     modules.joinToString("\n\n") { "Module ${it.id}: ${it.title}\n${it.prompt}" },
                 writePaths = paths,
                 readOnly = paths.isEmpty(),
+                fileToolsOnly = modules.all { it.fileToolsOnly },
                 tier = tier
             )
         }
