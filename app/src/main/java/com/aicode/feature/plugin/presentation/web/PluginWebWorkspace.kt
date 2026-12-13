@@ -90,9 +90,7 @@ internal object PluginWebWorkspace {
                         val scheme = saved.callbackScheme ?: spec.callbackScheme ?: "office-raccoon"
                         created += create(context, pluginId, pageKey, spec.instanceId, url, scheme)
                     } else {
-                        // 换页/桥重建后回调仍要能找到新监听器，key 与归属一起转交。
                         existing.pageKey = pageKey
-                        PluginWebSessionBus.claimSession(pluginId, spec.instanceId, pageKey)
                         // 省略 URL 原样恢复；显式新 URL 在原 profile 内重新导航。
                         if (spec.url != null && spec.url != existing.url) {
                             existing.url = spec.url
@@ -102,10 +100,6 @@ internal object PluginWebWorkspace {
                     }
                 }
                 created.forEach { entries[key(pluginId, it.instanceId)] = it; save(context, it) }
-                // 归属先全部转交给本页面，再发布状态；任一已建实例的回调即刻可投递。
-                resolved.forEach { (spec, _) ->
-                    PluginWebSessionBus.claimSession(pluginId, spec.instanceId, pageKey)
-                }
                 show(context, pluginId, pageKey, request).also { trimCache(context) }
             } catch (error: Exception) {
                 created.forEach { entries.remove(key(pluginId, it.instanceId)); destroy(it) }
@@ -161,11 +155,7 @@ internal object PluginWebWorkspace {
                 ids.forEach { id ->
                     when (command) {
                         "refresh" -> entries.getValue(key(pluginId, id)).browser.reload()
-                        "close" -> entries[key(pluginId, id)]?.let {
-                            save(context, it)
-                            detach(it)
-                            PluginWebSessionBus.releaseSession(pluginId, id, pageKey)
-                        }
+                        "close" -> entries[key(pluginId, id)]?.let { save(context, it); detach(it) }
                         "delete", "reset" -> retireProfile(context, pluginId, id)
                     }
                     completed += id
@@ -250,7 +240,6 @@ internal object PluginWebWorkspace {
         entries.values.filter { it.pageKey == pageKey }.forEach {
             detach(it)
             it.pageKey = ""
-            PluginWebSessionBus.releaseSession(it.pluginId, it.instanceId, pageKey)
         }
         if (mutableState.value.pageKey == pageKey) {
             mutableState.value = PluginWebWorkspaceState()
@@ -317,7 +306,6 @@ internal object PluginWebWorkspace {
                 if (entries[key(entry.pluginId, entry.instanceId)] !== entry) return true
                 entries.remove(key(entry.pluginId, entry.instanceId))
                 destroy(entry)
-                PluginWebSessionBus.releaseSession(entry.pluginId, entry.instanceId, entry.pageKey)
                 removeVisible(entry.pluginId, listOf(entry.instanceId))
                 changed(entry.pageKey, "closed", listOf(entry.instanceId))
                 return true
@@ -329,23 +317,11 @@ internal object PluginWebWorkspace {
         if (entry.retired) return true
         val scheme = uri.scheme.orEmpty()
         if (scheme.equals(entry.callbackScheme, ignoreCase = true)) {
-            if (mainFrame) {
-                val pageKey = entry.pageKey.ifBlank {
-                    PluginWebSessionBus.sessionOwner(entry.pluginId, entry.instanceId).orEmpty()
-                }
-                if (pageKey.isNotBlank()) {
-                    PluginWebSessionBus.sendCallback(entry.context.applicationContext,
-                        entry.pluginId, pageKey, entry.instanceId, uri.toString())
-                }
+            if (mainFrame && entry.pageKey.isNotBlank()) {
+                PluginWebSessionBus.sendCallback(entry.context.applicationContext,
+                    entry.pageKey, entry.instanceId, uri.toString())
             }
             return true
-        }
-        if (scheme.equals("intent", ignoreCase = true)) {
-            // intent:// 包装页同样可能装着回调 scheme，解开内层再判一次。
-            val inner = runCatching {
-                Intent.parseUri(uri.toString(), Intent.URI_INTENT_SCHEME)
-            }.getOrNull()?.data ?: return true
-            return navigate(entry, inner, mainFrame)
         }
         return scheme.lowercase() !in setOf("http", "https")
     }
@@ -361,10 +337,7 @@ internal object PluginWebWorkspace {
             .commit()
         if (!saved) throw PluginHostException("WEB_PROFILE_STATE_FAILED", "could not persist profile cleanup")
         try {
-            entries.remove(name)?.let {
-                PluginWebSessionBus.releaseSession(pluginId, id, it.pageKey)
-                destroy(it)
-            }
+            entries.remove(name)?.let(::destroy)
         } catch (error: Exception) {
             cleanupErrors[lifecycle.active] = "WEB_PROFILE_RELEASE_FAILED"
             throw PluginHostException("WEB_PROFILE_RELEASE_FAILED", "could not release the retired WebView")
@@ -490,7 +463,6 @@ internal object PluginWebWorkspace {
             save(context, victim)
             entries.remove(key(victim.pluginId, victim.instanceId))
             destroy(victim)
-            PluginWebSessionBus.releaseSession(victim.pluginId, victim.instanceId, victim.pageKey)
         }
     }
 

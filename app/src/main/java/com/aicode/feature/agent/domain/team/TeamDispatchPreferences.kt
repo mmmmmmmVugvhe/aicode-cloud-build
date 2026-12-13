@@ -20,6 +20,30 @@ class TeamDispatchPreferences @Inject constructor(
     private val selections = MutableStateFlow(readSelections())
     private val json = Json { ignoreUnknownKeys = true }
     private val customizations = MutableStateFlow(readCustomizations())
+    private val enabledSessions = MutableStateFlow(readEnabled())
+
+    /**
+     * Durable per-session opt-in. A session that once started a team keeps the team tool even
+     * after the run is dismissed, and a user can switch the tool on for a session that never ran
+     * one. Gateway /health is a capability hint, not the only source of availability.
+     */
+    fun teamEnabled(sessionId: String?): Boolean = sessionId?.let(enabledSessions.value::get) == true
+
+    fun teamEnabledFlow(sessionId: String?): Flow<Boolean> =
+        enabledSessions.map { sessionId?.let(it::get) == true }
+
+    @Synchronized
+    fun setTeamEnabled(sessionId: String, enabled: Boolean) {
+        require(sessionId.isNotBlank()) { "A root session is required" }
+        enabledSessions.value = enabledSessions.value + (sessionId to enabled)
+        preferences.edit().putBoolean("$ENABLED_PREFIX$sessionId", enabled).apply()
+    }
+
+    private fun readEnabled(): Map<String, Boolean> =
+        preferences.all.mapNotNull { (key, value) ->
+            if (!key.startsWith(ENABLED_PREFIX) || value !is Boolean) return@mapNotNull null
+            key.removePrefix(ENABLED_PREFIX) to value
+        }.toMap()
 
     fun customization(sessionId: String?): TeamCustomization =
         customizations.value[sessionId] ?: TeamCustomization()
@@ -82,5 +106,6 @@ class TeamDispatchPreferences @Inject constructor(
         const val LEGACY_MODE_KEY = "mode"
         const val SELECTION_PREFIX = "session:"
         const val CUSTOM_PREFIX = "custom:"
+        const val ENABLED_PREFIX = "enabled:"
     }
 }

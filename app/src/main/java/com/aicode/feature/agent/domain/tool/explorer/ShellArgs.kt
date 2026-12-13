@@ -118,11 +118,18 @@ fun headLinesOf(seg: List<String>): Int? = when {
  * 用于展开 `~/` 参数——quote 后 shell 不会自动展开 `~`，故在构造命令时显式展开。
  */
 fun buildSearchCommand(tokens: List<String>, home: String = "/root"): String? {
+    val command = buildSearchCommandDetailed(tokens, home) ?: return null
+    return command.first
+}
+
+/**
+ * 同 [buildSearchCommand]，但返回 (命令, 生效的 head 行数)。
+ * 生效行数供调用方做总量上限：`| head -N` 时 N 就是模型自己要的上限，不再另外截。
+ */
+fun buildSearchCommandDetailed(tokens: List<String>, home: String = "/root"): Pair<String, Int?>? {
     val (rgTokens, pipeSegments) = splitPipes(tokens) ?: return null
-    if (!readOnlySearchArguments(rgTokens)) return null
     val args = mutableListOf(
         "rg",
-        "--no-config",
         "--line-number",
         "--no-heading",
         "--with-filename",
@@ -131,43 +138,130 @@ fun buildSearchCommand(tokens: List<String>, home: String = "/root"): String? {
     )
     args.addAll(rgTokens.map { shellQuote(expandTilde(it, home)) })
     var command = args.joinToString(" ")
+    var headLimit: Int? = null
     for (seg in pipeSegments) {
-        if (headLinesOf(seg) == null) return null
+        val lines = headLinesOf(seg) ?: return null
+        // 多段管道时取最紧的上限
+        headLimit = if (headLimit == null) lines else minOf(headLimit, lines)
         command += " | " + seg.joinToString(" ")
     }
-    return command
+    return command to headLimit
 }
 
-/** Reject search options which launch helper processes. Inspect already-parsed words so quoting
- * cannot split an option name; option values and paths after -- remain literal data. */
-private fun readOnlySearchArguments(tokens: List<String>): Boolean {
-    val valueOptions = setOf(
-        "--regexp", "--file", "--glob", "--iglob", "--type", "--type-not", "--type-add", "--type-clear",
-        "--ignore-file", "--max-count", "--max-depth", "--max-filesize", "--max-columns", "--threads",
-        "--context", "--after-context", "--before-context", "--context-separator", "--encoding", "--engine",
-        "--color", "--colors", "--replace", "--path-separator", "--sort", "--sortr", "--hyperlink-format",
-        "--field-match-separator", "--field-context-separator"
-    )
-    var skipValue = false
-    for (token in tokens) {
-        if (skipValue) { skipValue = false; continue }
-        if (token == "--") break
-        if (token.startsWith("--")) {
-            val name = token.substringBefore('=')
-            if (name == "--pre" || name == "--pre-glob" || name == "--hostname-bin" || name == "--search-zip") return false
-            if ('=' !in token && name in valueOptions) skipValue = true
-        } else if (token.startsWith('-') && token != "-") {
-            for ((index, option) in token.drop(1).withIndex()) {
-                if (option == 'z') return false
-                if (option in "efgtTrjdmMABCE") {
-                    if (index == token.length - 2) skipValue = true
-                    break
-                }
+/**
+ * 把用户写的 rg 参数 token 规范化成 rg 真正认识的写法，并收集提示。
+ *
+ * 模型经常按 grep 的习惯写参数（审计中最常见的是 `--include=*.py`）或把 shell 通配符写进路径
+ * （`src/**/*.kt`）。这两种 rg 都不接受（前者报 unrecognized flag，后者报 IO error），
+ * 加起来是一大块失败量。这里做等价改写并返回一句「改成了什么」，模型下一轮就不必重试。
+ *
+ * @return (改写后的 tokens, 提示列表)。输入不改动，返回新列表。
+ */
+fun normalizeRgTokens(tokens: List<String>): Pair<List<String>, List<String>> {
+    // 只在第一个 `--` 之前做改写；`--` 之后是模式和路径，原样保留，避免把模式里的 `--include=` 改掉。
+    val separator = tokens.indexOf("--")
+    if (separator >= 0) {
+        val (options, rest) = normalizeOptions(tokens.subList(0, separator))
+        return (options + tokens.subList(separator, tokens.size)) to rest
+    }
+    return normalizeOptions(tokens)
+}
+
+private fun normalizeOptions(tokens: List<String>): Pair<List<String>, List<String>> {
+    val out = mutableListOf<String>()
+    val notes = mutableListOf<String>()
+    var killed = false
+    var i = 0
+    while (i < tokens.size) {
+        val token = tokens[i]
+        when {
+            killed -> Unit
+            token == "--" -> {
+                // `--` 之后全是路径/模式，不再当参数处理
+                out.add(token)
+                killed = true
+            }
+            token.startsWith("--include=") -> {
+                out.add("-g")
+                out.add(token.removePrefix("--include="))
+                notes.add("--include=X 是 grep 写法，已按 rg 的 -g X 等价改写。")
+                i++
+            }
+            token == "--include" && i + 1 < tokens.size -> {
+                out.add("-g")
+                out.add(tokens[i + 1])
+                notes.add("--include X 是 grep 写法，已按 rg 的 -g X 等价改写。")
+                i += 2
+            }
+            token == "--exclude-dir" && i + 1 < tokens.size -> {
+                out.add("-g")
+                out.add("!${tokens[i + 1].trimEnd('/')}/**")
+                notes.add("--exclude-dir X 已按 rg 的 -g '!X/**' 等价改写。")
+                i += 2
+            }
+            token.startsWith("--exclude-dir=") -> {
+                val dir = token.removePrefix("--exclude-dir=").trimEnd('/')
+                out.add("-g")
+                out.add("!$dir/**")
+                notes.add("--exclude-dir=X 已按 rg 的 -g '!X/**' 等价改写。")
+                i++
+            }
+            token.startsWith("--exclude=") -> {
+                out.add("-g")
+                out.add("!${token.removePrefix("--exclude=")}")
+                notes.add("--exclude=X 已按 rg 的 -g '!X' 等价改写。")
+                i++
+            }
+            token == "--exclude" && i + 1 < tokens.size -> {
+                out.add("-g")
+                out.add("!${tokens[i + 1]}")
+                notes.add("--exclude X 是 grep 写法，已按 rg 的 -g '!X' 等价改写。")
+                i += 2
+            }
+            token == "--exclude-from" || token.startsWith("--exclude-from=") -> {
+                // rg 没有从文件读排除列表的等价参数，显式告知该换成什么，避免白跑一次
+                notes.add("rg 不支持 --exclude-from，改用多个 -g '!模式' 逐个排除。")
+                i += if (token == "--exclude-from") 2 else 1
+            }
+            else -> {
+                out.add(token)
+                i++
             }
         }
     }
-    return true
+    val trimmed = out
+    if (notes.isNotEmpty()) return trimmed to notes
+    // 路径里的 shell 通配符：rg 不展开，会报 IO error。提示模型改用 -g。
+    val wildcardPath = wildcardPathToken(trimmed)
+    if (wildcardPath != null) {
+        val dir = wildcardPath.substringBeforeLast('/', "").ifEmpty { "." }
+        notes.add("路径 $wildcardPath 含 shell 通配符，rg 不做 shell 展开、会报 IO error；按文件名过滤请用 -g '${wildcardPath.substringAfterLast('/')}' $dir。")
+    }
+    return trimmed to notes
 }
+
+/** 找出带 `*`/`?`/`[` 且不像正则参数的 token（排除 -e/--regexp 后面的模式）。 */
+fun wildcardPathToken(tokens: List<String>): String? {
+    var skipNext = false
+    for (token in tokens) {
+        if (skipNext) {
+            skipNext = false
+            continue
+        }
+        if (token == "-e" || token == "--regexp" || token == "-g" || token == "--glob" || token == "-t" || token == "-T") {
+            skipNext = true
+            continue
+        }
+        if (token.startsWith("-") || token == "--") continue
+        if (token.any { it == '*' || it == '?' } || (token.contains('[') && !token.startsWith("["))) {
+            return token
+        }
+    }
+    return null
+}
+
+/** search 命令实际使用的行数上限：模型用 `| head -N` 自己限过了就不再额外截。 */
+const val SEARCH_DEFAULT_MAX_LINES = 600
 
 /** 把 `~`/`~/` 开头的路径参数展开为 [home] 路径，避免被单引号包裹后 shell 不展开 `~`。 */
 fun expandTilde(arg: String, home: String = "/root"): String =

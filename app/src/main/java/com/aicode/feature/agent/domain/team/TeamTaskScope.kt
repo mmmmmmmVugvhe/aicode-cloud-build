@@ -18,6 +18,7 @@ object TeamTaskScope {
         return affected
     }
 
+    /** Declared outputs of the task, its dependencies, and every scope another task may edit concurrently. */
     fun fingerprintPaths(run: TeamRun, task: TeamTask): List<String> {
         val byId = run.tasks.associateBy { it.id }
         val visited = mutableSetOf<String>()
@@ -28,6 +29,17 @@ object TeamTaskScope {
             current.dependencies.forEach { id -> byId[id]?.let(::visit) }
         }
         visit(task)
+        // Shared-write peers can change the same files; their scopes must invalidate this version.
+        if (task.sharedWrites) {
+            run.tasks.filter { it.id != task.id && it.sharedWrites }.forEach { peer ->
+                if (task.writePaths.any { left -> peer.writePaths.any { right -> overlaps(left, right) } }) {
+                    paths += peer.writePaths
+                }
+            }
+        }
         return paths.sorted()
     }
+
+    private fun overlaps(first: String, second: String): Boolean =
+        first == second || first.startsWith("$second/") || second.startsWith("$first/")
 }

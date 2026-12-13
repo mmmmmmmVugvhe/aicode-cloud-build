@@ -85,6 +85,20 @@ class AgentRunStateStore @Inject constructor() {
 
     fun snapshot(sessionId: String): AgentRunSnapshot? = _states.value[sessionId]
 
+    /** 清理进程/团队异常后遗留的 running 快照；只处理长时间无完成事件的旧任务。 */
+    fun reconcileStale(maxAgeMs: Long = 45 * 60_000L): Int {
+        val now = System.currentTimeMillis()
+        var changed = 0
+        val next = _states.value.mapValues { (_, snapshot) ->
+            if (snapshot.running && snapshot.startedAt != null && now - snapshot.startedAt > maxAgeMs) {
+                changed++
+                snapshot.copy(running = false, status = "finished", finishedAt = now)
+            } else snapshot
+        }
+        if (changed > 0) _states.value = next
+        return changed
+    }
+
     /** 等到该会话不在运行；[timeoutMs] 内未结束返回最后一次快照。 */
     suspend fun awaitIdle(sessionId: String, timeoutMs: Long): AgentRunSnapshot? {
         val current = _states.value[sessionId]

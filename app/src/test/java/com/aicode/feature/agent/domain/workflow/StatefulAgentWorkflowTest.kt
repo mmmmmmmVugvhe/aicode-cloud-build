@@ -806,7 +806,7 @@ class StatefulAgentWorkflowTest {
     }
 
     @Test
-    fun successfulReadsAcrossIndependentAreasPromptOnceAndPreserveMainWork() = runTest {
+    fun successfulReadsAcrossIndependentAreasDoNotInjectUserMessages() = runTest {
         val readTool = mockk<com.aicode.feature.agent.domain.tool.AgentTool>(relaxed = true)
         every { readTool.name } returns "readFile"
         every { readTool.toJsonSchema() } returns mapOf(
@@ -843,11 +843,7 @@ class StatefulAgentWorkflowTest {
         val reminderMessages = requests.flatMap { messages ->
             messages.filterIsInstance<AgentMessage.UserMessage>().filter { it.content.contains("Application workflow reminder") }
         }
-        assertEquals(1, reminderMessages.map { it.id }.distinct().size)
-        assertTrue(reminderMessages.first().content.contains("auth, billing"))
-        assertTrue(requests[1].any {
-            it is AgentMessage.UserMessage && it.content.contains("Application workflow reminder")
-        })
+        assertTrue(reminderMessages.isEmpty())
         assertTrue(events.last() is AgentEvent.Completed)
         io.mockk.coVerify(exactly = 3) { readTool.executeWithContext(any(), any()) }
         io.mockk.coVerify(exactly = 3) { policy.evaluate(readTool, "readFile", any(), any()) }

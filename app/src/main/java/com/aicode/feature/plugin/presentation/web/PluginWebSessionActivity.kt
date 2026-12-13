@@ -137,27 +137,17 @@ class PluginWebSessionActivity : ComponentActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         if (intent.getIntExtra(PluginWebSessionBus.EXTRA_INSTANCE_ID, -1) != instanceId) return
-        val owner = PluginWebSessionBus.sessionOwner(instanceId)
-        pageKey = owner ?: intent.getStringExtra(PluginWebSessionBus.EXTRA_PAGE_KEY) ?: pageKey
+        pageKey = intent.getStringExtra(PluginWebSessionBus.EXTRA_PAGE_KEY) ?: pageKey
         currentUrl = intent.getStringExtra(PluginWebSessionBus.EXTRA_URL) ?: currentUrl
         callbackScheme = intent.getStringExtra("callbackScheme") ?: callbackScheme
         webView?.loadUrl(currentUrl)
     }
 
-    internal fun handleNavigation(uri: Uri): Boolean {
+    private fun handleNavigation(uri: Uri): Boolean {
         val scheme = uri.scheme ?: return true
         if (scheme.equals(callbackScheme, ignoreCase = true)) {
-            // 本进程没有宿主侧 owner 表，key 交给 Receiver 按最新归属解析。
             PluginWebSessionBus.sendCallback(this, pageKey, instanceId, uri.toString())
-            Toast.makeText(this, "授权回调已提交，返回页面后会自动入库", Toast.LENGTH_LONG).show()
-            return true
-        }
-        if (scheme.equals("intent", ignoreCase = true)) {
-            // 页面常走 intent:// 包装自定义 scheme（含 fallback）；解析出真实目标再判。
-            val inner = runCatching {
-                Intent.parseUri(uri.toString(), Intent.URI_INTENT_SCHEME)
-            }.getOrNull()?.data
-            if (inner != null) return handleNavigation(inner)
+            Toast.makeText(this, "授权已提交，账号保存后可继续登录", Toast.LENGTH_LONG).show()
             return true
         }
         return !scheme.equals("http", ignoreCase = true) &&

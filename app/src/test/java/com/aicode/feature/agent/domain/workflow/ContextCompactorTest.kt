@@ -124,6 +124,54 @@ class ContextCompactorTest {
     }
 
     @Test
+    fun plainTextIsNeitherParsedNorTruncated() {
+        val payload = "x".repeat(400 * 1024)
+        val json = "{\"head\":\"BEGIN\",\"payload\":\"" + payload + "\",\"tail\":\"END\"}"
+        // 不带图片字段的文本不需要建树，原样保留：既不解析也不截断。
+        val user = CompactionText.project(AgentMessage.UserMessage(id = "u", content = json))
+        assertTrue(user.length > 400_000)
+        assertTrue(user.contains("BEGIN") && user.contains("END"))
+        val tool = CompactionText.project(
+            AgentMessage.ToolResultMessage(id = "call", toolName = "read", result = "unused", modelResult = json)
+        )
+        assertTrue(tool.contains("BEGIN") && tool.contains("END"))
+        assertTrue(tool.length < 8_000)
+    }
+
+    @Test
+    fun mediaFieldsAreStrippedAndOversizedMediaJsonIsBounded() {
+        val payload = "x".repeat(400 * 1024)
+        val withMedia = "{\"head\":\"BEGIN\",\"payload\":\"" + payload + "\",\"images\":[\"a\"],\"tail\":\"END\"}"
+        val user = CompactionText.project(AgentMessage.UserMessage(id = "u", content = withMedia))
+        assertFalse(user.contains("images"))
+        assertTrue(user.contains("BEGIN") && user.contains("END"))
+
+        val huge = "{\"payload\":\"" + "x".repeat(3 * 1024 * 1024) + "\",\"images\":[\"a\"]}"
+        val bounded = CompactionText.project(AgentMessage.UserMessage(id = "u", content = huge))
+        assertTrue(bounded.length < 2 * 1024 * 1024 + 1_000)
+    }
+
+    @Test
+    fun lazyCursorMatchesEagerUnits() {
+        val messages = listOf(
+            AgentMessage.UserMessage(id = "u", content = "goal"),
+            AgentMessage.AssistantMessage(id = "a", content = "plan", toolCalls = listOf(ToolCall("one", "read", emptyMap()))),
+            AgentMessage.ToolResultMessage(id = "one", toolName = "read", result = "one"),
+            AgentMessage.ToolResultMessage(id = "two", toolName = "read", result = "two"),
+            AgentMessage.AssistantMessage(id = "b", content = "done")
+        )
+        val eager = CompactionText.Cursor(CompactionText.units(messages))
+        val lazy = CompactionText.Cursor.of(messages)
+        val eagerChunks = mutableListOf<String>()
+        val lazyChunks = mutableListOf<String>()
+        while (!eager.finished) eagerChunks.add(eager.next(40))
+        while (!lazy.finished) lazyChunks.add(lazy.next(40))
+        assertTrue(eagerChunks.isNotEmpty())
+        assertEquals(eagerChunks, lazyChunks)
+        assertTrue(eager.finished && lazy.finished)
+    }
+
+    @Test
     fun multipleBlocksFusePreviousSummaryAndRetainLatestGoal() = runTest {
         prepare()
         val requests = mutableListOf<List<AgentMessage>>()

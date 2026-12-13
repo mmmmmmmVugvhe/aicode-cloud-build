@@ -21,6 +21,7 @@ object TeamTaskGrouping {
                 writePaths = paths,
                 readOnly = paths.isEmpty(),
                 fileToolsOnly = modules.all { it.fileToolsOnly },
+                sharedWrites = modules.all { it.sharedWrites },
                 tier = tier
             )
         }

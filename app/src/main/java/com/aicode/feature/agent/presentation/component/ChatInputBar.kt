@@ -41,6 +41,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
@@ -237,7 +238,7 @@ internal fun ChatInputBar(
             emptyList()
         }
     }
-    LaunchedEffect(mentionQuery) {
+    LaunchedEffect(mentionQuery, fileMentionState is FileMentionState.Idle) {
         if (mentionQuery != null) onFileMentionOpen() else onFileMentionDismiss()
     }
     // 选中文件：把 `@查询词` 替换为 `@相对路径 `，光标移到末尾。
@@ -396,19 +397,27 @@ internal fun ChatInputBar(
                         val mentionHint = when (fileMentionState) {
                             FileMentionState.Idle, FileMentionState.Loading ->
                                 stringResource(R.string.chat_mention_loading)
+                            is FileMentionState.Preparing -> fileMentionState.message
                             FileMentionState.Unavailable ->
                                 stringResource(R.string.chat_mention_unavailable)
                             is FileMentionState.Error ->
-                                stringResource(R.string.chat_mention_error)
+                                stringResource(R.string.chat_mention_error, fileMentionState.message)
                             is FileMentionState.Ready -> null
                         }
                         when {
-                            mentionHint != null -> Text(
-                                mentionHint,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.padding(horizontal = Spacing.md, vertical = Spacing.sm)
-                            )
+                            mentionHint != null -> Column {
+                                Text(
+                                    mentionHint,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(horizontal = Spacing.md, vertical = Spacing.sm)
+                                )
+                                if (fileMentionState is FileMentionState.Error || fileMentionState is FileMentionState.Unavailable) {
+                                    TextButton(onClick = onFileMentionOpen) {
+                                        Text(stringResource(R.string.chat_mention_retry))
+                                    }
+                                }
+                            }
                             mentionFiles.isEmpty() -> Text(
                                 stringResource(R.string.chat_mention_empty),
                                 style = MaterialTheme.typography.bodySmall,

@@ -54,7 +54,10 @@ data class AgentMessageEntity(
     val cachedInputTokens: Int = 0,
     @ColumnInfo(defaultValue = "0")
     val isContextExcluded: Boolean = false,
-    val compactedBySummaryId: String? = null
+    val compactedBySummaryId: String? = null,
+    // 仅 ASSISTANT 行：首字延迟与本次调用总耗时（ms），UI 据此算吞吐。只能追加在末尾：备份 DTO 按位置参数映射。
+    val ttfbMillis: Int? = null,
+    val durationMillis: Int? = null
 ) {
     fun toUIMessage(): AgentUIMessage {
         val roleEnum = MessageRole.valueOf(role)
@@ -76,7 +79,9 @@ data class AgentMessageEntity(
                     content.startsWith("Execution evidence review (application reminder, not new task authorization).")),
             inputTokens = inputTokens,
             outputTokens = outputTokens,
-            cachedInputTokens = cachedInputTokens
+            cachedInputTokens = cachedInputTokens,
+            ttfbMillis = ttfbMillis,
+            durationMillis = durationMillis
         )
     }
 

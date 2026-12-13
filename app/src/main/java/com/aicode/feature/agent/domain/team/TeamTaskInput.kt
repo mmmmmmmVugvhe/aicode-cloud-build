@@ -31,13 +31,17 @@ object TeamTaskInput {
             require(value is JsonPrimitive && !value.isString && value.booleanOrNull != null) { "file_tools_only must be a boolean" }
             requireNotNull(value.booleanOrNull)
         } ?: false
+        val sharedWrites = item["shared_writes"]?.let { value ->
+            require(value is JsonPrimitive && !value.isString && value.booleanOrNull != null) { "shared_writes must be a boolean" }
+            requireNotNull(value.booleanOrNull)
+        } ?: false
         val writePaths = list("write_paths")
         val tier = field("tier", required = false).ifBlank { "standard" }
         require(tier in setOf("light", "standard", "strong")) { "Unknown task tier" }
         TeamTask(
             id = field("id"), title = field("title"), prompt = field("prompt"),
             dependencies = list("dependencies"), writePaths = writePaths,
-            readOnly = writePaths.isEmpty(), tier = tier, fileToolsOnly = fileToolsOnly
+            readOnly = writePaths.isEmpty(), tier = tier, fileToolsOnly = fileToolsOnly, sharedWrites = sharedWrites
         )
     }
 }

@@ -52,6 +52,7 @@ import com.aicode.feature.agent.domain.team.TeamRun
 import com.aicode.feature.agent.domain.subagent.SubAgentEventBus
 import com.aicode.feature.agent.domain.subagent.SubAgentEventConsumer
 import com.aicode.feature.agent.domain.subagent.SubAgentEventType
+import com.aicode.feature.workspace.domain.SandboxPathOverride
 import com.aicode.feature.agent.domain.session.AgentChatRequest
 import com.aicode.feature.agent.domain.session.AgentChatRequestBus
 import com.aicode.feature.agent.domain.session.AgentRunStateStore
@@ -128,6 +129,7 @@ import kotlinx.coroutines.withContext
 import java.util.Calendar
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicBoolean
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -143,6 +145,7 @@ data class ReasoningDurationEvent(val messageId: String, val durationMs: Long)
 @OptIn(ExperimentalCoroutinesApi::class, FlowPreview::class)
 @Singleton
 class AgentRunManager @Inject constructor(
+    private val teamSandboxManager: com.aicode.feature.workspace.domain.TeamSandboxManager,
     private val workflowRegistry: AgentWorkflowRegistry,
     private val toolRegistry: ToolRegistry,
     private val agentMessageDao: AgentMessageDao,
@@ -194,6 +197,11 @@ class AgentRunManager @Inject constructor(
     fun setTeamCustomization(sessionId: String, value: com.aicode.feature.agent.domain.team.TeamCustomization) {
         teamDispatchPreferences?.setCustomization(sessionId, value)
     }
+    fun teamEnabled(sessionId: String?): Flow<Boolean> =
+        teamDispatchPreferences?.teamEnabledFlow(sessionId) ?: flowOf(false)
+    fun setTeamEnabled(sessionId: String, enabled: Boolean) {
+        teamDispatchPreferences?.setTeamEnabled(sessionId, enabled)
+    }
     private val _teamControlError = MutableStateFlow<String?>(null)
     val teamControlError: StateFlow<String?> = _teamControlError.asStateFlow()
     fun clearTeamControlError() { _teamControlError.value = null }
@@ -210,6 +218,9 @@ class AgentRunManager @Inject constructor(
     fun dismissTeam(runId: String) = controlTeam { it.dismiss(runId) }
 
     private val sessionJobs = mutableMapOf<String, Job>()
+
+    /** 每轮 launch 的终态上报标记：协程体从未启动就被取消时，由取消回调补报恰好一次。 */
+    private val teamTerminalReports = ConcurrentHashMap<String, AtomicBoolean>()
     private val notificationStarts = AgentNotificationStartGate()
     private val externalSessionIds: MutableSet<String> = ConcurrentHashMap.newKeySet()
     private val commandJobs = mutableMapOf<String, Job>()
@@ -304,12 +315,18 @@ class AgentRunManager @Inject constructor(
         started = true
         teamRuntime?.attachCancellation { sessionId ->
             val job = sessionJobs[sessionId]
+            val terminalReport = teamTerminalReports[sessionId]
             stopAgentSessionDirect(sessionId, "Team control")
             job?.join()
-            if (job == null && teamRuntime?.isTeamChild(sessionId) == true) {
+            // A registered job can be cancelled before its coroutine body starts; its cleanup
+            // then never runs. The per-launch token keeps this fallback report to exactly once.
+            if (teamRuntime?.isTeamChild(sessionId) == true &&
+                (terminalReport == null || terminalReport.compareAndSet(false, true))) {
                 subAgentEventBus.release(sessionId)
                 teamRuntime.onSessionFinished(sessionId, success = false, stopped = true, detail = "Cancelled before runner startup")
             }
+            if (job != null && sessionJobs[sessionId] === job) sessionJobs.remove(sessionId)
+            if (terminalReport != null) teamTerminalReports.remove(sessionId, terminalReport)
         }
         val liveSubagentSessions = {
             sessionJobs.filterValues { it.isActive }.keys.toSet() + notificationStarts.pendingSessionIds()
@@ -1162,6 +1179,7 @@ class AgentRunManager @Inject constructor(
         val isExternal = sessionId in externalSessionIds
         val isTeamChild = teamRuntime?.isTeamChild(sessionId) == true
         if (job?.isActive != true) {
+            job?.cancel()
             if (!isExternal && !isTeamChild && _subAgentCards.value[sessionId]?.status == SubAgentCardStatus.RUNNING &&
                 subAgentEventBus.release(sessionId)) {
                 scope.launch {
@@ -1379,7 +1397,16 @@ class AgentRunManager @Inject constructor(
         markSubAgentFinished(sessionId, SubAgentCardStatus.FAILED)
         FileLogger.e(TAG, "$detail session=$sessionId parent=$parentId", error)
         teamRuntime?.onSessionFinished(sessionId, success = false, stopped = false, detail = detail, startupFailure = true)
-        if (parentId != null) subAgentEventBus.emit(SubAgentEvent(sessionId, parentId, SubAgentEventType.FAILED, detail))
+        if (parentId != null) {
+            subAgentEventBus.emit(
+                SubAgentEvent(
+                    subSessionId = sessionId,
+                    parentSessionId = parentId,
+                    type = SubAgentEventType.FAILED,
+                    detail = detail
+                )
+            )
+        }
     }
 
     private suspend fun spawnSubAgentWorkflow(event: SubAgentEvent) {
@@ -1398,23 +1425,50 @@ class AgentRunManager @Inject constructor(
             subAgentEventBus.release(event.subSessionId)
             return
         }
-        if (sessionJobs[event.subSessionId]?.isActive == true) return
+        if (sessionJobs[event.subSessionId]?.isActive == true &&
+            event.type != SubAgentEventType.COMPLETED && event.type != SubAgentEventType.FAILED) return
         if (event.notificationQueued) {
             flushPendingNotifications(event.subSessionId)
             return
         }
 
+        val childSession = sessionUseCase.getSessionById(event.subSessionId)
+        val sandboxActive = event.sandbox || childSession?.workspacePath != parentSession.workspacePath
+        if (sandboxActive) {
+            FileLogger.i(TAG, "子代理运行于独立沙箱: ${event.subSessionId} root=${childSession?.workspacePath}")
+        }
+
         executeAgentRequestStream(
             request = event.detail,
-            projectRoot = parentSession.workspacePath,
+            projectRoot = childSession?.workspacePath ?: parentSession.workspacePath,
             targetSessionId = event.subSessionId,
-            skipTitleUpdate = true
+            skipTitleUpdate = true,
+            sandboxOverride = if (sandboxActive) SandboxPathOverride(childSession!!.workspacePath) else null
         )
     }
 
     private fun enqueueSubAgentNotification(event: SubAgentEvent) {
         scope.launch {
             val title = sessionUseCase.getSessionById(event.subSessionId)?.title ?: "子代理"
+            // 沙箱合并：COMPLETED → 合并回真身；FAILED/STOPPED → 仅清理沙箱，丢弃半成品
+            val mergeSummary = if (event.type in listOf(SubAgentEventType.COMPLETED, SubAgentEventType.FAILED)) {
+                val childSession = sessionUseCase.getSessionById(event.subSessionId)
+                val parentSession = event.parentSessionId?.let { sessionUseCase.getSessionById(it) }
+                if (childSession != null && parentSession != null && childSession.workspacePath != parentSession.workspacePath) {
+                    withContext(Dispatchers.IO) {
+                        runCatching {
+                            teamSandboxManager.mergeBack(
+                                runId = event.subSessionId,
+                                sandboxRoot = childSession.workspacePath,
+                                realRoot = parentSession.workspacePath,
+                                onCompleted = event.type == SubAgentEventType.COMPLETED
+                            )
+                        }.onSuccess { r -> FileLogger.i(TAG, "沙箱合并 ${event.subSessionId}: $r") }
+                            .onFailure { FileLogger.w(TAG, "沙箱合并失败 ${event.subSessionId}", it) }
+                            .getOrNull()
+                    }
+                } else null
+            } else null
             val digest = if (event.type == SubAgentEventType.COMPLETED) {
                 withContext(Dispatchers.IO) {
                     runCatching {
@@ -1426,6 +1480,14 @@ class AgentRunManager @Inject constructor(
             } else {
                 null
             }
+            val finalDigest = listOfNotNull(
+                digest,
+                mergeSummary?.let { m ->
+                    "沙箱合并：新增 ${m.copied}，更新 ${m.overwritten}，冲突留档 ${m.conflicts.size}${
+                        if (m.conflicts.isNotEmpty()) "（" + m.conflicts.take(3).joinToString(", ") + "）" else ""
+                    }"
+                }
+            ).joinToString("\n\n")
             markSubAgentFinished(
                 subSessionId = event.subSessionId,
                 status = if (event.type == SubAgentEventType.FAILED) {
@@ -1433,7 +1495,7 @@ class AgentRunManager @Inject constructor(
                 } else {
                     SubAgentCardStatus.COMPLETED
                 },
-                digest = digest
+                digest = finalDigest.ifBlank { null }?.let { SubAgentDigest(excerpt = it) }
             )
             notifyParentSubAgentFinished(
                 parentSessionId = event.parentSessionId,
@@ -1653,7 +1715,8 @@ class AgentRunManager @Inject constructor(
         isAutoTrigger: Boolean = false,
         persistUserMessage: Boolean = true,
         skipTitleUpdate: Boolean = false,
-        notificationSeqs: List<Long> = emptyList()
+        notificationSeqs: List<Long> = emptyList(),
+        sandboxOverride: kotlin.coroutines.CoroutineContext? = null
     ): Job {
         if (targetSessionId != null && teamRuntime?.canWake(targetSessionId) == false) return Job().apply { complete() }
         val resolvedCommand = if (
@@ -1672,19 +1735,28 @@ class AgentRunManager @Inject constructor(
         if (targetSessionId != null) {
             streamingAssistantStore.startRun(targetSessionId, runToken)
         }
-        return scope.launch {
+        val teamTerminalReport = AtomicBoolean(false)
+        if (targetSessionId != null) teamTerminalReports[targetSessionId] = teamTerminalReport
+        return scope.launch(sandboxOverride ?: kotlin.coroutines.EmptyCoroutineContext, start = CoroutineStart.LAZY) {
         val sessionId = targetSessionId ?: return@launch
+        val ownJob = coroutineContext[Job]
+        var terminalReported = false
+        var turnSucceeded = false
+        var turnHadActivity = false
+        var runStatus = "success"
+        val isGoalTurn = !persistUserMessage
         try {
         val teamStorageAvailable = initializeTeamStorageSafely()
         val currentSession = sessionUseCase.getSessionById(sessionId)
-        if ((!teamStorageAvailable && currentSession?.subagentType?.startsWith("team-") == true) ||
+        if (teamTerminalReport.get() || (!teamStorageAvailable && currentSession?.subagentType?.startsWith("team-") == true) ||
             !com.aicode.feature.agent.domain.team.TeamSessionPolicy.canWake(teamRuntime?.owningRun(sessionId), sessionId, currentSession?.subagentType)) {
             streamingAssistantStore.finishRun(sessionId, runToken)
             subAgentEventBus.release(sessionId)
-            teamRuntime?.onSessionFinished(sessionId, success = false, stopped = true, detail = "Team paused before request execution")
+            if (teamTerminalReport.compareAndSet(false, true)) {
+                teamRuntime?.onSessionFinished(sessionId, success = false, stopped = true, detail = "Team paused before request execution")
+            }
             return@launch
         }
-        coroutineContext[Job]?.let { sessionJobs[sessionId] = it }
         if (currentSession != null && (currentSession.providerId.isNullOrBlank() || currentSession.model.isNullOrBlank())) {
             val defaultProviderId = defaultModelSettingsRepository.getDefaultProviderId().takeIf { it.isNotBlank() }
             val defaultModel = defaultModelSettingsRepository.getDefaultModel().takeIf { it.isNotBlank() }
@@ -1700,17 +1772,13 @@ class AgentRunManager @Inject constructor(
         val subParentSessionId = currentSession?.parentId
         val isSubSession = subParentSessionId != null
         val stopRequested = java.util.concurrent.atomic.AtomicBoolean(false)
-        var turnSucceeded = false
         var goalActiveAtTurn = false
-        var turnHadActivity = false
         var pendingTitleRequest: (() -> Unit)? = null
         fun startPendingTitle() {
             val start = pendingTitleRequest ?: return
             pendingTitleRequest = null
             start()
         }
-        val isGoalTurn = !persistUserMessage
-        var runStatus = "success"
         var workflowStarted = false
         var runError: String? = null
         try {
@@ -1836,8 +1904,12 @@ class AgentRunManager @Inject constructor(
 
             agentContext = agentContext.copy(teamInstructions = teamRuntime?.instructions(agentContext))
             val teamParticipant = teamRuntime?.owningRun(sessionId) != null
+            // A session keeps the team tool once it has run a team or the user switched team mode
+            // on; gateway /health alone must not decide availability from turn to turn.
+            val teamAvailable = teamPolicy?.enabled == true || teamParticipant ||
+                teamDispatchPreferences?.teamEnabled(sessionId) == true
             val allTools = toolRegistry.getAvailableTools().filter {
-                (it.name != "team" || teamPolicy?.enabled == true || teamParticipant) &&
+                (it.name != "team" || teamAvailable) &&
                     teamRuntime?.denial(it, emptyMap(), agentContext) == null
             }
             val isSub = isSubSession
@@ -1989,7 +2061,9 @@ class AgentRunManager @Inject constructor(
                         if (reasoningDuration != null && reasoningDuration > 0) {
                             _reasoningDurationEvents.tryEmit(ReasoningDurationEvent(msgId, reasoningDuration))
                         }
-                        messagePersistenceUseCase.persist(
+                        // 落库排进旁路队列：事件协程不等 DB，UI 也不会看到半截状态——
+                        // streaming 条目的 persisted 标记由落库完成回调自己翻，列表里的行先按 settled 展示。
+                        val persistJob = messagePersistenceUseCase.enqueue(
                             sessionId,
                             MessageRole.ASSISTANT,
                             normalized,
@@ -2001,9 +2075,15 @@ class AgentRunManager @Inject constructor(
                             attachments = event.attachments,
                             inputTokens = event.inputTokens,
                             outputTokens = event.outputTokens,
-                            cachedInputTokens = event.cachedInputTokens
+                            cachedInputTokens = event.cachedInputTokens,
+                            ttfbMillis = event.ttfbMillis,
+                            durationMillis = event.durationMillis
                         )
-                        streamingAssistantStore.markPersisted(sessionId, msgId, normalized, reasoning.orEmpty())
+                        persistJob.invokeOnCompletion { cause ->
+                            if (cause == null) {
+                                streamingAssistantStore.markPersisted(sessionId, msgId, normalized, reasoning.orEmpty())
+                            }
+                        }
                         if (event.inputTokens > 0 || event.outputTokens > 0) {
                             _llmCallEvents.tryEmit(
                                 LlmCallEvent(sessionId, event.inputTokens, event.outputTokens, event.cachedInputTokens)
@@ -2017,7 +2097,11 @@ class AgentRunManager @Inject constructor(
                         } else {
                             _llmCallEvents.tryEmit(LlmCallEvent(sessionId, 0, 0, 0))
                         }
-                        event.persisted?.complete(Unit)
+                        // 不再「等事件协程返回」当作落库完成：等的是这个消息自己的写入任务，
+                        // 因此不会把后面的工具结果等待也串进来。
+                        event.persisted?.let { deferred ->
+                            persistJob.invokeOnCompletion { deferred.complete(Unit) }
+                        }
                     }
                     is AgentEvent.ToolCallStarted -> {
                         turnHadActivity = true
@@ -2055,20 +2139,25 @@ class AgentRunManager @Inject constructor(
                     }
                     is AgentEvent.ToolCallFinished -> {
                         val msgId = "tool_${event.id}"
-                        messagePersistenceUseCase.persist(
+                        toolArgsByMsgId.remove(msgId)
+                        removeRunningTool(sessionId, msgId)
+                        // 工具结果是一条独立的完整行，与后续推理无关，因此旁路落库并保持入队顺序；
+                        // 若还有调用方在等它，再把等待改挂到这个写入任务上（本 workflow 已不再等待）。
+                        val toolArgs = event.argsPreview ?: toolArgsByMsgId[msgId]
+                        val persistJob = messagePersistenceUseCase.enqueue(
                             sessionId,
                             MessageRole.TOOL,
                             event.result,
                             id = msgId,
                             toolCallId = event.id,
                             toolName = event.toolName,
-                            toolArgs = event.argsPreview ?: toolArgsByMsgId[msgId],
+                            toolArgs = toolArgs,
                             isError = event.isError,
                             attachments = event.attachments
                         )
-                        toolArgsByMsgId.remove(msgId)
-                        removeRunningTool(sessionId, msgId)
-                        event.persisted?.complete(Unit)
+                        event.persisted?.let { deferred ->
+                            persistJob.invokeOnCompletion { deferred.complete(Unit) }
+                        }
                     }
                     is AgentEvent.Failed -> {
                         failed = true
@@ -2172,64 +2261,84 @@ class AgentRunManager @Inject constructor(
                 )
             }
             agentRunStateStore.finished(sessionId, finishStatus, finishError)
+            terminalReported = true
             try {
-                teamRuntime?.onSessionFinished(sessionId, finishStatus == "success", finishStatus == "cancelled", finishError.orEmpty(), startupFailure = !workflowStarted)
+                if (teamTerminalReport.compareAndSet(false, true)) {
+                    teamRuntime?.onSessionFinished(sessionId, finishStatus == "success", finishStatus == "cancelled", finishError.orEmpty(), startupFailure = !workflowStarted)
+                }
             } catch (error: Exception) {
                 FileLogger.e(TAG, "Team terminal-state reconciliation failed", error)
                 _teamControlError.value = "Team state needs inspection: ${error.message}"
             }
-            // Keep the old job registered through terminal reconciliation. A queued wake
-            // must not start/ack the next B turn before this turn checks its pending inbox.
-            if (sessionJobs[sessionId] == finishingJob) {
-                sessionJobs.remove(sessionId)
-                streamingAssistantStore.finishRun(sessionId, runToken, System.currentTimeMillis())
-            }
-
-            if (notificationSeqs.isEmpty() ||
-                agentNotificationCenter.peek(sessionId).none { it.seq in notificationSeqs }
-            ) {
-                flushPendingNotifications(sessionId)
-            }
-
-            val currentState = _agentStates.value[sessionId]
-            if (currentState !is AgentUIState.Error &&
-                currentState !is AgentUIState.Loading &&
-                currentState !is AgentUIState.Streaming
-            ) {
-                setAgentState(sessionId, AgentUIState.Idle)
-            }
-            if (currentState !is AgentUIState.Loading && currentState !is AgentUIState.Streaming) {
-                if (turnSucceeded && runStatus == "success") {
-                    runCatching { maybeQueueGoalContinuation(sessionId, isGoalTurn, turnHadActivity) }
-                }
-                processNextInQueue(sessionId)
-            }
-            if (activeSessionIds().isEmpty()) {
-                releaseKeepalive()
-            }
           }
         }
         } catch (cancelled: CancellationException) {
-            withContext(NonCancellable) {
-                subAgentEventBus.release(sessionId)
-                teamRuntime?.onSessionFinished(sessionId, success = false, stopped = true,
-                    detail = "Request cancelled during startup", startupFailure = true)
+            if (!terminalReported) {
+                withContext(NonCancellable) {
+                    subAgentEventBus.release(sessionId)
+                    agentRunStateStore.finished(sessionId, "cancelled", null)
+                    if (teamTerminalReport.compareAndSet(false, true)) {
+                        teamRuntime?.onSessionFinished(sessionId, success = false, stopped = true,
+                            detail = "Request cancelled during startup", startupFailure = true)
+                    }
+                }
             }
             throw cancelled
         } catch (error: Exception) {
-            val run = teamRuntime?.owningRun(sessionId)
-            val parent = run?.let { if (it.coordinatorSessionId == sessionId) it.rootSessionId else it.coordinatorSessionId }
-            setAgentState(sessionId, AgentUIState.Error(error.toUserMessage(context)))
-            failSubAgentStartup(sessionId, parent, error)
+            if (!terminalReported) {
+                val run = teamRuntime?.owningRun(sessionId)
+                val parent = run?.let { if (it.coordinatorSessionId == sessionId) it.rootSessionId else it.coordinatorSessionId }
+                setAgentState(sessionId, AgentUIState.Error(error.toUserMessage(context)))
+                agentRunStateStore.finished(sessionId, "error", error.toUserMessage(context))
+                if (teamTerminalReport.compareAndSet(false, true)) {
+                    failSubAgentStartup(sessionId, parent, error)
+                }
+            } else {
+                FileLogger.e(TAG, "Request terminal-state cleanup failed", error)
+            }
         } finally {
-            if (sessionJobs[sessionId] == coroutineContext[Job]) sessionJobs.remove(sessionId)
-            streamingAssistantStore.finishRun(sessionId, runToken)
+            withContext(NonCancellable) {
+                // Reconcile the terminal state before handing this session to its next turn.
+                teamTerminalReports.remove(sessionId, teamTerminalReport)
+                val registeredJob = sessionJobs[sessionId]
+                if (registeredJob === ownJob || registeredJob == null || !registeredJob.isActive) {
+                    sessionJobs.remove(sessionId)
+                    streamingAssistantStore.finishRun(sessionId, runToken, System.currentTimeMillis())
+                    if (notificationSeqs.isEmpty() ||
+                        agentNotificationCenter.peek(sessionId).none { it.seq in notificationSeqs }
+                    ) {
+                        flushPendingNotifications(sessionId)
+                    }
+                    val currentState = _agentStates.value[sessionId]
+                    if (currentState !is AgentUIState.Error &&
+                        currentState !is AgentUIState.Loading &&
+                        currentState !is AgentUIState.Streaming
+                    ) {
+                        setAgentState(sessionId, AgentUIState.Idle)
+                    }
+                    if (currentState !is AgentUIState.Loading && currentState !is AgentUIState.Streaming) {
+                        if (turnSucceeded && runStatus == "success") {
+                            runCatching { maybeQueueGoalContinuation(sessionId, isGoalTurn, turnHadActivity) }
+                        }
+                        processNextInQueue(sessionId)
+                    }
+                }
+                if (activeSessionIds().isEmpty()) {
+                    releaseKeepalive()
+                }
+            }
+            withContext(NonCancellable) {
+                // 本轮结束前把旁路落库排空：后续轮次（含排队请求、目标续跑）必须看到完整历史，
+                // 但本轮推理与工具循环已经不等它。超时后降级继续，写入仍会照常完成。
+                messagePersistenceUseCase.drainWrites()
+            }
         }
     }.also { job ->
         if (targetSessionId != null) {
             sessionJobs[targetSessionId] = job
             job.invokeOnCompletion { streamingAssistantStore.finishRun(targetSessionId, runToken) }
         }
+        job.start()
     }
     }
 
@@ -2291,6 +2400,8 @@ class AgentRunManager @Inject constructor(
                     val tools = toolRegistry.getAvailableTools()
                         .filterNot { it.name == AgentDefinition.PARENT_MESSAGE_TOOL }
                         .filterNot { it.name == "goalStatus" }
+                        // External turns cannot own a team: only a main session may create one.
+                        .filterNot { it.name == "team" }
 
                     var currentAssistantMessageId: String? = null
                     var currentReasoningStart: Long? = null
@@ -2426,13 +2537,9 @@ class AgentRunManager @Inject constructor(
                                 } else {
                                     _llmCallEvents.tryEmit(LlmCallEvent(externalSessionId, 0, 0, 0))
                                 }
-                                streamingAssistantStore.markPersisted(
-                                    externalSessionId,
-                                    msgId,
-                                    normalized,
-                                    reasoning.orEmpty()
-                                )
-                                event.persisted?.complete(Unit)
+                                // 外部会话也要等历史可见后才切到下一轮，但等的是写入任务、不是事件协程，
+                                // 不会把后续工具结果的等待也串进来。
+                                event.persisted?.let { deferred -> afterAssistantCommitted(deferred) }
                                 onCommittedEvent(event)
                             }
                             is AgentEvent.ToolCallStarted -> {
@@ -2462,6 +2569,7 @@ class AgentRunManager @Inject constructor(
                                 val msgId = "tool_${event.id}"
                                 externalToolArgs.remove(msgId)
                                 removeRunningTool(externalSessionId, msgId)
+                                // 工具结果只是旁路持久化（外部宿主自己存），不再阻塞事件循环。
                                 event.persisted?.complete(Unit)
                                 onCommittedEvent(event)
                             }
@@ -2616,6 +2724,17 @@ class AgentRunManager @Inject constructor(
     private suspend fun persistGoalNotice(sid: String, text: String) {
         sessionUseCase.touch(sid, messagePersistenceUseCase.nextTimestamp())
         messagePersistenceUseCase.persist(sid, MessageRole.ASSISTANT, text, isContextExcluded = true)
+    }
+
+    /**
+     * 外部宿主在 [AgentEvent.persisted] 上等的回调：只等这条消息自己的旁路写入任务，
+     * 不等本轮后续的工具结果；超时降级（写入仍继续），不会让事件循环永久挂住。
+     */
+    private fun afterAssistantCommitted(deferred: kotlinx.coroutines.CompletableDeferred<Unit>) {
+        scope.launch {
+            messagePersistenceUseCase.awaitQueued()
+            deferred.complete(Unit)
+        }
     }
 
     private fun roomTurnPersistence(sessionId: String): TurnPersistence = object : TurnPersistence {

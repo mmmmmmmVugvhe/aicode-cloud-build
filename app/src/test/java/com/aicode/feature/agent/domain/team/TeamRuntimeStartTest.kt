@@ -55,6 +55,26 @@ class TeamRuntimeStartTest {
     }
 
     @Test
+    fun ordinaryWorkspaceSubagentDoesNotBlockImmediateTeamDispatch() = runTest {
+        val fixture = Fixture()
+        val ordinary = "ordinary-subagent"
+        fixture.storedSessions[ordinary] = fixture.storedSessions.getValue(ROOT).copy(
+            id = ordinary,
+            parentId = ROOT,
+            subagentType = "subagent"
+        )
+        assertTrue(fixture.bus.tryActivateSession(ordinary))
+
+        val run = fixture.runtime.start(context(), GOAL, modules())
+
+        assertEquals(4, run.dispatchCount)
+        assertEquals(5, fixture.bus.activeCount)
+        assertTrue(run.tasks.all { it.activeSessionId != null })
+        fixture.bus.release(ordinary)
+        run.dispatchedSessionIds.forEach { fixture.bus.release(it) }
+    }
+
+    @Test
     fun absentTasksRetainCoordinatorPlanning() = runTest {
         val fixture = Fixture()
         val events = observe(fixture.bus)
@@ -556,7 +576,8 @@ class TeamRuntimeStartTest {
             runtime = TeamRuntime(
                 repository = repository, sessions = sessions, messages = mockk(), providers = providers,
                 bus = bus, backends = backends, fingerprints = fingerprints,
-                workspaces = workspaces, dispatchPreferences = preferences, notifications = notifications
+                workspaces = workspaces, dispatchPreferences = preferences, notifications = notifications,
+                fileVersions = com.aicode.feature.agent.domain.tool.FileVersionRegistry()
             )
         }
     }

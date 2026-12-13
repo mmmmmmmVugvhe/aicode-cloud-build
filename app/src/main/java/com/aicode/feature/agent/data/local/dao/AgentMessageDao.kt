@@ -27,7 +27,24 @@ interface AgentMessageDao {
      * getString 会抛 "Couldn't read row N, col 0 from CursorWindow"。
      */
     @Transaction
-    @Query("SELECT * FROM (SELECT * FROM agent_messages WHERE sessionId = :sessionId ORDER BY timestamp DESC LIMIT :limit) ORDER BY timestamp ASC")
+    @Query(
+        """
+        SELECT * FROM (
+            SELECT id, sessionId, role, content, timestamp,
+                   NULL AS toolCallsJson, NULL AS toolCallId,
+                   toolName, toolArgs, isError, reasoning,
+                   NULL AS signature, attachmentsJson,
+                   isCompacted, isContextSummary, isCompactionMarker,
+                   inputTokens, outputTokens, NULL AS thinkingBlocksJson,
+                   cachedInputTokens, isContextExcluded, compactedBySummaryId,
+                   ttfbMillis, durationMillis
+            FROM agent_messages
+            WHERE sessionId = :sessionId
+            ORDER BY timestamp DESC
+            LIMIT :limit
+        ) ORDER BY timestamp ASC
+        """
+    )
     fun getMessagesBySessionPaged(sessionId: String, limit: Int): Flow<List<AgentMessageEntity>>
 
     /** 一次性读取（非 Flow），用于跨请求重建上下文历史。 */
@@ -58,8 +75,25 @@ interface AgentMessageDao {
     @Query("DELETE FROM agent_messages WHERE sessionId = :sessionId")
     suspend fun deleteBySession(sessionId: String)
 
-    @Query("UPDATE agent_messages SET isCompacted = 1, compactedBySummaryId = :summaryId WHERE sessionId = :sessionId AND id IN (:headIds) AND isContextExcluded = 0")
-    suspend fun markMessagesCompactedByIds(sessionId: String, headIds: List<String>, summaryId: String)
+    @Query("SELECT * FROM agent_messages WHERE sessionId = :sessionId AND isCompacted = 0 AND isContextExcluded = 0 ORDER BY timestamp ASC, id ASC")
+    suspend fun getCompactionCandidates(sessionId: String): List<AgentMessageEntity>
+
+    @Query("UPDATE agent_messages SET isCompacted = 1, compactedBySummaryId = :summaryId WHERE sessionId = :sessionId AND id IN (:headIds) AND isCompacted = 0 AND isContextExcluded = 0")
+    suspend fun markMessagesCompactedByIds(sessionId: String, headIds: List<String>, summaryId: String): Int
+
+    /**
+     * 取回已被压缩归档的原始消息。压缩只打 isCompacted 标记、从不删除，
+     * 所以原文仍在此表；本查询是模型用 recall 工具回看细节的唯一入口。
+     * 限定 sessionId 防止跨会话读取。
+     */
+    @Query("SELECT * FROM agent_messages WHERE sessionId = :sessionId AND id IN (:ids) AND isCompacted = 1 AND isContextExcluded = 0")
+    suspend fun getArchivedMessagesByIds(sessionId: String, ids: List<String>): List<AgentMessageEntity>
+
+    /**
+     * 列出某会话已归档的消息（供索引/调试）。按时间正序，超量时取最近的 limit 条。
+     */
+    @Query("SELECT * FROM agent_messages WHERE sessionId = :sessionId AND isCompacted = 1 AND isContextExcluded = 0 ORDER BY timestamp ASC, id ASC LIMIT :limit")
+    suspend fun getArchivedMessages(sessionId: String, limit: Int): List<AgentMessageEntity>
 
     @Query("UPDATE chat_sessions SET lastInputTokens = 0 WHERE id = :sessionId")
     suspend fun resetLastInputTokens(sessionId: String)
@@ -69,10 +103,12 @@ interface AgentMessageDao {
         sessionId: String,
         headIds: List<String>,
         messages: List<AgentMessageEntity>,
-        summaryId: String
+        summaryId: String,
+        expectedHistory: List<AgentMessageEntity>
     ) {
-        headIds.chunked(900).forEach { ids ->
-            markMessagesCompactedByIds(sessionId, ids, summaryId)
+        check(getCompactionCandidates(sessionId) == expectedHistory) { "History changed while summarizing" }
+        for (ids in headIds.chunked(900)) {
+            check(markMessagesCompactedByIds(sessionId, ids, summaryId) == ids.size) { "Compaction candidates changed" }
         }
         insertAll(messages)
         resetLastInputTokens(sessionId)

@@ -57,9 +57,9 @@ class TeamProgressEstimatorTest {
         assertEquals("awaiting_decision", result.stage)
     }
 
-    @Test fun allTasksAcceptedStillReserveTimeForFinalReview() {
+    @Test fun allTasksAcceptedShowFullTaskProgressWhileAwaitingFinalReview() {
         val result = TeamProgressEstimator.estimate(run(listOf(task("one").copy(status = TeamTaskStatus.ACCEPTED))), now = 0)
-        assertEquals(90, result.progressPercent)
+        assertEquals(100, result.progressPercent)
         assertEquals("awaiting_final_review", result.stage)
         assertTrue(result.remainingLowerMs!! > 0)
     }

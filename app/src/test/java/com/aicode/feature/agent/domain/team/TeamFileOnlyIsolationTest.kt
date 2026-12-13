@@ -25,6 +25,30 @@ class TeamFileOnlyIsolationTest {
         assertNull(f.runtime.denial(tool, mapOf("path" to JsonPrimitive("/workspace/project/src/module-1/changed.kt")), workerContext))
     }
 
+    @Test fun nonTeamSessionKeepsOrdinaryDelegationWhileTeamRuns() = runTest {
+        val owner = TeamRuntimeStartTest()
+        val f = TeamRuntimeStartTest.Fixture()
+        f.runtime.start(owner.context(), "goal", listOf(owner.modules().first()))
+        val ordinary = "ordinary-session"
+        f.storedSessions[ordinary] = f.storedSessions.getValue(TeamRuntimeStartTest.ROOT).copy(
+            id = ordinary,
+            parentId = null,
+            subagentType = null
+        )
+        val ordinaryContext = owner.context(ordinary)
+
+        val task = mockk<AgentTool>()
+        every { task.name } returns "task"
+        assertNull(f.runtime.denial(task, emptyMap(), ordinaryContext))
+
+        val write = mockk<AgentTool>()
+        every { write.name } returns "writeFile"
+        assertNull(f.runtime.denial(write, emptyMap(), ordinaryContext))
+        f.run {
+            records.value.single().dispatchedSessionIds.forEach { bus.release(it) }
+        }
+    }
+
     @Test fun mixedPairedGroupRetainsWorkspaceIsolation() {
         val tasks = (1..4).map { i ->
             TeamTask("module-$i", "Module $i", "edit", writePaths = listOf("module-$i"), fileToolsOnly = i != 2)

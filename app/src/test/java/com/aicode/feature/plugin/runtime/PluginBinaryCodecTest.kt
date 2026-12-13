@@ -168,6 +168,27 @@ class PluginBinaryCodecTest {
     }
 
     @Test
+    fun encodeMeta_rejectsOversizedMetaBeforeSerializing() {
+        val meta = buildJsonObject { put("blob", "x".repeat(PluginBinaryCodec.MAX_META_BYTES + 1)) }
+        val error = runCatching { PluginBinaryCodec.encodeMeta(meta) }.exceptionOrNull()
+        assertTrue(error is PluginProcessException)
+        assertEquals("META_TOO_LARGE", (error as PluginProcessException).code)
+    }
+
+    @Test
+    fun encodeMeta_countsUtf8BytesForNonAscii() {
+        // 40 万汉字是 120 万 UTF-8 字节；按字符数估算只有 40 万，会漏判超限。
+        val meta = buildJsonObject { put("blob", "汉".repeat(400_000)) }
+        assertTrue(runCatching { PluginBinaryCodec.encodeMeta(meta) }.exceptionOrNull() is PluginProcessException)
+    }
+
+    @Test
+    fun encodeMeta_keepsMetaWithinLimit() {
+        val meta = buildJsonObject { put("blob", "x".repeat(64 * 1024)) }
+        assertTrue(PluginBinaryCodec.encodeMeta(meta).size <= PluginBinaryCodec.MAX_META_BYTES)
+    }
+
+    @Test
     fun decodeMeta_parsesJsonObjectAndRejectsNonObject() {
         assertTrue(PluginBinaryCodec.decodeMeta(ByteArray(0)).isEmpty())
         val parsed = PluginBinaryCodec.decodeMeta("""{"ok":true,"msg":"hi"}""".toByteArray())

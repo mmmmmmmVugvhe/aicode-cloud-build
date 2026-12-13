@@ -46,6 +46,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import com.aicode.feature.agent.domain.team.TeamStatus
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -754,11 +755,13 @@ fun AIChatPanel(
     val teamRuns by viewModel.teamRuns.collectAsStateWithLifecycle()
     val teamDispatchMode by viewModel.teamDispatchMode.collectAsStateWithLifecycle()
     val teamCustomization by viewModel.teamCustomization.collectAsStateWithLifecycle()
+    val teamEnabled by viewModel.teamEnabled.collectAsStateWithLifecycle()
     val teamControlError by viewModel.teamControlError.collectAsStateWithLifecycle()
     val activeExternalSession by viewModel.activeExternalSession.collectAsStateWithLifecycle()
     val currentTeam = remember(teamRuns, currentSessionId, activeExternalSession) {
         if (activeExternalSession == null) findTeamForSession(teamRuns, currentSessionId) else null
     }
+    val displayTeam = currentTeam
     // 工具卡片入场调度：只排本次浏览期间新追加到尾部的 TOOL 消息，逐个错开淡入。
     // 换会话时调度器重建，新会话的存量消息不入场。
     val entryScheduler = remember(currentSessionId) { MessageEntryScheduler() }
@@ -1877,9 +1880,8 @@ fun AIChatPanel(
                 }
             }
 
-            val showTeamDispatchSelector = activeExternalSession == null && currentSession?.parentId == null &&
-                activeProvider?.id == TeamExecutionPolicy.PROVIDER_ID
-            if (showTeamDispatchSelector || currentTeam != null) {
+            val showTeamDispatchSelector = activeExternalSession == null && currentSession?.parentId == null
+            if (showTeamDispatchSelector) {
                 // Measure the input before allocating the remaining height to team controls.
                 Column(
                     modifier = Modifier
@@ -1895,14 +1897,18 @@ fun AIChatPanel(
                                 availableModels = activeProvider?.models.orEmpty(),
                                 onModeSelected = viewModel::setTeamDispatchMode,
                                 onCustomizationChanged = viewModel::setTeamCustomization,
+                                teamEnabled = teamEnabled,
+                                onTeamEnabledChange = viewModel::setTeamEnabled,
                                 forceCollapse = pendingPermission != null || pendingQuestion != null ||
                                     planApproval != null || imeVisible,
                                 modifier = Modifier.padding(horizontal = Spacing.lg, vertical = Spacing.xs)
                             )
                         }
                     }
+                }
+            }
 
-            currentTeam?.let { team ->
+            displayTeam?.let { team ->
                 val teamSessionIds = remember(team) {
                     buildSet {
                         add(team.coordinatorSessionId)
@@ -1927,7 +1933,7 @@ fun AIChatPanel(
                 val teamSessionsById = remember(rootSessions, subSessions) {
                     (rootSessions + subSessions.values.flatten()).associateBy { it.id }
                 }
-                TeamDashboard(
+                TeamDashboardV3(
                     team = team,
                     currentSessionId = currentSessionId,
                     sessionsById = teamSessionsById,
@@ -1947,6 +1953,16 @@ fun AIChatPanel(
                         .graphicsLayer { alpha = floatingPanelAlpha }
                 )
             }
+
+            val backgroundTeam = teamRuns.firstOrNull {
+                it.id != displayTeam?.id && (it.status == TeamStatus.RUNNING || it.status == TeamStatus.PAUSED)
+            }
+            if (backgroundTeam != null) {
+                TextButton(
+                    onClick = { viewModel.selectSession(backgroundTeam.rootSessionId) },
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text("其他会话团队运行中：${backgroundTeam.goal.take(24)}")
                 }
             }
 

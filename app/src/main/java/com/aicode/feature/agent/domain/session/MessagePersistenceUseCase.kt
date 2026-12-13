@@ -3,14 +3,22 @@ package com.aicode.feature.agent.domain.session
 import com.aicode.feature.agent.data.local.dao.AgentMessageDao
 import com.aicode.feature.agent.data.local.database.AgentDatabase
 import com.aicode.feature.agent.data.local.entity.AgentMessageEntity
+import com.aicode.core.util.FileLogger
 import com.aicode.feature.agent.domain.model.AgentMessage
 import com.aicode.feature.agent.domain.model.CONTEXT_COMPACTION_MARKER
 import com.aicode.feature.agent.domain.model.CONTEXT_SUMMARY_LEGACY_PREFIX
 import com.aicode.feature.agent.domain.tool.ToolCall
 import com.aicode.feature.agent.presentation.AgentAttachment
 import com.aicode.feature.agent.presentation.MessageRole
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
@@ -29,6 +37,19 @@ class MessagePersistenceUseCase @Inject constructor(
      *  作为 [buildHistory] 缓存的失效信号。InvalidationTracker 监听表级变更，覆盖所有 DAO 写入。 */
     private val dbVersion = java.util.concurrent.atomic.AtomicLong(0)
     private val historyCache = HashMap<String, HistoryEntry>()
+
+    /**
+     * 旁路落库队列：agent 的关键路径（模型调用、工具批）不该等 Room 往返。
+     *
+     * 单线程串行执行器 + 队列尾指针两件事一起提供：
+     * 1. 串行：所有异步落库按 [enqueue] 调用顺序执行，不会出现工具结果先于它的 assistant 声明落库；
+     * 2. 队列尾指针：调用方需要「某条消息之前的历史都已可见」时，[awaitQueued] 只需等那一刻的队尾，
+     *    而不是等之后才入队的消息。
+     * 每个任务各自捕获异常并记录，一个失败不会中断队列，也不会取消调用方的 Job。
+     */
+    private val writeJob = SupervisorJob()
+    private val writeQueue = CoroutineScope(writeJob + Dispatchers.IO.limitedParallelism(1))
+    private val writeTail = java.util.concurrent.atomic.AtomicReference<Job?>(null)
 
     private class HistoryEntry(
         val version: Long,
@@ -101,7 +122,9 @@ class MessagePersistenceUseCase @Inject constructor(
         outputTokens: Int = 0,
         cachedInputTokens: Int = 0,
         isCompacted: Boolean = false,
-        isContextExcluded: Boolean = false
+        isContextExcluded: Boolean = false,
+        ttfbMillis: Int? = null,
+        durationMillis: Int? = null
     ) {
         agentMessageDao.insert(
             AgentMessageEntity(
@@ -123,7 +146,9 @@ class MessagePersistenceUseCase @Inject constructor(
                 outputTokens = outputTokens,
                 cachedInputTokens = cachedInputTokens,
                 isCompacted = isCompacted,
-                isContextExcluded = isContextExcluded
+                isContextExcluded = isContextExcluded,
+                ttfbMillis = ttfbMillis,
+                durationMillis = durationMillis
             )
         )
     }
@@ -136,6 +161,8 @@ class MessagePersistenceUseCase @Inject constructor(
     }
 
     suspend fun rewindConversation(sessionId: String, cutoff: Long) {
+        // 先等已入队的异步写入落地，保证删除的是最新的行集合，而不是删完又被队列补写回来。
+        awaitQueued()
         agentMessageDao.rewindConversation(sessionId, cutoff)
         invalidateHistory(sessionId)
     }
@@ -144,7 +171,96 @@ class MessagePersistenceUseCase @Inject constructor(
         agentMessageDao.updateMessageContent(messageId, sanitizeContent(newContent))
     }
 
+    /**
+     * 把一次落库排进旁路队列并立即返回它的 Job（调用方不等待，只持有 Job）。
+     * 顺序与调用顺序一致；失败只记录日志，不影响后续任务，也不会传播到调用方。
+     */
+    fun enqueue(
+        sessionId: String,
+        role: MessageRole,
+        content: String,
+        id: String = UUID.randomUUID().toString(),
+        toolCalls: List<ToolCall> = emptyList(),
+        toolCallId: String? = null,
+        toolName: String? = null,
+        toolArgs: String? = null,
+        isError: Boolean = false,
+        reasoning: String? = null,
+        signature: String? = null,
+        thinkingBlocksJson: String? = null,
+        attachments: List<AgentAttachment> = emptyList(),
+        inputTokens: Int = 0,
+        outputTokens: Int = 0,
+        cachedInputTokens: Int = 0,
+        ttfbMillis: Int? = null,
+        durationMillis: Int? = null
+    ): Job {
+        // 时间戳在这里同步取：与同步 persist 共用同一条单调序列，混用时也不会乱序。
+        val timestamp = nextTimestamp()
+        val job = writeQueue.launch(start = CoroutineStart.LAZY) {
+            try {
+                agentMessageDao.insert(
+                    AgentMessageEntity(
+                        id = id,
+                        sessionId = sessionId,
+                        role = role.name,
+                        content = sanitizeContent(content),
+                        timestamp = timestamp,
+                        toolCallsJson = if (toolCalls.isNotEmpty()) capBytes(json.encodeToString(toolCalls), MAX_SNAPSHOT_BYTES) else null,
+                        toolCallId = toolCallId,
+                        toolName = toolName,
+                        toolArgs = toolArgs?.let { capBytes(it, MAX_TOOL_ARGS_BYTES) },
+                        isError = isError,
+                        reasoning = reasoning?.let { sanitizeContent(it) },
+                        signature = signature?.let { capBytes(it, MAX_SNAPSHOT_BYTES) },
+                        thinkingBlocksJson = thinkingBlocksJson?.let { capBytes(it, MAX_SNAPSHOT_BYTES) },
+                        attachmentsJson = if (attachments.isNotEmpty()) capBytes(json.encodeToString(attachments), MAX_ATTACHMENTS_BYTES) else null,
+                        inputTokens = inputTokens,
+                        outputTokens = outputTokens,
+                        cachedInputTokens = cachedInputTokens,
+                        ttfbMillis = ttfbMillis,
+                        durationMillis = durationMillis
+                    )
+                )
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                FileLogger.e(TAG, "异步落库失败: session=$sessionId role=$role id=$id", error)
+            }
+        }
+        // CAS 循环：并发 enqueue 时也不能让尾指针停留在更早的任务上。LAZY 保证先挂上尾指针再启动，
+        // 单线程串行保证 body 严格按 enqueue 顺序执行。
+        while (true) {
+            val prev = writeTail.get()
+            if (!writeTail.compareAndSet(prev, job)) continue
+            if (prev != null) prev.invokeOnCompletion { job.start() } else job.start()
+            break
+        }
+        return job
+    }
+
+    /**
+     * 等待「此刻之前已入队」的写入全部落地；超时则放弃等待并记录，让调用方回到模型请求，
+     * 队列里的任务不受影响会继续执行。
+     */
+    suspend fun awaitQueued(timeoutMs: Long = WRITE_DRAIN_TIMEOUT_MS) {
+        val tail = writeTail.get() ?: return
+        val completed = withTimeoutOrNull(timeoutMs) { tail.join(); true }
+        if (completed == null) {
+            FileLogger.w(TAG, "异步落库等待超时 ${timeoutMs}ms，继续后续流程（写入仍在后台执行）")
+        }
+    }
+
+    /** 进程/宿主退出前调用：有限时长内尽量把已入队写入执行完。 */
+    suspend fun drainWrites(timeoutMs: Long = WRITE_DRAIN_TIMEOUT_MS) {
+        awaitQueued(timeoutMs)
+    }
+
     companion object {
+        private const val TAG = "MessagePersistence"
+        /** 异步落库等待上限：正常单条消息落到本地 SQLite 远低于此值，只用于兜底异常阻塞。 */
+        const val WRITE_DRAIN_TIMEOUT_MS = 3_000L
+
         /**
          * 单条消息各文本字段的持久化上限（UTF-8 字节数）。远小于 SQLite CursorWindow 单窗口约 2MB
          * 的硬限制，防止超大内容撑爆数据行导致读取消息时崩溃。

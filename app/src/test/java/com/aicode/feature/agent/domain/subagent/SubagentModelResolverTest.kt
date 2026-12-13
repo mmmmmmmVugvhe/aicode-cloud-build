@@ -38,6 +38,28 @@ class SubagentModelResolverTest {
     )
 
     @Test
+    fun readOnlyDefinitionDefaultsToLightTier() {
+        val definition = AgentDefinition(
+            name = "explore",
+            description = "read only",
+            allowedTools = listOf("readFile", "search", "list"),
+            prompt = ""
+        )
+        assertEquals(SubagentModelTier.LIGHT, SubagentModelResolver.defaultTier(definition))
+    }
+
+    @Test
+    fun mutatingDefinitionDefaultsToStandardTier() {
+        val definition = AgentDefinition(
+            name = "worker",
+            description = "can edit",
+            allowedTools = listOf("readFile", "editFile"),
+            prompt = ""
+        )
+        assertEquals(SubagentModelTier.STANDARD, SubagentModelResolver.defaultTier(definition))
+    }
+
+    @Test
     fun noTierRequested_inheritsParent() {
         val resolved = resolve(null)
 

@@ -22,7 +22,14 @@ class SubAgentEventBusTest {
     fun eventsAreQueuedBeforeCollectorStartsWithoutDroppingLifecycleMessages() = runBlocking {
         val bus = SubAgentEventBus()
         repeat(512) { index ->
-            bus.emit(SubAgentEvent("sub", "parent", SubAgentEventType.PROGRESS, index.toString()))
+            bus.emit(
+                SubAgentEvent(
+                    subSessionId = "sub",
+                    parentSessionId = "parent",
+                    type = SubAgentEventType.PROGRESS,
+                    detail = index.toString()
+                )
+            )
         }
         val received = withTimeout(2000) { bus.events.take(512).toList() }
         assertEquals((0 until 512).map(Int::toString), received.map { it.detail })
@@ -33,8 +40,8 @@ class SubAgentEventBusTest {
     )
 
     @Test
-    fun globalRunningLimit_isSixteen() {
-        assertEquals(16, SubAgentEventBus.MAX_RUNNING)
+    fun globalRunningLimit_isThirty() {
+        assertEquals(30, SubAgentEventBus.MAX_RUNNING)
     }
 
     @Test
@@ -70,10 +77,11 @@ class SubAgentEventBusTest {
     @Test
     fun concurrentNotificationContinuationsShareTheGlobalLimit() {
         val bus = SubAgentEventBus()
+        val contenders = SubAgentEventBus.MAX_RUNNING + 2
         val start = CountDownLatch(1)
-        val done = CountDownLatch(32)
+        val done = CountDownLatch(contenders)
         val successful = AtomicInteger()
-        val threads = (1..32).map { index ->
+        val threads = (1..contenders).map { index ->
             Thread {
                 try {
                     start.await()
@@ -209,10 +217,13 @@ class SubAgentEventBusTest {
         assertEquals(3, bus.activeCount)
         assertTrue("3 预留 + 12 再要 = 15，应允许", bus.tryReserveSlots(12))
         assertEquals(15, bus.activeCount)
-        assertTrue("15 个已预留 + 1 再要 = 16，应允许", bus.tryReserveSlots(1))
-        assertEquals(16, bus.activeCount)
-        assertFalse("16 个已预留 + 1 再要 = 17，应拒绝", bus.tryReserveSlots(1))
-        assertEquals(16, bus.activeCount)
+        assertTrue(
+            "15 个已预留 + 15 再要 = 30（上限），应允许",
+            bus.tryReserveSlots(SubAgentEventBus.MAX_RUNNING - 15)
+        )
+        assertEquals(SubAgentEventBus.MAX_RUNNING, bus.activeCount)
+        assertFalse("30 个已预留 + 1 再要 = 31，应拒绝", bus.tryReserveSlots(1))
+        assertEquals(SubAgentEventBus.MAX_RUNNING, bus.activeCount)
     }
 
     @Test
@@ -255,24 +266,32 @@ class SubAgentEventBusTest {
     @Test
     fun activeSessionsAndReservations_shareOneGlobalLimitAcrossParents() {
         val bus = SubAgentEventBus()
-        assertTrue(bus.tryReserveSlots(8))
-        repeat(8) { spawn(bus, "first-$it", parentId = "first-parent") }
-        assertTrue(bus.tryReserveSlots(8))
+        val firstParent = SubAgentEventBus.MAX_RUNNING / 2
+        val secondParent = SubAgentEventBus.MAX_RUNNING - firstParent
+        assertTrue(bus.tryReserveSlots(firstParent))
+        repeat(firstParent) { spawn(bus, "first-$it", parentId = "first-parent") }
+        assertTrue(bus.tryReserveSlots(secondParent))
 
-        assertEquals(8, bus.activeSubSessionIds.value.size)
-        assertEquals(16, bus.activeCount)
+        assertEquals(firstParent, bus.activeSubSessionIds.value.size)
+        assertEquals(SubAgentEventBus.MAX_RUNNING, bus.activeCount)
         assertTrue(bus.isFull)
         assertFalse(bus.tryReserveSlots(1))
-        repeat(8) { spawn(bus, "second-$it", parentId = "second-parent") }
-        assertEquals(16, bus.activeSubSessionIds.value.size)
-        assertEquals(16, bus.activeCount)
+        repeat(secondParent) { spawn(bus, "second-$it", parentId = "second-parent") }
+        assertEquals(SubAgentEventBus.MAX_RUNNING, bus.activeSubSessionIds.value.size)
+        assertEquals(SubAgentEventBus.MAX_RUNNING, bus.activeCount)
 
-        bus.emit(SubAgentEvent("first-0", "first-parent", SubAgentEventType.COMPLETED))
+        bus.emit(
+            SubAgentEvent(
+                subSessionId = "first-0",
+                parentSessionId = "first-parent",
+                type = SubAgentEventType.COMPLETED
+            )
+        )
         assertFalse(bus.isFull)
-        assertEquals(15, bus.activeCount)
+        assertEquals(SubAgentEventBus.MAX_RUNNING - 1, bus.activeCount)
         assertTrue(bus.tryReserveSlots(1))
         spawn(bus, "replacement", parentId = "second-parent")
-        assertEquals(16, bus.activeCount)
+        assertEquals(SubAgentEventBus.MAX_RUNNING, bus.activeCount)
         assertTrue(bus.isFull)
         assertFalse(bus.tryReserveSlots(1))
     }
@@ -282,9 +301,10 @@ class SubAgentEventBusTest {
     fun reserve_concurrentRequestsDoNotOversubscribe() {
         val bus = SubAgentEventBus()
         val acquired = AtomicInteger()
-        val ready = CountDownLatch(20)
+        val contenders = SubAgentEventBus.MAX_RUNNING + 4
+        val ready = CountDownLatch(contenders)
         val start = CountDownLatch(1)
-        val threads = (1..20).map {
+        val threads = (1..contenders).map {
             Thread {
                 ready.countDown()
                 start.await()
@@ -300,8 +320,12 @@ class SubAgentEventBusTest {
         }
 
         assertTrue("所有抢槽线程应及时结束", threads.none { it.isAlive })
-        assertEquals("并发下恰好只有 16 个线程能占住名额", 16, acquired.get())
-        assertEquals(16, bus.activeCount)
+        assertEquals(
+            "并发下恰好只有 ${SubAgentEventBus.MAX_RUNNING} 个线程能占住名额",
+            SubAgentEventBus.MAX_RUNNING,
+            acquired.get()
+        )
+        assertEquals(SubAgentEventBus.MAX_RUNNING, bus.activeCount)
         assertTrue(bus.isFull)
         assertFalse(bus.tryReserveSlots(1))
     }

@@ -28,6 +28,38 @@ class TeamWorkspaceConcurrencyTest {
         assertTrue(TeamWorkspaceConcurrency.conflicts(task("b", true), run(reviewer)))
     }
 
+    @Test
+    fun perTaskReviewerWaitsForOtherTeamWritersRegardlessOfWhichStartsFirst() {
+        val reviewer = task("review", true, status = TeamTaskStatus.AWAITING_REVIEW)
+            .copy(reviewSessionId = "review-session")
+        val writer = task("writer", true)
+
+        assertTrue(TeamWorkspaceConcurrency.conflicts(reviewer, run(writer), reviewing = true))
+        assertTrue(TeamWorkspaceConcurrency.conflicts(writer, run(reviewer)))
+    }
+
+    @Test
+    fun perTaskReviewerCanReadAlongsideFinalReview() {
+        val reviewer = task("review", true, status = TeamTaskStatus.AWAITING_REVIEW)
+        assertFalse(TeamWorkspaceConcurrency.conflicts(reviewer, run(finalReview = true), reviewing = true))
+    }
+
+    @Test
+    fun waitingStateReportsReviewerBlockedByAnotherTeamsWriter() {
+        val workspace = "/workspace/project"
+        val candidate = run(
+            task("review", true, active = false, status = TeamTaskStatus.AWAITING_REVIEW)
+        ).copy(id = "review-team", workspacePath = workspace, backendInstanceId = "backend")
+        val writer = run(task("writer", true)).copy(
+            id = "writer-team", workspacePath = workspace, backendInstanceId = "backend"
+        )
+
+        val wait = TeamSchedulingState.waitingTasks(candidate, listOf(candidate, writer)).single()
+        assertEquals("review", wait.taskId)
+        assertEquals("writer-team", wait.blockingTeamId)
+        assertEquals("writer", wait.blockingTaskId)
+    }
+
     private fun task(
         id: String,
         write: Boolean,

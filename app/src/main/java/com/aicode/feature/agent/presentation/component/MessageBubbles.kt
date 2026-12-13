@@ -96,7 +96,9 @@ private data class AgentTurn(
 internal data class TurnUsage(
     val inputTokens: Int = 0,
     val outputTokens: Int = 0,
-    val cachedInputTokens: Int = 0
+    val cachedInputTokens: Int = 0,
+    /** 轮内所有调用「总耗时 − 首字延迟」之和（ms）：纯生成时间，吞吐的分母。 */
+    val generationMillis: Long = 0
 )
 
 /**
@@ -167,7 +169,11 @@ internal fun computeTurnUsage(
     turn.endMessage.id to TurnUsage(
         inputTokens = turn.assistantMessages.sumOf { it.inputTokens },
         outputTokens = turn.assistantMessages.sumOf { it.outputTokens },
-        cachedInputTokens = turn.assistantMessages.sumOf { it.cachedInputTokens }
+        cachedInputTokens = turn.assistantMessages.sumOf { it.cachedInputTokens },
+        generationMillis = turn.assistantMessages.sumOf { msg ->
+            val total = msg.durationMillis ?: return@sumOf 0L
+            (total - (msg.ttfbMillis ?: 0)).coerceAtLeast(0).toLong()
+        }
     )
 }
 
@@ -193,6 +199,16 @@ internal fun formatCacheHitRate(inputTokens: Int, cachedInputTokens: Int): Strin
     if (inputTokens <= 0 || cachedInputTokens <= 0) return null
     val rate = (cachedInputTokens * 100.0 / inputTokens).coerceAtMost(100.0)
     return "${rate.roundToInt()}%"
+}
+
+/**
+ * 单轮吞吐：输出 tokens ÷ 纯生成时间（各次调用「总耗时 − 首字延迟」之和）。
+ * 无输出或无计时（旧消息、未走流式计时的调用）时返回 null，不占位。
+ */
+internal fun formatThroughput(outputTokens: Int, generationMillis: Long): String? {
+    if (outputTokens <= 0 || generationMillis <= 0) return null
+    val rate = outputTokens * 1000.0 / generationMillis
+    return "${rate.roundToInt()} tok/s"
 }
 
 @Composable
@@ -410,7 +426,9 @@ internal fun AgentMessageItem(
                     formatCacheHitRate(it.inputTokens, it.cachedInputTokens)
                 }
                 val durationText = taskDurationMs?.let { formatTaskDuration(it) }
-                val hasMeta = isUser || tokenStats != null || cacheHitRate != null || durationText != null
+                val throughputText = turnUsage?.let { formatThroughput(it.outputTokens, it.generationMillis) }
+                val hasMeta = isUser || tokenStats != null || cacheHitRate != null || durationText != null ||
+                    throughputText != null
                 val actionsVisible = isUser || showActions
                 if ((hasContent || hasAttachments) && message.role != MessageRole.TOOL && isChunkFooter &&
                     (actionsVisible || hasMeta)
@@ -456,6 +474,11 @@ internal fun AgentMessageItem(
                         if (tokenStats != null) {
                             if (emitted) Spacer(Modifier.width(Spacing.sm))
                             ChatMetaText(text = tokenStats)
+                            emitted = true
+                        }
+                        if (throughputText != null) {
+                            if (emitted) Spacer(Modifier.width(Spacing.sm))
+                            ChatMetaText(text = throughputText)
                             emitted = true
                         }
                         if (cacheHitRate != null) {

@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -24,6 +25,7 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -86,7 +88,9 @@ internal fun TeamDispatchModeSelector(
     onModeSelected: (TeamDispatchMode) -> Unit,
     onCustomizationChanged: (TeamCustomization) -> Unit,
     modifier: Modifier = Modifier,
-    forceCollapse: Boolean = false
+    forceCollapse: Boolean = false,
+    teamEnabled: Boolean = false,
+    onTeamEnabledChange: (Boolean) -> Unit = {}
 ) {
     var expanded by rememberSaveable { mutableStateOf(false) }
     var showSettings by rememberSaveable { mutableStateOf(false) }
@@ -96,8 +100,11 @@ internal fun TeamDispatchModeSelector(
         stringResource(R.string.team_compact_dispatch_custom, parallelism)
     } else {
         stringResource(
-            if (mode == TeamDispatchMode.DIRECT_FOUR) R.string.team_compact_dispatch_direct
-            else R.string.team_compact_dispatch_paired
+            when (mode) {
+                TeamDispatchMode.DIRECT_FOUR -> R.string.team_compact_dispatch_direct
+                TeamDispatchMode.DIRECT_EIGHT -> R.string.team_compact_dispatch_direct_eight
+                TeamDispatchMode.PAIRED_TWO -> R.string.team_compact_dispatch_paired
+            }
         )
     }
 
@@ -119,7 +126,7 @@ internal fun TeamDispatchModeSelector(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = stringResource(R.string.team_compact_dispatch_summary, summary),
+                    text = stringResource(R.string.team_compact_dispatch_settings_summary, summary),
                     style = MaterialTheme.typography.labelMedium,
                     modifier = Modifier.weight(1f),
                     maxLines = 2,
@@ -136,9 +143,33 @@ internal fun TeamDispatchModeSelector(
             }
             AnimatedVisibility(visible = effectiveExpanded) {
                 Column(
-                    modifier = Modifier.padding(horizontal = Spacing.md).padding(bottom = Spacing.sm),
+                    modifier = Modifier.padding(horizontal = Spacing.md).padding(bottom = Spacing.sm)
+                        .heightIn(max = 430.dp)
+                        .verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(Spacing.xs)
                 ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                text = stringResource(R.string.team_enabled_title),
+                                style = MaterialTheme.typography.labelLarge
+                            )
+                            Text(
+                                text = stringResource(
+                                    if (teamEnabled) R.string.team_enabled_on_hint else R.string.team_enabled_off_hint
+                                ),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Switch(
+                            checked = teamEnabled,
+                            onCheckedChange = onTeamEnabledChange
+                        )
+                    }
                     Text(
                         text = stringResource(R.string.team_dispatch_mode_title),
                         style = MaterialTheme.typography.labelLarge
@@ -148,6 +179,11 @@ internal fun TeamDispatchModeSelector(
                             selected = parallelism == null && mode == TeamDispatchMode.DIRECT_FOUR,
                             onClick = { onModeSelected(TeamDispatchMode.DIRECT_FOUR) },
                             label = { Text(stringResource(R.string.team_dispatch_mode_direct_four)) }
+                        )
+                        FilterChip(
+                            selected = parallelism == null && mode == TeamDispatchMode.DIRECT_EIGHT,
+                            onClick = { onModeSelected(TeamDispatchMode.DIRECT_EIGHT) },
+                            label = { Text(stringResource(R.string.team_dispatch_mode_direct_eight)) }
                         )
                         FilterChip(
                             selected = parallelism == null && mode == TeamDispatchMode.PAIRED_TWO,
@@ -163,8 +199,11 @@ internal fun TeamDispatchModeSelector(
                             stringResource(R.string.team_customization_parallelism_hint, parallelism)
                         } else {
                             stringResource(
-                                if (mode == TeamDispatchMode.DIRECT_FOUR) R.string.team_dispatch_mode_direct_hint
-                                else R.string.team_dispatch_mode_paired_hint
+                                when (mode) {
+                                    TeamDispatchMode.DIRECT_FOUR -> R.string.team_dispatch_mode_direct_hint
+                                    TeamDispatchMode.DIRECT_EIGHT -> R.string.team_dispatch_mode_direct_eight_hint
+                                    TeamDispatchMode.PAIRED_TWO -> R.string.team_dispatch_mode_paired_hint
+                                }
                             )
                         },
                         style = MaterialTheme.typography.bodySmall,
@@ -239,7 +278,7 @@ private fun TeamCustomizationDialog(
                             Text(stringResource(R.string.team_customization_parallelism_default, mode.maxWorkers))
                         }
                     )
-                    (1..6).forEach { count ->
+                    (1..8).forEach { count ->
                         FilterChip(
                             selected = parallelism == count,
                             onClick = { parallelism = count },
@@ -391,6 +430,11 @@ internal fun TeamDashboard(
     LaunchedEffect(effectiveExpanded) { onExpandedChange(effectiveExpanded) }
     val isTerminal = team.status == TeamStatus.COMPLETED || team.status == TeamStatus.STOPPED
     var collapsedForTerminal by rememberSaveable(team.id) { mutableStateOf(false) }
+    // 完成/已停止都不留在对话里：任务全部验收或用户停止后自动移除团队卡片。
+    LaunchedEffect(team.id, team.status) {
+        if (team.status == TeamStatus.COMPLETED || team.status == TeamStatus.STOPPED) onDismiss(team.id)
+    }
+    if (team.status == TeamStatus.COMPLETED || team.status == TeamStatus.STOPPED) return
     // 进入终态时只折叠一次，避免任务列表霸屏；用户随后手动展开不再被覆盖。
     LaunchedEffect(team.status) {
         if (isTerminal && !collapsedForTerminal) {
@@ -420,7 +464,14 @@ internal fun TeamDashboard(
         (team.status == TeamStatus.PAUSED || team.status == TeamStatus.STOPPED) && !teamIsSettling
     val canStop = team.status == TeamStatus.RUNNING || team.status == TeamStatus.PAUSED
     val waitingTasks = remember(team, history) { TeamSchedulingState.waitingTasks(team, history) }
-    val progress = remember(team, history, waitingTasks) {
+    var progressTick by remember(team.id) { mutableStateOf(0L) }
+    LaunchedEffect(team.id, team.status) {
+        while (true) {
+            delay(1_000)
+            progressTick++
+        }
+    }
+    val progress = remember(team, history, waitingTasks, progressTick) {
         TeamProgressEstimator.estimate(team, history = history, schedulingBlocked = waitingTasks.isNotEmpty())
     }
     val waitingForAnotherTeam = waitingTasks.isNotEmpty() && runningWorkers == 0 && !isRunning(team.coordinatorSessionId)
@@ -541,6 +592,7 @@ internal fun TeamDashboard(
                                 stringResource(
                                     when (team.dispatchMode) {
                                         TeamDispatchMode.DIRECT_FOUR -> R.string.team_dispatch_mode_run_direct
+                                        TeamDispatchMode.DIRECT_EIGHT -> R.string.team_dispatch_mode_run_direct_eight
                                         TeamDispatchMode.PAIRED_TWO -> R.string.team_dispatch_mode_run_paired
                                         null -> R.string.team_dispatch_mode_run_legacy
                                     }
@@ -969,6 +1021,7 @@ private fun taskProgressFallbackLabel(status: TeamTaskStatus): Int = when (statu
     TeamTaskStatus.ACCEPTED -> R.string.team_workflow_task_progress_accepted
     TeamTaskStatus.FAILED -> R.string.team_workflow_task_progress_failed
     TeamTaskStatus.BLOCKED -> R.string.team_workflow_task_progress_blocked
+    TeamTaskStatus.CANCELLED -> R.string.team_workflow_task_progress_cancelled
 }
 
 @Composable
@@ -1037,6 +1090,7 @@ private fun taskStatusLabel(status: TeamTaskStatus): Int = when (status) {
     TeamTaskStatus.ACCEPTED -> R.string.team_workflow_task_accepted
     TeamTaskStatus.FAILED -> R.string.team_workflow_task_failed
     TeamTaskStatus.BLOCKED -> R.string.team_workflow_task_blocked
+    TeamTaskStatus.CANCELLED -> R.string.team_workflow_task_cancelled
 }
 
 @StringRes
@@ -1070,4 +1124,5 @@ private fun taskStatusColor(status: TeamTaskStatus): Color = when (status) {
     TeamTaskStatus.ACCEPTED -> MaterialTheme.semanticColors.success
     TeamTaskStatus.FAILED -> MaterialTheme.colorScheme.error
     TeamTaskStatus.BLOCKED -> MaterialTheme.semanticColors.warning
+    TeamTaskStatus.CANCELLED -> MaterialTheme.colorScheme.onSurfaceVariant
 }

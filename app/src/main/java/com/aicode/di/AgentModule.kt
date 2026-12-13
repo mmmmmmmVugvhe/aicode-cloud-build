@@ -91,6 +91,7 @@ import com.aicode.feature.agent.domain.session.MessagePersistenceUseCase
 import com.aicode.feature.agent.domain.session.SessionUseCase
 import com.aicode.feature.agent.domain.tool.mcp.ManageMcpTool
 import com.aicode.feature.agent.domain.tool.memory.MemoryTool
+import com.aicode.feature.agent.domain.tool.memory.RecallTool
 import com.aicode.feature.agent.domain.tool.mode.PlanApprovalManager
 import com.aicode.feature.agent.domain.tool.mode.PlanModeTool
 import com.aicode.feature.agent.domain.tool.goal.GoalStatusTool
@@ -390,7 +391,8 @@ object AgentModule {
         taskTool: TaskTool,
         teamTool: TeamTool,
         messageParentTool: MessageParentTool,
-        browserTool: BrowserTool
+        browserTool: BrowserTool,
+        recallTool: RecallTool
     ): ToolRegistry {
         return ToolRegistry().apply {
             register("readFile", readFileTool)
@@ -417,6 +419,7 @@ object AgentModule {
             register("team", teamTool)
             register("messageParent", messageParentTool)
             register("browser", browserTool)
+            register("recall", recallTool)
         }
     }
 

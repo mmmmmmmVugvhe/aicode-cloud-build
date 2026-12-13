@@ -3,6 +3,8 @@ package com.aicode.feature.agent.domain.tool.subagent
 import android.content.Context
 import com.aicode.R
 import com.aicode.core.util.FileLogger
+import com.aicode.feature.workspace.domain.TeamSandboxManager
+import java.io.File
 import dagger.hilt.android.qualifiers.ApplicationContext
 import com.aicode.feature.agent.data.local.dao.AgentMessageDao
 import com.aicode.feature.agent.data.local.dao.ChatSessionDao
@@ -43,6 +45,8 @@ import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import javax.inject.Inject
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.booleanOrNull
 
 /**
  * 子代理工具 `task`：统一管理子代理的生命周期。
@@ -63,6 +67,7 @@ import javax.inject.Inject
  * 由定义决定该子会话的模型、工具集与系统提示词；省略则用继承父会话模型的默认通用子代理。
  */
 class TaskTool @Inject constructor(
+    private val teamSandboxManager: com.aicode.feature.workspace.domain.TeamSandboxManager,
     private val sessionUseCase: SessionUseCase,
     private val chatSessionDao: ChatSessionDao,
     private val agentMessageDao: AgentMessageDao,
@@ -93,7 +98,7 @@ class TaskTool @Inject constructor(
         }
     }
 
-    override val description = "把可独立并行的有界工作交给子代理（代码库探索/调研/批量定位/独立模块修改/独立验证），比主代理串行处理更快。**触发条件：任务涉及 ≥2 个彼此独立、边界清晰的模块或工作流时，本轮应优先实际调用 task 创建 1–2 个子任务，再并行推进主线**；简单、紧密耦合或强依赖的任务自己完成，不要只口头宣布分工。最小创建示例：{\"action\":\"create\",\"description\":\"短标题\",\"prompt\":\"目标/边界/交付标准\"}；用 tasks 数组可一次建多个。子代理有独立上下文，按所选代理的工具集工作，不能嵌套创建；全局最多同时运行 16 个（所有会话共享名额）。任务完成会通知主会话，无需轮询；运行中也可能主动发消息，用 send 可追加指令或继续追问。read/list 的 completed 只表示本轮流程结束，是否达成目标须核对 lastOutput；failed、stopped、unknown 不得当成成功。手动继续会启动新一轮，可用 startedAt/finishedAt 区分。创建时可用 tier 选档（light 只读探索/机械活 · standard 单文件修改/常规修复 · strong 跨模块重构/疑难排查），档位可用性取决于用户配置，未配置则继承。"
+    override val description = "把可独立并行的有界工作交给子代理（代码库探索/调研/批量定位/独立模块修改/独立验证），比主代理串行处理更快。**按独立、边界清晰的工作项，用 tasks 数组一次批量派发，数量受全局活动子代理槽位和并发上限约束，再并行推进不依赖结果的主线**；简单、紧密耦合或强依赖的任务不要拆分，由主会话完成，不要只口头宣布分工。若已启用 team 且适合当前任务，建议一次 team(action=start, tasks=[完整 DAG], ...) 提交完整依赖图和验收标准；普通 task 与团队派发不互为前置步骤，不强制串行，仍须遵守运行时的权限、工作区隔离与并发限制。最小创建示例：{\"action\":\"create\",\"description\":\"短标题\",\"prompt\":\"目标/边界/交付标准\"}；用 tasks 数组可一次建多个。子代理有独立上下文，按所选代理的工具集工作，不能嵌套创建；全局最多同时运行 16 个（所有会话共享名额）。任务完成会通知主会话，无需轮询；运行中也可能主动发消息，用 send 可追加指令或继续追问。read/list 的 completed 只表示本轮流程结束，是否达成目标须核对 lastOutput；failed、stopped、unknown 不得当成成功。手动继续会启动新一轮，可用 startedAt/finishedAt 区分。创建时可用 tier 选档（light 只读探索/机械活 · standard 单文件修改/常规修复 · strong 跨模块重构/疑难排查），档位可用性取决于用户配置，未配置则继承。"
 
     /** tasks 数组中单个任务项的 JSON Schema */
     private val taskItemSchema: Map<String, Any> = mapOf(
@@ -181,7 +186,10 @@ class TaskTool @Inject constructor(
             "read" -> readSubagent(args, context)
             "stop" -> stopSubagent(args, context)
             "del" -> deleteSubagent(args, context)
-            "list" -> listSubagents(context)
+            "list" -> {
+                runStateStore.reconcileStale()
+                listSubagents(context)
+            }
             else -> ToolResult.Error("未知的 action：$action，支持：create / send / read / stop / del / list", "INVALID_ARGS")
         }.also { result ->
             if (result is ToolResult.Error) {
@@ -190,11 +198,20 @@ class TaskTool @Inject constructor(
         }
     }
 
+    /** 解析沙箱开关：显式 sandbox:true/false 优先；否则带 write_paths 的团队派发默认隔离。 */
+    private fun sandboxFlagFrom(args: Map<String, kotlinx.serialization.json.JsonElement>): Boolean {
+        val explicit = (args["sandbox"] as? kotlinx.serialization.json.JsonPrimitive)?.booleanOrNull
+        if (explicit != null) return explicit
+        val writePaths = args["write_paths"]
+        return writePaths != null && writePaths !is JsonNull
+    }
+
     private data class SubagentTaskSpec(
         val prompt: String,
         val description: String,
         val agent: String?,
         val tier: String?,
+        val sandbox: Boolean,
         val rawArgs: Map<String, JsonElement>
     )
 
@@ -235,6 +252,7 @@ class TaskTool @Inject constructor(
                         description = desc,
                         agent = agent,
                         tier = tier,
+                        sandbox = sandboxFlagFrom(obj),
                         rawArgs = obj
                     )
                 )
@@ -258,6 +276,7 @@ class TaskTool @Inject constructor(
                     description = description,
                     agent = agent,
                     tier = tier,
+                    sandbox = sandboxFlagFrom(args),
                     rawArgs = args
                 )
             )
@@ -332,7 +351,21 @@ class TaskTool @Inject constructor(
                     },
                     mode = definition?.mode
                 )
-                sessionUseCase.upsertSession(subSession)
+                // 团队沙箱：带 write_paths 或显式 sandbox 的任务，先把项目拷贝进独立沙箱目录，
+                // 会话 workspacePath 指向沙箱；完成时由 AgentRunManager 合并回真身，失败只清理不合并。
+                var effectiveSession = subSession
+                if (spec.sandbox) {
+                    val realRoot = parentSession.workspacePath
+                    val sandboxRoot = runCatching {
+                        teamSandboxManager.createSandbox(runId = subSession.id, sourceRoot = java.io.File(realRoot))
+                    }.getOrNull()
+                    if (sandboxRoot != null) {
+                        effectiveSession = subSession.copy(workspacePath = sandboxRoot)
+                    } else {
+                        FileLogger.w(TAG, "沙箱创建失败，子代理回退到共享工作区: ${subSession.id}")
+                    }
+                }
+                sessionUseCase.upsertSession(effectiveSession)
                 val subSessionId = subSession.id
 
                 eventBus.emit(
@@ -340,7 +373,8 @@ class TaskTool @Inject constructor(
                         subSessionId = subSessionId,
                         parentSessionId = parentSessionId,
                         type = SubAgentEventType.SPAWNED,
-                        detail = spec.prompt
+                        detail = spec.prompt,
+                        sandbox = effectiveSession.workspacePath != subSession.workspacePath
                     )
                 )
                 pendingReserve--
@@ -433,7 +467,7 @@ class TaskTool @Inject constructor(
     ): ResolvedSubagentModel {
         val requestedTier = SubagentModelTier.fromToken(
             (args["tier"] as? JsonPrimitive)?.contentOrNull
-        )
+        ) ?: definition?.let(SubagentModelResolver::defaultTier)
         return SubagentModelResolver.resolve(
             requestedTier = requestedTier,
             definitionModel = definition?.model,

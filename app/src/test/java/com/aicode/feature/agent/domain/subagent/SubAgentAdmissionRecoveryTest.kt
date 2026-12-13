@@ -5,12 +5,18 @@ import org.junit.Test
 
 class SubAgentAdmissionRecoveryTest {
     private fun fillStartedSlots(bus: SubAgentEventBus) {
-        repeat(16) { index ->
+        repeat(SubAgentEventBus.MAX_RUNNING) { index ->
             val id = "old-$index"
-            bus.emit(SubAgentEvent(id, "parent", SubAgentEventType.SPAWNED))
+            bus.emit(
+                SubAgentEvent(
+                    subSessionId = id,
+                    parentSessionId = "parent",
+                    type = SubAgentEventType.SPAWNED
+                )
+            )
             bus.acknowledgeStartup(id)
         }
-        assertEquals(16, bus.activeCount)
+        assertEquals(SubAgentEventBus.MAX_RUNNING, bus.activeCount)
     }
 
     @Test fun ordinaryTaskAdmissionReclaimsSlotsWithNoRunner() {
@@ -32,26 +38,34 @@ class SubAgentAdmissionRecoveryTest {
 
     @Test fun queuedStartsAreNeverMistakenForOrphans() {
         val bus = SubAgentEventBus()
-        repeat(16) { bus.emit(SubAgentEvent("queued-$it", "parent", SubAgentEventType.SPAWNED)) }
+        repeat(SubAgentEventBus.MAX_RUNNING) {
+            bus.emit(
+                SubAgentEvent(
+                    subSessionId = "queued-$it",
+                    parentSessionId = "parent",
+                    type = SubAgentEventType.SPAWNED
+                )
+            )
+        }
         bus.attachLiveSessions { emptySet() }
         assertFalse(bus.tryReserveSlots(1))
-        assertEquals(16, bus.activeCount)
+        assertEquals(SubAgentEventBus.MAX_RUNNING, bus.activeCount)
     }
 
     @Test fun runningAndNotificationStartingSessionsRemainReserved() {
         val bus = SubAgentEventBus()
         fillStartedSlots(bus)
         bus.attachLiveSessions { setOf("old-0", "old-1") }
-        assertTrue(bus.tryReserveSlots(14))
+        assertTrue(bus.tryReserveSlots(SubAgentEventBus.MAX_RUNNING - 2))
         assertEquals(setOf("old-0", "old-1"), bus.activeSubSessionIds.value)
-        assertEquals(16, bus.activeCount)
+        assertEquals(SubAgentEventBus.MAX_RUNNING, bus.activeCount)
     }
 
     @Test fun anonymousBatchReservationsAreNotPruned() {
         val bus = SubAgentEventBus()
-        assertTrue(bus.tryReserveSlots(16))
+        assertTrue(bus.tryReserveSlots(SubAgentEventBus.MAX_RUNNING))
         bus.attachLiveSessions { emptySet() }
         assertFalse(bus.tryReserveSlots(1))
-        assertEquals(16, bus.activeCount)
+        assertEquals(SubAgentEventBus.MAX_RUNNING, bus.activeCount)
     }
 }

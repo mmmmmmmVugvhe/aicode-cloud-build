@@ -6,9 +6,11 @@ data class ChatCompletionRequest(
     /** null 时 Gson 跳过该字段：服务端固定温度的模型（kimi-k3、gpt-5 系等）带上任何值都会 400。 */
     val temperature: Float? = null,
     val reasoning_effort: String? = null,
+    /** DeepSeek OpenAI 兼容 Chat Completions 使用的输出上限字段。 */
+    val max_tokens: Int? = null,
     /**
-     * 厂商私有思考开关：`{"type": "disabled"}`。
-     * DeepSeek / Kimi / GLM / MiniMax 等只在 OpenAI 兼容层认这个字段，对它们发 `reasoning_effort="none"` 不生效。
+     * 厂商私有思考开关，例如 `{"type": "enabled"}` / `{"type": "disabled"}`。
+     * 仅对明确支持该扩展的 OpenAI 兼容服务写出。
      */
     val thinking: Map<String, String>? = null,
     /** Qwen / DashScope 的思考开关（与 [thinking] 互不通用）。 */

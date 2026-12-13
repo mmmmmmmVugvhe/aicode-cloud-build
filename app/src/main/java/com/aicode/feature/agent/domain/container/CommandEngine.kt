@@ -3,6 +3,8 @@ package com.aicode.feature.agent.domain.container
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
 
+class RslivePreparingException(message: String) : IllegalStateException(message)
+
 class ContainerNotInitializedException(
     message: String = "容器未初始化（缺少 rootfs/proot）"
 ) : IllegalStateException(message)
@@ -92,13 +94,16 @@ interface CommandEngine {
 
     /**
      * 仅在后端已就绪时执行命令；不会触发初始化（不解压 rootfs / 不建 SSH 连接）。
-     * 未就绪时返回 null，让调用方走 fallback。供只读工具做性能增强使用（如 search 优先用 rg）。
+     * 未就绪时返回 null，由调用方提示执行环境尚未就绪。
      */
     suspend fun runCommandSyncIfReady(
         command: String,
         projectPath: String? = null,
         timeoutMs: Long = DEFAULT_TIMEOUT_MS
     ): CommandResult?
+
+    /** 本地启动随包引擎；远程沿用该执行环境已安装的服务。 */
+    suspend fun prepareRslive(projectPath: String) = Unit
 
     /** 后端是否已安装就绪。本地按 rootfs/proot 判断；远程按 SSH 连接是否存活判断。 */
     fun isContainerInstalled(): Boolean

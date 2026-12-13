@@ -28,10 +28,10 @@ object TeamTransitions {
         maxDispatches: Int = 40,
         now: Long = System.currentTimeMillis()
     ): TeamRun {
-        require(providerId == TeamExecutionPolicy.PROVIDER_ID) { "Team workflow is only available for the Raccoon provider" }
+        require(providerId.isNotBlank()) { "A team run needs a provider" }
         require(idPattern.matches(id)) { "Invalid team run id" }
         require(rootSessionId.isNotBlank() && coordinatorSessionId.isNotBlank() && goal.isNotBlank())
-        require(maxParallel in 1..6 && maxAttempts in 1..3 && maxTasks in 1..24 && maxDispatches in 1..60)
+        require(maxParallel in 1..8 && maxAttempts in 1..3 && maxTasks in 1..24 && maxDispatches in 1..60)
         return TeamRun(
             id = id,
             rootSessionId = rootSessionId,
@@ -99,10 +99,12 @@ object TeamTransitions {
         val selected = mutableListOf<TeamTask>()
         for (task in candidates) {
             val others = run.tasks.filter { it.id != task.id }
-            val heldPaths = others.filter(::holdsWriteLock).flatMap { it.writePaths.map(::normalizePath) }
+            val heldPaths = others.filter { holdsWriteLock(it) && !mayShareWrites(task, it) }
+                .flatMap { it.writePaths.map(::normalizePath) }
             if (task.writePaths.map(::normalizePath).any { candidate -> heldPaths.any { pathsConflict(candidate, it) } }) continue
             if (selected.any { other ->
-                    task.writePaths.any { left -> other.writePaths.any { right -> pathsConflict(normalizePath(left), normalizePath(right)) } }
+                    !mayShareWrites(task, other) &&
+                        task.writePaths.any { left -> other.writePaths.any { right -> pathsConflict(normalizePath(left), normalizePath(right)) } }
                 }) continue
             selected += task
             if (selected.size == free) break
@@ -379,22 +381,82 @@ object TeamTransitions {
         return run.mutate("stopped", now, reason = reason) { copy(status = TeamStatus.STOPPED, coordinatorWakePending = false, coordinatorWakeReason = "", finalReviewQueued = false) }
     }
 
+    fun failStalled(run: TeamRun, taskIds: Set<String>, reason: String, now: Long = System.currentTimeMillis()): TeamRun =
+        run.mutate("task_stalled", now, reason = reason) {
+            copy(tasks = tasks.map { task ->
+                if (task.id in taskIds && task.status == TeamTaskStatus.RUNNING) {
+                    task.copy(status = TeamTaskStatus.FAILED, activeSessionId = null)
+                } else task
+            })
+        }
+
+    /**
+     * A delivered artifact changed before its independent review started. Only that task returns to
+     * the queue; concurrent writers must not pause the whole team.
+     */
+    fun invalidateArtifact(run: TeamRun, taskId: String, reason: String, now: Long = System.currentTimeMillis()): TeamRun {
+        require(run.status == TeamStatus.RUNNING) { "Team is not running" }
+        val index = run.tasks.indexOfFirst { it.id == taskId }
+        require(index >= 0) { "Unknown task $taskId" }
+        val task = run.tasks[index]
+        require(task.status == TeamTaskStatus.AWAITING_REVIEW && task.activeSessionId == null) {
+            "Only a delivered task without an active reviewer can be invalidated"
+        }
+        val updated = task.copy(
+            status = TeamTaskStatus.FAILED,
+            output = "",
+            executionEvidence = "",
+            evidence = "",
+            artifactVersion = "",
+            reviewSessionId = null,
+            reviewOutput = "",
+            reviewVersion = "",
+            reviewCompleted = false,
+            reviewSucceeded = false,
+            feedback = mergeFeedback("Artifact changed after delivery: ${reason.take(REASON_LIMIT)}", task.feedback)
+        )
+        return run.mutate("task_artifact_invalidated", now, taskId, reason = reason) {
+            copy(tasks = tasks.toMutableList().also { it[index] = updated })
+        }
+    }
+
+    fun cancelTask(run: TeamRun, taskId: String, reason: String = "", now: Long = System.currentTimeMillis()): TeamRun {
+        require(run.status != TeamStatus.COMPLETED && run.status != TeamStatus.STOPPED) { "Team is terminal" }
+        val task = run.tasks.firstOrNull { it.id == taskId } ?: error("Unknown task $taskId")
+        require(task.status != TeamTaskStatus.ACCEPTED && task.status != TeamTaskStatus.CANCELLED) { "Task is already closed" }
+        return run.mutate("task_cancelled", now, reason = reason) {
+            copy(tasks = tasks.map { current ->
+                if (current.id == taskId) current.copy(status = TeamTaskStatus.CANCELLED, activeSessionId = null, sessionId = null, reviewSessionId = null) else current
+            })
+        }
+    }
+
     fun recover(run: TeamRun, now: Long = System.currentTimeMillis()): TeamRun {
         if (run.status == TeamStatus.COMPLETED) return run
-        val recoveredStatus = if (run.status == TeamStatus.STOPPED) TeamStatus.STOPPED else TeamStatus.PAUSED
-        var changed = run.status != recoveredStatus
+        val interrupted = run.finalReviewActive || run.tasks.any {
+            it.activeSessionId != null || it.status == TeamTaskStatus.RUNNING
+        }
         val tasks = run.tasks.map { task ->
             if (task.activeSessionId != null || task.status == TeamTaskStatus.RUNNING) {
-                changed = true
-                task.copy(status = TeamTaskStatus.BLOCKED, activeSessionId = null)
+                task.copy(
+                    status = if (task.status == TeamTaskStatus.CANCELLED) TeamTaskStatus.CANCELLED else TeamTaskStatus.BLOCKED,
+                    activeSessionId = null
+                )
             } else task
         }
+        val recoveredStatus = when {
+            run.status == TeamStatus.STOPPED || run.status == TeamStatus.COMPLETED -> run.status
+            run.status == TeamStatus.PAUSED || interrupted || run.coordinatorWakePending -> TeamStatus.PAUSED
+            tasks.any { it.status == TeamTaskStatus.AWAITING_REVIEW } -> TeamStatus.RUNNING
+            else -> TeamStatus.STOPPED
+        }
+        var changed = run.status != recoveredStatus || tasks != run.tasks
         val finalNeedsConfirmation = false
         if (run.finalReviewActive || run.finalReviewNeedsConfirmation || run.finalReviewQueued || run.coordinatorWakePending) changed = true
         if (!changed) return run
         return run.mutate("recovered_interrupted", now, reason = "Interrupted tasks are blocked; B must review and explicitly rework them") {
             copy(status = recoveredStatus, tasks = tasks, finalReviewActive = false, finalReviewNeedsConfirmation = finalNeedsConfirmation,
-                coordinatorWakePending = false, coordinatorWakeReason = "", finalReviewQueued = false)
+                coordinatorWakePending = recoveredStatus == TeamStatus.RUNNING, coordinatorWakeReason = if (recoveredStatus == TeamStatus.RUNNING) "Recovered tasks awaiting review" else "", finalReviewQueued = false)
         }
     }
 
@@ -459,9 +521,9 @@ object TeamTransitions {
     }
 
     fun validate(run: TeamRun) {
-        require(run.providerId == TeamExecutionPolicy.PROVIDER_ID) { "Team workflow is only available for the Raccoon provider" }
+        require(run.providerId.isNotBlank()) { "A team run needs a provider" }
         require(idPattern.matches(run.id) && run.rootSessionId.isNotBlank() && run.coordinatorSessionId.isNotBlank() && run.goal.isNotBlank())
-        require(run.maxParallel in 1..6 && run.maxAttempts in 1..3 && run.maxTasks in 1..24 && run.maxDispatches in 1..60)
+        require(run.maxParallel in 1..8 && run.maxAttempts in 1..3 && run.maxTasks in 1..24 && run.maxDispatches in 1..60)
         require(run.tasks.size <= run.maxTasks && run.dispatchCount in 0..run.maxDispatches)
         require(run.revision >= 1 && run.createdAt >= 0 && run.updatedAt >= run.createdAt)
         require(run.coordinatorWakeReason.length <= 4_000)
@@ -502,7 +564,7 @@ object TeamTransitions {
                 "Active task session does not belong to the worker or reviewer"
             }
             when (task.status) {
-                TeamTaskStatus.PENDING, TeamTaskStatus.ACCEPTED, TeamTaskStatus.FAILED ->
+                TeamTaskStatus.PENDING, TeamTaskStatus.ACCEPTED, TeamTaskStatus.FAILED, TeamTaskStatus.CANCELLED ->
                     require(task.activeSessionId == null) { "Inactive task states cannot hold a live session" }
                 TeamTaskStatus.AWAITING_REVIEW -> require(task.activeSessionId == null ||
                     (task.activeSessionId == task.reviewSessionId && !task.reviewCompleted)) {
@@ -557,14 +619,17 @@ object TeamTransitions {
         first == second || first.startsWith("$second/") || second.startsWith("$first/")
 
     private fun holdsWriteLock(task: TeamTask): Boolean =
-        task.writePaths.isNotEmpty() && (
-            task.status == TeamTaskStatus.AWAITING_REVIEW || task.activeSessionId != null ||
-                task.status == TeamTaskStatus.RUNNING
-            )
+        // Only a live session holds the lease. A delivered task that is merely waiting for B's
+        // decision no longer blocks other workers: acceptance re-fingerprints the artifact, so a
+        // later change is detected instead of silently accepted.
+        task.writePaths.isNotEmpty() && task.activeSessionId != null
+
+    private fun mayShareWrites(first: TeamTask, second: TeamTask): Boolean =
+        first.sharedWrites && second.sharedWrites
 
     private fun noConflictingWriter(run: TeamRun, task: TeamTask): Boolean =
         task.writePaths.isEmpty() || run.tasks.none { other ->
-            other.id != task.id && holdsWriteLock(other) && task.writePaths.any { left ->
+            other.id != task.id && holdsWriteLock(other) && !mayShareWrites(task, other) && task.writePaths.any { left ->
                 other.writePaths.any { right -> pathsConflict(normalizePath(left), normalizePath(right)) }
             }
         }

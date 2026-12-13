@@ -176,8 +176,8 @@ android {
             applicationIdSuffix = ".debug"
         }
         release {
-            isMinifyEnabled = true
-            isShrinkResources = true
+            isMinifyEnabled = !providers.gradleProperty("aicode.fast").orNull.toBoolean()
+            isShrinkResources = isMinifyEnabled
             if (keystorePropertiesFile.exists()) {
                 signingConfig = signingConfigs.getByName("release")
             }

@@ -7,7 +7,10 @@ import java.io.OutputStream
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 
 /** 二进制多路复用帧类型。 */
 enum class BinaryFrameType(val code: Byte) {
@@ -169,8 +172,32 @@ object PluginBinaryCodec {
         output.flush()
     }
 
-    fun encodeMeta(meta: JsonObject): ByteArray =
-        if (meta.isEmpty()) BinaryFrame.EMPTY_BYTES else meta.toString().toByteArray(Charsets.UTF_8)
+    fun encodeMeta(meta: JsonObject): ByteArray {
+        if (meta.isEmpty()) return BinaryFrame.EMPTY_BYTES
+        // 超限判断必须早于序列化：帧构造时先把整段 meta 物化成字符串与字节，
+        // 而 send() 的熔断检查在其之后，实机在这里分配了 7~12MB 才崩。
+        if (approximateUtf8Bytes(meta) > MAX_META_BYTES) {
+            throw PluginProcessException("META_TOO_LARGE", "IPC 帧元数据超出上限")
+        }
+        return meta.toString().toByteArray(Charsets.UTF_8)
+    }
+
+    private fun approximateUtf8Bytes(element: JsonElement): Long = when (element) {
+        is JsonObject -> element.entries.sumOf { (key, value) -> key.length + 6L + approximateUtf8Bytes(value) }
+        is JsonArray -> element.sumOf { approximateUtf8Bytes(it) + 1L }
+        is JsonPrimitive -> if (element.isString) utf8Bytes(element.content) + 2L else element.content.length.toLong()
+        else -> 0L
+    }
+
+    private fun utf8Bytes(text: String): Long {
+        var bytes = 0L
+        for (ch in text) bytes += when {
+            ch.code < 0x80 -> 1L
+            ch.code < 0x800 -> 2L
+            else -> 3L
+        }
+        return bytes
+    }
 
     fun decodeMeta(bytes: ByteArray): JsonObject {
         if (bytes.isEmpty()) return JsonObject(emptyMap())

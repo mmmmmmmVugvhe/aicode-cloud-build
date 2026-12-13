@@ -6,7 +6,7 @@ import kotlinx.serialization.Serializable
 enum class TeamStatus { RUNNING, PAUSED, STOPPED, COMPLETED }
 
 @Serializable
-enum class TeamTaskStatus { PENDING, RUNNING, AWAITING_REVIEW, ACCEPTED, FAILED, BLOCKED }
+enum class TeamTaskStatus { PENDING, RUNNING, AWAITING_REVIEW, ACCEPTED, FAILED, BLOCKED, CANCELLED }
 
 @Serializable
 data class TeamEvent(
@@ -28,6 +28,13 @@ data class TeamTask(
     val tier: String = "standard",
     val readOnly: Boolean = true,
     val fileToolsOnly: Boolean = false,
+    /**
+     * Opt-in cooperative editing: tasks that both set this may run concurrently even when their
+     * declared write scopes overlap. Conflicts are still caught by the workspace file lock and the
+     * per-session write-before-version check (STALE_FILE), so a stale edit is rejected, never
+     * silently merged.
+     */
+    val sharedWrites: Boolean = false,
     val status: TeamTaskStatus = TeamTaskStatus.PENDING,
     val attempt: Int = 0,
     val sessionId: String? = null,

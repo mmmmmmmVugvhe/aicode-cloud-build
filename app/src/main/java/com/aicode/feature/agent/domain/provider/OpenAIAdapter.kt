@@ -26,6 +26,7 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.channels.ProducerScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.delay
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import kotlinx.coroutines.flow.channelFlow
@@ -70,7 +71,7 @@ class OpenAIAdapter @Inject constructor(
     /** 自定义请求头：占位符替换后写出，完全覆盖同名默认头。 */
     override var customHeaders: Map<String, String> = emptyMap()
 
-    // OpenAI 系不发输出上限参数（用服务端默认），仅为接口完整性保留。
+    // 由调用方注入；按具体端点协议映射为 max_tokens / max_output_tokens。
     override var maxOutputTokens: Int? = null
 
     /** 当前模型的思考能力，由工作流按元数据注入；null 时由 [ReasoningResolver] 按模型名兜底。 */
@@ -108,6 +109,31 @@ class OpenAIAdapter @Inject constructor(
         return joinUrl(baseUrl, path)
     }
 
+    /** Official-only DeepSeek additions must follow the URL actually used after key switching. */
+    private fun isOfficialDeepSeekEndpoint(url: String): Boolean {
+        val endpoint = url.toHttpUrlOrNull() ?: return false
+        val endpointModel = model.substringAfterLast('/')
+        return endpoint.scheme == "https" &&
+            endpoint.host == "api.deepseek.com" &&
+            endpointModel.startsWith("deepseek", ignoreCase = true)
+    }
+
+    private fun chatRequestForEndpoint(
+        request: ChatCompletionRequest,
+        url: String,
+        reasoningPlan: ReasoningPlan
+    ): ChatCompletionRequest {
+        val officialDeepSeek = isOfficialDeepSeekEndpoint(url)
+        return request.copy(
+            max_tokens = maxOutputTokens?.takeIf { officialDeepSeek && it > 0 },
+            thinking = if (officialDeepSeek && reasoningPlan.wire is ReasoningWire.Effort) {
+                mapOf("type" to "enabled")
+            } else {
+                request.thinking
+            }
+        )
+    }
+
     override suspend fun complete(
         systemPrompt: String,
         messages: List<AgentMessage>,
@@ -136,11 +162,12 @@ class OpenAIAdapter @Inject constructor(
 
         val reasoningPlan = chatReasoningPlan(reasoningEffort)
         val disableToggle = reasoningPlan.wire as? ReasoningWire.DisableToggle
+        val effort = reasoningPlan.wire as? ReasoningWire.Effort
         val request = ChatCompletionRequest(
             model = model,
             messages = openAIMessages,
             temperature = temperature,
-            reasoning_effort = (reasoningPlan.wire as? ReasoningWire.Effort)?.value,
+            reasoning_effort = effort?.value,
             thinking = if (disableToggle?.field == DisableFieldKind.THINKING_TYPE) mapOf("type" to "disabled") else null,
             enable_thinking = if (disableToggle?.field == DisableFieldKind.ENABLE_THINKING) false else null,
             tools = toolDefs,
@@ -149,7 +176,11 @@ class OpenAIAdapter @Inject constructor(
             prompt_cache_key = if (chatCacheKeyEnabled) logSessionId else null,
             service_tier = "fast".takeIf { fastMode }
         )
-        val seq = AILogger.logRequest(logSessionId, "OpenAI", model, "POST", resolveApiUrl(), request)
+        val initialUrl = resolveApiUrl()
+        val seq = AILogger.logRequest(
+            logSessionId, "OpenAI", model, "POST", initialUrl,
+            chatRequestForEndpoint(request, initialUrl, reasoningPlan)
+        )
 
         val triedKeys = mutableSetOf(apiKey)
         val response = try {
@@ -157,8 +188,14 @@ class OpenAIAdapter @Inject constructor(
                 maxRetries = maxNetworkRetries,
                 onKeyFailure = { e, _ -> switchKeyOnFailure(e, triedKeys) != null }
             ) {
-                // 地址按当次取用的 Key 现算：切 Key 可能带出该 Key 自己的 Base URL 覆盖。
-                api.createChatCompletion(url = resolveApiUrl(), authorization = "Bearer $apiKey", extraHeaders = extraHeaders(), request = request)
+                // URL 和厂商专属字段按本次 Key 的最终地址一起计算，避免切 Key 后把字段带到第三方兼容端点。
+                val url = resolveApiUrl()
+                api.createChatCompletion(
+                    url = url,
+                    authorization = "Bearer $apiKey",
+                    extraHeaders = extraHeaders(),
+                    request = chatRequestForEndpoint(request, url, reasoningPlan)
+                )
             }
         } catch (e: CancellationException) {
             throw e
@@ -241,6 +278,7 @@ class OpenAIAdapter @Inject constructor(
         }
         if (stream) request["stream"] = true
         if (fastMode) request["service_tier"] = "fast"
+        maxOutputTokens?.takeIf { it > 0 }?.let { request["max_output_tokens"] = it }
         // Responses 端点的思考字段：effort 走 reasoning.effort；厂商私有开关走 thinking / enable_thinking。
         when (val wire = responsesReasoningPlan(reasoningEffort).wire) {
             is ReasoningWire.Effort -> {
@@ -255,14 +293,16 @@ class OpenAIAdapter @Inject constructor(
             }
             // OpenAI 官方关闭思考的唯一可靠写法（chat/completions 上 none 常被降成 low）。
             ReasoningWire.DisableEffortNone -> request["reasoning"] = mapOf("effort" to "none")
-            is ReasoningWire.DisableToggle -> when (wire.field) {
-                DisableFieldKind.THINKING_TYPE -> {
+            is ReasoningWire.DisableToggle -> when {
+                isDeepSeek -> request["reasoning"] = mapOf("effort" to "none")
+                wire.field == DisableFieldKind.THINKING_TYPE -> {
                     request["thinking"] = mapOf("type" to "disabled")
                     // 少数厂商关闭时仍需带档位（Anthropic 系），OpenAI 兼容侧一般为空。
                     effectiveReasoningCapability()?.effortWhileDisabled?.let {
                         request["reasoning"] = mapOf("effort" to it.apiValue)
-                    }                }
-                DisableFieldKind.ENABLE_THINKING -> request["enable_thinking"] = false
+                    }
+                }
+                wire.field == DisableFieldKind.ENABLE_THINKING -> request["enable_thinking"] = false
             }
             ReasoningWire.BetweenTools -> request["thinking"] = mapOf("type" to "between_tools")
             // 预算型与「不发」在这条端点上没有对应字段，交给服务端默认。
@@ -287,7 +327,8 @@ class OpenAIAdapter @Inject constructor(
         fastMode: Boolean
     ): AIResponse {
         val request = buildResponsesRequest(systemPrompt, messages, tools, reasoningEffort, stream = false, fastMode = fastMode)
-        val seq = AILogger.logRequest(logSessionId, "OpenAI", model, "POST", resolveApiUrl(), request)
+        val initialUrl = resolveApiUrl()
+        val seq = AILogger.logRequest(logSessionId, "OpenAI", model, "POST", initialUrl, request)
 
         val triedKeys = mutableSetOf(apiKey)
         val response = try {
@@ -365,11 +406,12 @@ class OpenAIAdapter @Inject constructor(
 
         val streamReasoningPlan = chatReasoningPlan(reasoningEffort)
         val streamDisableToggle = streamReasoningPlan.wire as? ReasoningWire.DisableToggle
+        val streamEffort = streamReasoningPlan.wire as? ReasoningWire.Effort
         val request = ChatCompletionRequest(
             model = model,
             messages = openAIMessages,
             temperature = temperature,
-            reasoning_effort = (streamReasoningPlan.wire as? ReasoningWire.Effort)?.value,
+            reasoning_effort = streamEffort?.value,
             thinking = if (streamDisableToggle?.field == DisableFieldKind.THINKING_TYPE) mapOf("type" to "disabled") else null,
             enable_thinking = if (streamDisableToggle?.field == DisableFieldKind.ENABLE_THINKING) false else null,
             tools = toolDefs,
@@ -379,7 +421,11 @@ class OpenAIAdapter @Inject constructor(
             prompt_cache_key = if (chatCacheKeyEnabled) logSessionId else null,
             service_tier = "fast".takeIf { fastMode }
         )
-        val seq = AILogger.logRequest(logSessionId, "OpenAI", model, "POST", resolveApiUrl(), request)
+        val initialUrl = resolveApiUrl()
+        val seq = AILogger.logRequest(
+            logSessionId, "OpenAI", model, "POST", initialUrl,
+            chatRequestForEndpoint(request, initialUrl, streamReasoningPlan)
+        )
         // 原始 SSE 分批落盘（见 AILogger.beginRawSse），本轮结束在 finally 收尾。
         val sseLog = AILogger.beginRawSse(logSessionId, "OpenAI", seq)
 
@@ -409,11 +455,12 @@ class OpenAIAdapter @Inject constructor(
             var streamCachedInputTokens = 0
             var streamCacheCreationTokens = 0
 
+            val url = resolveApiUrl()
             val body = firstContent.awaitBody(api.streamChatCompletion(
-                url = resolveApiUrl(),
+                url = url,
                 authorization = "Bearer $apiKey",
                 extraHeaders = extraHeaders(),
-                request = request
+                request = chatRequestForEndpoint(request, url, streamReasoningPlan)
             ))
 
             body.use { rb ->
@@ -580,7 +627,8 @@ class OpenAIAdapter @Inject constructor(
         fastMode: Boolean
     ) {
         val request = buildResponsesRequest(systemPrompt, messages, tools, reasoningEffort, stream = true, fastMode = fastMode)
-        val seq = AILogger.logRequest(logSessionId, "OpenAI", model, "POST", resolveApiUrl(), request)
+        val initialUrl = resolveApiUrl()
+        val seq = AILogger.logRequest(logSessionId, "OpenAI", model, "POST", initialUrl, request)
         // 原始 SSE 分批落盘（见 AILogger.beginRawSse），本轮结束在 finally 收尾。
         val sseLog = AILogger.beginRawSse(logSessionId, "OpenAI", seq)
         try {

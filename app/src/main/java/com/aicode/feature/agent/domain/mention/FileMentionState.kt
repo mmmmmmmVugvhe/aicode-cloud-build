@@ -6,12 +6,13 @@ package com.aicode.feature.agent.domain.mention
  * - [Idle]：菜单未激活，无清单。
  * - [Loading]：正在拉取文件清单。
  * - [Ready]：清单已就绪，匹配在内存进行。
- * - [Unavailable]：容器未就绪或未安装 rg，无法搜索。
+ * - [Unavailable]：执行环境未就绪，无法搜索。
  * - [Error]：清单拉取失败。
  */
 sealed interface FileMentionState {
     data object Idle : FileMentionState
     data object Loading : FileMentionState
+    data class Preparing(val message: String) : FileMentionState
     data class Ready(val files: List<String>) : FileMentionState
     data object Unavailable : FileMentionState
     data class Error(val message: String) : FileMentionState

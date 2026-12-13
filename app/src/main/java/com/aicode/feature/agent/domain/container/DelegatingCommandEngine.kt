@@ -56,6 +56,8 @@ class DelegatingCommandEngine @Inject constructor(
         timeoutMs: Long
     ): CommandResult? = delegate().runCommandSyncIfReady(command, projectPath, timeoutMs)
 
+    override suspend fun prepareRslive(projectPath: String) = delegate().prepareRslive(projectPath)
+
     override fun isContainerInstalled(): Boolean = delegate().isContainerInstalled()
 
     override fun isProvisioned(): Boolean = delegate().isProvisioned()

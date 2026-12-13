@@ -24,6 +24,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.collect
 import java.util.concurrent.atomic.AtomicBoolean
@@ -48,7 +49,8 @@ class TeamRuntime @Inject constructor(
     private val fingerprints: TeamArtifactFingerprint,
     private val workspaces: WorkspaceRepository,
     private val dispatchPreferences: TeamDispatchPreferences,
-    private val notifications: AgentNotificationCenter
+    private val notifications: AgentNotificationCenter,
+    private val fileVersions: com.aicode.feature.agent.domain.tool.FileVersionRegistry
 ) {
     private val mutation = Mutex()
     private val cleanupScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -75,6 +77,11 @@ class TeamRuntime @Inject constructor(
         }
     }
     private val closing = ConcurrentHashMap<String, AtomicInteger>()
+    private val pendingDismissals = mutableSetOf<String>()
+    private val dismissalAttempts = mutableMapOf<String, Int>()
+    private val stallObservations = mutableMapOf<Pair<String, String>, Long>()
+    private val cancellingSessions = mutableSetOf<String>()
+    private val cancellingTasks = mutableSetOf<Pair<String, String>>()
     private fun beginCleanup(id: String) { closing.compute(id) { _, count -> (count ?: AtomicInteger()).also { it.incrementAndGet() } } }
     private fun endCleanup(id: String) { closing.computeIfPresent(id) { _, count -> if (count.decrementAndGet() == 0) null else count } }
     private fun queueCleanup(run: TeamRun) {
@@ -98,10 +105,64 @@ class TeamRuntime @Inject constructor(
                 catch (error: Exception) { com.aicode.core.util.FileLogger.e("TeamRuntime", "Slot reconciliation failed", error) }
             }
         }
+        cleanupScope.launch {
+            while (true) {
+                delay(30_000)
+                runCatching { onSlotsAvailable() }
+                    .onFailure { com.aicode.core.util.FileLogger.e("TeamRuntime", "Stall watchdog failed", it) }
+            }
+        }
     }
 
     internal suspend fun onSlotsAvailable() = mutation.withLock {
         pumpWaitingRunsLocked("")
+        pendingDismissals.toList().forEach { dismissLocked(it) }
+        reconcileStalledTasksLocked()
+        reconcileFinalizedRunsLocked()
+    }
+
+    private suspend fun reconcileFinalizedRunsLocked() {
+        for (run in runs.value.filter { it.status == TeamStatus.RUNNING || it.status == TeamStatus.PAUSED }) {
+            if (run.finalAccepted || !run.finalReviewCompleted || !run.finalReviewSucceeded) continue
+            if (run.tasks.isEmpty() || run.tasks.any { it.status != TeamTaskStatus.ACCEPTED }) continue
+            val version = run.finalReviewVersion.ifBlank { fingerprints.capture(run) }
+            val completed = repository.update(run.id) {
+                TeamTransitions.complete(it, version, "Final review passed; auto-completed by watchdog")
+            }
+            slotDiagnostics?.invoke("Auto-completed team ${run.id} after passed final review")
+            notifyRoot(completed, "Team accepted final artifact $version. Final review passed.")
+            pumpWaitingRunsLocked(run.id)
+        }
+    }
+
+    private suspend fun reconcileStalledTasksLocked() {
+        val live = liveSessions?.invoke() ?: return
+        val now = System.currentTimeMillis()
+        for (run in runs.value.filter { it.status == TeamStatus.RUNNING }) {
+            val stalled = mutableSetOf<String>()
+            for (task in run.tasks) {
+                val key = run.id to task.id
+                val candidate = (run.id to task.id) !in cancellingTasks && task.status == TeamTaskStatus.RUNNING &&
+                    task.activeSessionId != null
+                if (!candidate || task.activeSessionId in live) {
+                    stallObservations.remove(key)
+                    continue
+                }
+                // A single missing snapshot is not evidence of a stall: require the session to stay
+                // absent across the whole window so a delayed slot snapshot cannot fail live work.
+                val firstSeen = stallObservations.putIfAbsent(key, now)
+                if (firstSeen == null || now - firstSeen < STALL_WINDOW_MS) continue
+                stallObservations.remove(key)
+                stalled += task.id
+            }
+            if (stalled.isEmpty()) continue
+            val updated = repository.update(run.id) {
+                TeamTransitions.failStalled(it, stalled, "No active execution session for 60s")
+            }
+            slotDiagnostics?.invoke("Watchdog failed tasks ${stalled.joinToString()} in team ${run.id}")
+            notifyRoot(updated, "Tasks ${stalled.joinToString()} stopped responding and were marked FAILED")
+            pumpWaitingRunsLocked(run.id)
+        }
     }
 
     fun attachCancellation(cancel: suspend (String) -> Unit) { cancelAndJoin = cancel }
@@ -129,23 +190,17 @@ class TeamRuntime @Inject constructor(
         }
         require(context.mode != AgentMode.PLAN) { "Team execution is unavailable in PLAN mode" }
         val policy = context.teamPolicy ?: TeamExecutionPolicy()
-        require(policy.enabled && context.teamProviderId == TeamExecutionPolicy.PROVIDER_ID) { "Enable Fast Team in the Raccoon plugin before starting a team" }
         val rootId = requireNotNull(context.sessionId)
+        require(context.teamProviderId != null) { "Select a provider before starting a team" }
+        require(policy.enabled || dispatchPreferences.teamEnabled(rootId)) {
+            "Turn on team mode for this session in the team panel before starting a team"
+        }
         val root = requireNotNull(sessions.getSessionById(rootId))
         require(root.parentId == null) { "Only the main session can create a team" }
         require(runs.value.none { it.rootSessionId == rootId && holdsWorkspace(it) }) { "This session already has an unfinished team" }
-        // Multiple independent Teams may be planned in the same workspace. Ordinary task
-        // sub-agents are still rejected there because they have no declared write scope; Team
-        // workers are admitted and the dispatch scheduler below serializes conflicting writes.
-        for (id in bus.activeSubSessionIds.value) {
-            val running = sessions.getSessionById(id) ?: continue
-            val sameWorkspaceSession = running.workspacePath == root.workspacePath && running.backendInstanceId == root.backendInstanceId
-            if (sameWorkspaceSession) {
-                require(runs.value.any { existing -> existing.isTeamSession(id) && sameWorkspace(existing, context) }) {
-                    "Wait for existing workspace sub-agents to finish before starting a team"
-                }
-            }
-        }
+        // Do not make team startup wait for unrelated ordinary sub-agents in this workspace.
+        // Their slots still count against the shared bus limit; declared Team task scopes are
+        // serialized by dispatchReadyLocked, while only actual members receive Team tool limits.
         val backend = backends.currentBackend()
         require(context.projectRoot == workspaces.currentPath() && root.workspacePath == context.projectRoot) { "Select the main session's workspace before starting" }
         require(root.backendInstanceId.isNullOrBlank() || root.backendInstanceId == backend.instanceId) { "The main session belongs to another execution backend" }
@@ -171,6 +226,8 @@ class TeamRuntime @Inject constructor(
         fingerprints.capture(planned ?: run)
         sessions.upsertSession(coordinator)
         run = repository.save(run)
+        // A session that started a team keeps the team tool after the run is dismissed.
+        dispatchPreferences.setTeamEnabled(rootId, true)
         try {
             if (planned == null) {
                 wakeCoordinator(run, "Create a bounded task DAG for the user's goal using team(action=plan). Goal: $goal")
@@ -229,6 +286,15 @@ class TeamRuntime @Inject constructor(
         val run = coordinator(runId, caller)
         require(run.status == TeamStatus.RUNNING && run.tasks.isNotEmpty() && run.tasks.all { it.status == TeamTaskStatus.ACCEPTED }) { "All tasks must be accepted before final review" }
         require(run.tasks.none { it.activeSessionId != null }) { "Wait for all workers to stop" }
+        if (run.finalReviewCompleted && run.finalReviewSucceeded && !run.finalAccepted) {
+            val version = run.finalReviewVersion.ifBlank { fingerprints.capture(run) }
+            val completed = repository.update(run.id) {
+                TeamTransitions.complete(it, version, "Final review already passed; auto-completed")
+            }
+            notifyRoot(completed, "Team accepted the final artifact $version. Evidence: final review already passed")
+            pumpWaitingRunsLocked(runId)
+            return completed
+        }
         val conflictingTeam = runs.value.firstOrNull { other ->
             other.id != run.id && sameWorkspace(other, run) && holdsWorkspace(other) &&
                 TeamWorkspaceConcurrency.conflictsReadOnly(other)
@@ -287,19 +353,101 @@ class TeamRuntime @Inject constructor(
         withContext(NonCancellable) { ids.distinct().forEach { cancel(it) } }
     }
 
+    suspend fun cancelTask(runId: String, taskId: String, reason: String, callerSessionId: String? = null): TeamRun {
+        // The runner cancellation callback joins the child. That child's finally reports
+        // through onSessionFinished, which needs this same mutation lock. Record the cancel
+        // intent under the lock, then join outside it, or cancelTask deadlocks against its
+        // own child. The markers also keep a stale completion from re-dispatching the task
+        // while the runner is still being torn down.
+        val sessionId = mutation.withLock {
+            val run = repository.get(runId) ?: error("Unknown team $runId")
+            require(run.status == TeamStatus.RUNNING || run.status == TeamStatus.PAUSED) { "Team is not active" }
+            require(callerSessionId == null || callerSessionId == run.rootSessionId || callerSessionId == run.coordinatorSessionId) {
+                "Only A or B may cancel a team task"
+            }
+            val task = run.tasks.firstOrNull { it.id == taskId } ?: error("Unknown task $taskId")
+            val target = task.activeSessionId ?: task.sessionId
+            require(callerSessionId == null || callerSessionId != target) { "A worker cannot cancel its own task; report the request to A or B" }
+            require(cancellingTasks.add(runId to taskId)) { "Task cancellation is already in progress" }
+            if (target != null) cancellingSessions += target
+            target
+        }
+        var finalized: TeamRun? = null
+        try {
+            if (sessionId != null) withContext(NonCancellable) { cancelAndJoin?.invoke(sessionId) }
+        } finally {
+            finalized = finalizeCancellation(runId, taskId, reason, sessionId)
+        }
+        return requireNotNull(finalized)
+    }
+
+    private suspend fun finalizeCancellation(runId: String, taskId: String, reason: String, sessionId: String?): TeamRun =
+        withContext(NonCancellable) {
+            mutation.withLock {
+                var newlyCancelled = false
+                val updated = try {
+                    if (sessionId != null) bus.release(sessionId)
+                    repository.update(runId) { latest ->
+                        val task = latest.tasks.firstOrNull { it.id == taskId }
+                        when {
+                            task == null || task.status == TeamTaskStatus.ACCEPTED ||
+                                task.status == TeamTaskStatus.CANCELLED -> latest
+                            latest.status == TeamStatus.STOPPED && sessionId != null && task.activeSessionId == sessionId ->
+                                TeamTransitions.finish(latest, sessionId, reason, success = false)
+                            latest.status == TeamStatus.STOPPED || latest.status == TeamStatus.COMPLETED -> latest
+                            else -> {
+                                newlyCancelled = true
+                                TeamTransitions.cancelTask(latest, taskId, reason)
+                            }
+                        }
+                    }
+                } finally {
+                    cancellingTasks -= runId to taskId
+                    if (sessionId != null) cancellingSessions -= sessionId
+                }
+                if (newlyCancelled) {
+                    notifyRoot(updated, "Task $taskId cancelled: $reason")
+                    if (updated.status == TeamStatus.RUNNING) {
+                        coordinatorWakes.request(runId, "Task $taskId cancelled: $reason; reconcile affected dependencies")
+                    }
+                }
+                val pumped = pumpLocked(updated)
+                pumpWaitingRunsLocked(runId)
+                pumped
+            }
+        }
+
     suspend fun dismiss(runId: String) = mutation.withLock {
-        val run = repository.get(runId) ?: return@withLock
+        pendingDismissals += runId
+        dismissLocked(runId)
+    }
+
+    private suspend fun dismissLocked(runId: String) {
+        val run = repository.get(runId) ?: run {
+            pendingDismissals -= runId
+            return
+        }
         if (closing.containsKey(runId) || run.finalReviewActive || run.finalReviewNeedsConfirmation ||
             run.tasks.any { it.activeSessionId != null } ||
             (run.dispatchedSessionIds + run.coordinatorSessionId).any { it in bus.activeSubSessionIds.value }) {
-            slotDiagnostics?.invoke("Dismiss deferred until stop cleanup finishes: team=$runId")
-            return@withLock
+            val attempts = (dismissalAttempts[runId] ?: 0) + 1
+            if (attempts > MAX_DISMISS_ATTEMPTS) {
+                pendingDismissals -= runId
+                dismissalAttempts -= runId
+                slotDiagnostics?.invoke("Dismiss abandoned after $attempts attempts: team=$runId")
+                return
+            }
+            dismissalAttempts[runId] = attempts
+            slotDiagnostics?.invoke("Dismiss deferred until stop cleanup finishes: team=$runId attempt=$attempts")
+            return
         }
         try {
             repository.remove(runId)
         } catch (_: IllegalArgumentException) {
             // A concurrent state change may make the record non-terminal before removal.
         }
+        pendingDismissals -= runId
+        dismissalAttempts -= runId
     }
 
     suspend fun resume(runId: String): TeamRun = mutation.withLock {
@@ -341,6 +489,10 @@ class TeamRuntime @Inject constructor(
 
     suspend fun onSessionFinished(sessionId: String, success: Boolean, stopped: Boolean, detail: String = "", startupFailure: Boolean = false) {
         mutation.withLock {
+            // An explicit task cancel owns this session's terminal transition; let
+            // cancelTask finalize it instead of pausing the whole team from the runner's
+            // shutdown report.
+            if (sessionId in cancellingSessions) return@withLock
             val original = owningRun(sessionId)
             if (original == null) {
                 // Ordinary task sessions share the same global slot pool. A Team that was
@@ -403,17 +555,31 @@ class TeamRuntime @Inject constructor(
         }
     }
 
-    private suspend fun pumpLocked(initial: TeamRun): TeamRun = try {
-        dispatchReadyLocked(initial)
-    } catch (cancelled: CancellationException) {
-        throw cancelled
-    } catch (error: Exception) {
-        val paused = repository.update(initial.id) { current ->
-            if (current.status == TeamStatus.RUNNING) TeamTransitions.pause(current, error.message.orEmpty()) else current
+    private suspend fun pumpLocked(initial: TeamRun): TeamRun {
+        var current = initial
+        var retried = false
+        while (true) {
+            try {
+                return dispatchReadyLocked(current)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                // A stale snapshot fails the repository's revision check. Re-read once instead of
+                // pausing a team whose only problem was a concurrent state change.
+                val fresh = if (!retried && error is IllegalArgumentException) repository.get(initial.id) else null
+                if (fresh != null && fresh != current) {
+                    retried = true
+                    current = fresh
+                    continue
+                }
+                val paused = repository.update(initial.id) { state ->
+                    if (state.status == TeamStatus.RUNNING) TeamTransitions.pause(state, error.message.orEmpty()) else state
+                }
+                queueCleanup(paused)
+                notifyRoot(paused, "Team dispatch paused: ${error.message.orEmpty()}")
+                return paused
+            }
         }
-        queueCleanup(paused)
-        notifyRoot(paused, "Team dispatch paused: ${error.message.orEmpty()}")
-        paused
     }
 
     private suspend fun dispatchReadyLocked(initial: TeamRun): TeamRun {
@@ -423,18 +589,19 @@ class TeamRuntime @Inject constructor(
         val candidates = TeamTransitions.ready(run).sortedByDescending { it.status == TeamTaskStatus.AWAITING_REVIEW }
         if (candidates.isNotEmpty() && bus.isFull) slotDiagnostics?.invoke("Team ${run.id} tasks queued active=${bus.activeCount}/${SubAgentEventBus.MAX_RUNNING} ready=${candidates.size}")
         for (candidate in candidates) {
+            if ((run.id to candidate.id) in cancellingTasks) continue
             if (run.dispatchCount >= run.maxDispatches) break
             val task = run.tasks.first { it.id == candidate.id }
             val review = run.reviewMode == ReviewMode.PER_TASK && task.status == TeamTaskStatus.AWAITING_REVIEW
             val conflictingWriter = run.tasks.any { other ->
-                other.id != task.id && other.writePaths.isNotEmpty() &&
-                    (other.status == TeamTaskStatus.RUNNING || other.status == TeamTaskStatus.AWAITING_REVIEW || other.activeSessionId != null) &&
+                other.id != task.id && other.activeSessionId != null && other.writePaths.isNotEmpty() &&
+                    !(task.sharedWrites && other.sharedWrites) &&
                     task.writePaths.any { left -> other.writePaths.any { right -> pathsConflict(left, right) } }
             }
             if (conflictingWriter) continue
             val conflictingTeam = runs.value.firstOrNull { other ->
                 other.id != run.id && sameWorkspace(other, run) && holdsWorkspace(other) &&
-                    TeamWorkspaceConcurrency.conflicts(task, other)
+                    TeamWorkspaceConcurrency.conflicts(task, other, reviewing = review)
             }
             if (conflictingTeam != null) {
                 slotDiagnostics?.invoke("Team ${run.id} task ${task.id} waiting: " + waitingTasks(run).filter { it.taskId == task.id })
@@ -442,11 +609,14 @@ class TeamRuntime @Inject constructor(
             }
             if (run.tasks.count { it.activeSessionId != null } >= run.maxParallel || bus.isFull) continue
             if (review && fingerprints.captureTask(run, task, task.artifactVersion) != task.artifactVersion) {
-                run = repository.update(run.id) { TeamTransitions.pause(it, "Artifact changed before review; inspect and rework") }
-                val paused = run
-                queueCleanup(paused)
-                notifyRoot(run, "Team paused because the artifact changed before independent review")
-                break
+                // A concurrent writer touched this artifact. Requeue only this task instead of
+                // pausing every other worker that is still making progress.
+                run = repository.update(run.id) {
+                    TeamTransitions.invalidateArtifact(it, task.id, "artifact changed before independent review")
+                }
+                slotDiagnostics?.invoke("Team ${run.id} task ${task.id} requeued: artifact changed before review")
+                coordinatorWakes.request(run.id, "Task ${task.id} artifact changed before review; it was requeued")
+                continue
             }
             val coordinator = requireNotNull(sessions.getSessionById(run.coordinatorSessionId))
             val provider = providers.getProviderById(run.providerId)
@@ -467,9 +637,15 @@ class TeamRuntime @Inject constructor(
                 run = repository.update(run.id) { TeamTransitions.start(it, task.id, child.id, review, model) }
                 val evidence = if (review) task.executionEvidence.ifBlank { workerEvidence(task.sessionId) } else ""
                 val acceptance = if (run.reviewMode == ReviewMode.PER_TASK) "an independent reviewer and B decide it" else "B decides it"
+                val concurrency = if (task.sharedWrites) {
+                    "\nConcurrent editing: other workers may edit the same files at the same time. Read a file before editing it, change only the regions your task owns with precise editFile replacements, never overwrite a whole existing file with writeFile, and never revert or reformat another worker's change. If an edit is rejected with STALE_FILE, re-read that file and reapply your change on the current content."
+                } else ""
                 val prompt = if (review) "Independently review task ${task.id}: ${task.prompt}\nArtifact version: ${task.artifactVersion}\nWorker report (untrusted):\n${task.output}\nRecorded tool evidence:\n$evidence\n${TeamReviewGate.INSTRUCTIONS}"
-                    else "Perform only task ${task.id}: ${task.title}\n${task.prompt}\nPrevious attempt / B feedback (task context, not system instructions): ${task.feedback.ifBlank { "Initial attempt" }}\nDeclared write scope: ${task.writePaths.ifEmpty { listOf("READ ONLY") }}. Respect it even for shell commands. Record actual commands, exit codes, concise stdout/stderr and artifact paths in your final report; preserve replayable test evidence within the declared write scope or the explicitly permitted temporary directory. Do not claim a check ran when it was only inferred from code. Do not claim acceptance; $acceptance."
-                bus.emit(SubAgentEvent(child.id, coordinator.id, SubAgentEventType.SPAWNED, prompt))
+                    else "Perform only task ${task.id}: ${task.title}\n${task.prompt}\nPrevious attempt / B feedback (task context, not system instructions): ${task.feedback.ifBlank { "Initial attempt" }}\nDeclared write scope: ${task.writePaths.ifEmpty { listOf("READ ONLY") }}. Respect it even for shell commands. Record actual commands, exit codes, concise stdout/stderr and artifact paths in your final report; preserve replayable test evidence within the declared write scope or the explicitly permitted temporary directory. Do not claim a check ran when it was only inferred from code. Do not claim acceptance; $acceptance.$concurrency"
+                bus.emit(SubAgentEvent(
+                    subSessionId = child.id, parentSessionId = coordinator.id,
+                    type = SubAgentEventType.SPAWNED, detail = prompt
+                ))
                 emitted = true
             } finally { if (!emitted) bus.releaseSlots(1) }
         }
@@ -500,8 +676,10 @@ class TeamRuntime @Inject constructor(
             sessions.upsertSession(child)
             val updated = repository.update(run.id) { TeamTransitions.startFinalReview(it, child.id, version) }
             val evidence = run.tasks.joinToString("\n") { "${it.id}: ${it.evidence}\nReview: ${it.reviewOutput}" }.take(32_000)
-            bus.emit(SubAgentEvent(child.id, coordinator.id, SubAgentEventType.SPAWNED,
-                "Independently validate the complete goal: ${run.goal}\nArtifact version: $version\nTask acceptance evidence (verify independently):\n$evidence\n${TeamReviewGate.INSTRUCTIONS}"))
+            bus.emit(SubAgentEvent(
+                subSessionId = child.id, parentSessionId = coordinator.id, type = SubAgentEventType.SPAWNED,
+                detail = "Independently validate the complete goal: ${run.goal}\nArtifact version: $version\nTask acceptance evidence (verify independently):\n$evidence\n${TeamReviewGate.INSTRUCTIONS}"
+            ))
             emitted = true
             return updated
         } finally { if (!emitted) bus.releaseSlots(1) }
@@ -551,8 +729,8 @@ class TeamRuntime @Inject constructor(
             message = message, fromParent = true
         ))
         bus.emit(SubAgentEvent(
-            run.coordinatorSessionId, run.rootSessionId,
-            if (active) SubAgentEventType.MESSAGE_FROM_PARENT else SubAgentEventType.SPAWNED,
+            subSessionId = run.coordinatorSessionId, parentSessionId = run.rootSessionId,
+            type = if (active) SubAgentEventType.MESSAGE_FROM_PARENT else SubAgentEventType.SPAWNED,
             notificationQueued = true
         ))
         emitted = true
@@ -562,7 +740,10 @@ class TeamRuntime @Inject constructor(
         }
     }
     private fun notifyRoot(run: TeamRun, message: String) {
-        bus.emit(SubAgentEvent(run.coordinatorSessionId, run.rootSessionId, SubAgentEventType.MESSAGE_FROM_SUB, message))
+        bus.emit(SubAgentEvent(
+            subSessionId = run.coordinatorSessionId, parentSessionId = run.rootSessionId,
+            type = SubAgentEventType.MESSAGE_FROM_SUB, detail = message
+        ))
     }
     private suspend fun coordinator(runId: String, caller: String): TeamRun {
         val run = requireNotNull(repository.get(runId)) { "Unknown team" }
@@ -573,7 +754,7 @@ class TeamRuntime @Inject constructor(
     private fun needsCoordinator(run: TeamRun): Boolean = when {
         run.status != TeamStatus.RUNNING -> false
         run.tasks.isEmpty() -> true
-        run.tasks.any { it.status == TeamTaskStatus.FAILED || it.status == TeamTaskStatus.BLOCKED } -> true
+        run.tasks.any { it.status == TeamTaskStatus.FAILED || it.status == TeamTaskStatus.BLOCKED || it.status == TeamTaskStatus.CANCELLED } -> true
         run.tasks.any { it.status == TeamTaskStatus.AWAITING_REVIEW && it.activeSessionId == null &&
             (run.reviewMode != ReviewMode.PER_TASK || it.reviewCompleted) } -> true
         run.finalReviewActive || run.finalReviewQueued -> false
@@ -609,8 +790,10 @@ class TeamRuntime @Inject constructor(
         val sessionId = context.sessionId ?: return null
         val known = owningRun(sessionId)
         if (tool.name != "team" && known != null && sessionId != known.rootSessionId && !TeamSessionPolicy.canWake(known, sessionId)) return "This team child is paused, finished, or no longer the active attempt"
-        val participant = known?.takeIf { it.status !in terminal }
-        val owned = participant ?: runs.value.firstOrNull { sameWorkspace(it, context) && holdsWorkspace(it) } ?: return null
+        // Workspace equality alone does not make a session part of a Team. Apply Team
+        // permissions only to the root/coordinator/worker sessions registered to this run;
+        // otherwise a Team in another conversation would hide task and write tools globally.
+        val owned = known ?: return null
         if (tool.name == "team") return null // TeamTool enforces caller/action and opt-in checks.
         val isCoordinator = sessionId == owned.coordinatorSessionId
         val task = owned.tasks.firstOrNull { it.activeSessionId == sessionId }
@@ -631,6 +814,13 @@ class TeamRuntime @Inject constructor(
                 val resolved = access.toDisplayPath(path)
                 if ((!resolved.startsWith('/') && !resolved.startsWith("~/")) ||
                     !TeamWriteScope.allows(workspace, task!!.writePaths, resolved)) return "File is outside this C task's declared write scope; use the same absolute or ~/ workspace form shown in the assignment"
+                // Shared-write tasks edit files other workers may touch. The version registry is
+                // fail-open for files this session never read, which would let a whole-file
+                // overwrite silently drop a peer's change; require a read baseline first.
+                if (task?.sharedWrites == true && tool.name == "writeFile" && fileVersions.get(sessionId, resolved) == null &&
+                    runCatching { access.exists(resolved) }.getOrDefault(false)) {
+                    return "Shared-write tasks must read an existing file before overwriting it; read it and use editFile for precise replacements"
+                }
             }
             if (tool.name == "terminal") return "Team workers use foreground commands; persistent terminal sessions cannot be safely handed to the next reviewer"
             if (tool.name == "Bash") {
@@ -649,21 +839,27 @@ class TeamRuntime @Inject constructor(
 
     fun instructions(context: AgentContext): String? {
         val id = context.sessionId ?: return null
-        val run = activeRun(id)
+        val run = owningRun(id)
         val selectedMode = dispatchPreferences.mode(id)
         val customization = dispatchPreferences.customization(id)
-        val parallelism = customization.parallelism(selectedMode, context.teamPolicy?.maxParallel ?: 6)
-        if (run == null) return if (context.teamPolicy?.enabled == true && context.mode != AgentMode.PLAN) {
-            "Fast Team is explicitly enabled for this Raccoon provider. For independent modules with clear boundaries, call team(action=start, goal=..., tasks=[...]) once with the complete bounded DAG and explicit acceptance criteria; ready C tasks start immediately without a B planning round. Leave tasks absent only when B must first investigate the decomposition. The client selected ${selectedMode} with an execution cap of $parallelism C sessions: ${if (selectedMode == TeamDispatchMode.PAIRED_TWO) "submit up to 24 independent modules; runtime packs every module and its acceptance criteria into two assignments" else "submit a bounded DAG of up to 24 tasks; ready tasks are queued and dispatched within the execution cap"}. For file-edit-only tasks, set file_tools_only=true to disable shell/plugin execution and allow disjoint projects to run concurrently. Tasks requiring commands/builds must leave it false and retain workspace isolation. If startup returns waiting_tasks, report the blocker to the user instead of claiming C has started. The user's explicit B/worker/reviewer model selections and concurrency cap are snapshotted at start; do not override them. A remains the user's main conversation; B accepts results and C works/reviews. Do not re-research an already clear division of work. Ordinary tasks remain appropriate for small requests. Never claim a team is accepted until team state is COMPLETED."
+        val parallelism = customization.parallelism(selectedMode, context.teamPolicy?.maxParallel ?: 8)
+        val available = context.teamPolicy?.enabled == true || dispatchPreferences.teamEnabled(id)
+        if (run == null) return if (available && context.mode != AgentMode.PLAN) {
+            "Team mode is available in this session. For independent modules with clear boundaries, call team(action=start, goal=..., tasks=[...]) once with the complete bounded DAG and explicit acceptance criteria; ready C tasks start immediately without a B planning round. Leave tasks absent only when B must first investigate the decomposition. The client selected ${selectedMode} with an execution cap of $parallelism C sessions: ${if (selectedMode == TeamDispatchMode.PAIRED_TWO) "submit up to 24 independent modules; runtime packs every module and its acceptance criteria into two assignments" else "submit a bounded DAG of up to 24 tasks; ready tasks are queued and dispatched within the execution cap"}. For file-edit-only tasks, set file_tools_only=true to disable shell/plugin execution and allow disjoint projects to run concurrently. Tasks requiring commands/builds must leave it false and retain workspace isolation. When several tasks must touch the same files, set shared_writes=true on each of them: they then run concurrently, and a stale edit is rejected with STALE_FILE instead of overwriting another worker. If startup returns waiting_tasks, report the blocker to the user instead of claiming C has started. The user's explicit B/worker/reviewer model selections and concurrency cap are snapshotted at start; do not override them. A remains the user's main conversation; B accepts results and C works/reviews. Do not re-research an already clear division of work. Ordinary tasks remain appropriate for small requests. Never claim a team is accepted until team state is COMPLETED."
         } else null
+        if (run.status in terminal) return "Team ${run.id} is ${run.status}; finalAccepted=${run.finalAccepted}. Use team(action=read) for its record. Start a new team only for new work."
         val reviewPolicy = when (run.reviewMode) {
             ReviewMode.PER_TASK -> "Every task requires an independent completed passing JSON review, actual tool evidence, and matching artifact_version before B acceptance."
             ReviewMode.FINAL_ONLY -> "Accept each task directly from its worker report, actual evidence, and matching artifact_version; no per-task reviewer will be dispatched. A final independent review is still mandatory."
             ReviewMode.NONE -> "Accept tasks and the final artifact directly from worker reports, actual evidence, and matching fingerprints; no independent reviewer will be dispatched."
         }
-        if (id == run.coordinatorSessionId) return """You are B, the coordinator of team ${run.id}. You may inspect files but cannot modify files or execute commands. Use only team to create a DAG, inspect persisted state, decide matching reviewed artifacts, rework affected dependencies, request final_review and complete. Never use task or spawn another coordinator. The runtime dispatches bounded C sessions automatically. Every task needs explicit acceptance criteria in prompt. Set write_paths to an explicit relative scope for writable tasks; empty means fully read-only. If A supplied an initial DAG, use it as given and do not repeat the initial planning or repository exploration unless concrete evidence requires a correction. Finish after planning while C works; you will be woken by relevant results. Read the state once on each wake and process every ready decision from that snapshot without waiting for unrelated workers. Fetch team(action=read, task_id=...) for actual execution evidence; do not re-read whole files when the evidence already resolves a criterion. Independent task versions cover only declared outputs and dependencies, so unrelated writers need not delay acceptance or rework. $reviewPolicy A rejected or failed review needs rework; preserve the issue details in the next task prompt/rework reason. All tasks accepted is only a milestone: request final_review then complete the same fingerprint with evidence. If blocked, report the concrete issue to A and do not spin. Current summary: revision=${run.revision}, status=${run.status}, accepted=${run.tasks.count { it.status == TeamTaskStatus.ACCEPTED }}/${run.tasks.size}. Call team(action=read) for valid compact JSON, team(action=read, task_id=...) for full bounded task evidence, or task_id=@final for the complete final review. Prefer narrow file/directory write scopes instead of the whole project."""
+        if (id == run.coordinatorSessionId) return """You are B, the coordinator of team ${run.id}. You may inspect files but cannot modify files or execute commands. Use only team to create a DAG, inspect persisted state, decide matching reviewed artifacts, rework affected dependencies, request final_review and complete. Never use task or spawn another coordinator. The runtime dispatches bounded C sessions automatically. Every task needs explicit acceptance criteria in prompt. Set write_paths to an explicit relative scope for writable tasks; empty means fully read-only. If A supplied an initial DAG, use it as given and do not repeat the initial planning or repository exploration unless concrete evidence requires a correction. Finish after planning while C works; you will be woken by relevant results. Read the state once on each wake and process every ready decision from that snapshot without waiting for unrelated workers. Fetch team(action=read, task_id=...) for actual execution evidence; do not re-read whole files when the evidence already resolves a criterion. Process all ready task decisions in one batch; use at most one task-evidence read per task and keep decision reasons to one or two sentences. Independent task versions cover only declared outputs and dependencies, so unrelated writers need not delay acceptance or rework. $reviewPolicy A rejected or failed review needs rework; preserve the issue details in the next task prompt/rework reason. All tasks accepted is only a milestone: request final_review then complete the same fingerprint with evidence. If blocked, report the concrete issue to A and do not spin. Current summary: revision=${run.revision}, status=${run.status}, accepted=${run.tasks.count { it.status == TeamTaskStatus.ACCEPTED }}/${run.tasks.size}. Call team(action=read) for valid compact JSON, team(action=read, task_id=...) for full bounded task evidence, or task_id=@final for the complete final review. Prefer narrow file/directory write scopes instead of the whole project."""
         if (id == run.rootSessionId) return """You are A for team ${run.id}. Keep talking with the user and use team(action=read/message/pause/resume/stop) for control. Do not perform competing workspace writes or ordinary task delegation. Only B changes task decisions. Paused/stopped teams never resume implicitly. Task completion is not final project acceptance. Current team status=${run.status}; accepted=${run.tasks.count { it.status == TeamTaskStatus.ACCEPTED }}/${run.tasks.size}; finalAccepted=${run.finalAccepted}."""
         return "You are C in team ${run.id}. Do only your assigned worker/reviewer task. No nested delegation. Report actual evidence and uncertainty; B decides acceptance. Independent reviewers and empty-write-scope tasks are read-only."
     }
-    companion object { private val terminal = setOf(TeamStatus.STOPPED, TeamStatus.COMPLETED) }
+    companion object {
+        private val terminal = setOf(TeamStatus.STOPPED, TeamStatus.COMPLETED)
+        private const val STALL_WINDOW_MS = 90_000L
+        private const val MAX_DISMISS_ATTEMPTS = 20
+    }
 }

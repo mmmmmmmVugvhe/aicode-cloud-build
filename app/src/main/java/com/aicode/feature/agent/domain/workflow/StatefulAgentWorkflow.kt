@@ -166,9 +166,7 @@ class StatefulAgentWorkflow @Inject constructor(
         val approvedToolCalls: List<ToolCall> = emptyList(),
         /** 被策略/系统拒绝（非用户拒绝）的 tool 结果，key = toolCall.id */
         val rejectedToolResults: Map<String, ToolBatchResult> = emptyMap(),
-        val executionGuard: AgentExecutionGuard = AgentExecutionGuard(),
-        val subagentNudgeEnabled: Boolean = false,
-        val subagentNudgeGuard: SubagentNudgeGuard = SubagentNudgeGuard()
+        val executionGuard: AgentExecutionGuard = AgentExecutionGuard()
     )
 
     /** 改变状态的动作 (Action) */
@@ -370,16 +368,6 @@ class StatefulAgentWorkflow @Inject constructor(
                         )
                         effects.add(AgentSideEffect.PersistUser(review))
                         effects.add(AgentSideEffect.CallLlm)
-                    } else if (newState.subagentNudgeEnabled && newState.subagentNudgeGuard.needsNudge) {
-                        val reminder = AgentMessage.UserMessage(
-                            content = newState.subagentNudgeGuard.reminderMessage()
-                        )
-                        newState = newState.copy(
-                            messages = newState.messages + reminder,
-                            subagentNudgeGuard = newState.subagentNudgeGuard.markReviewed()
-                        )
-                        effects.add(AgentSideEffect.PersistUser(reminder))
-                        effects.add(AgentSideEffect.CallLlm)
                     } else {
                         newState = newState.copy(isFinished = true)
                     }
@@ -500,56 +488,13 @@ class StatefulAgentWorkflow @Inject constructor(
                     )
                 }
                 val guard = state.executionGuard.recordBatch(outcomes)
-                val taskSucceeded = outcomes.any { outcome ->
-                    outcome.call.name == "task" && !outcome.isError &&
-                        runCatching {
-                            val result = kotlinx.serialization.json.Json.parseToJsonElement(outcome.result).jsonObject
-                            result["status"]?.jsonPrimitive?.contentOrNull == "success" &&
-                                SubagentNudgeGuard.isSuccessfulTaskCreation(
-                                    outcome.call.arguments["action"]?.jsonPrimitive?.contentOrNull,
-                                    ((result["data"] as? kotlinx.serialization.json.JsonObject)?.get("id")
-                                        as? kotlinx.serialization.json.JsonPrimitive)?.contentOrNull
-                                )
-                        }.getOrDefault(false)
-                }
-                var subagentGuard = state.subagentNudgeGuard
-                if (taskSucceeded) subagentGuard = subagentGuard.recordSuccessfulTaskCreation()
-                if (!taskSucceeded && state.subagentNudgeEnabled) {
-                    outcomes.filterNot { it.isError }.forEach { outcome ->
-                        // 不只 readFile：把 search/list/Bash/terminal/读写工具的成功结果也折算成工作模块，
-                        // 否则 DeepSeek 惯用的 search/list/Bash 探索永远不触发派遣提醒。
-                        val candidates = LinkedHashSet<String>()
-                        val args = outcome.call.arguments
-                        val arg = { key: String -> args[key]?.jsonPrimitive?.contentOrNull }
-                        when (outcome.call.name) {
-                            "readFile", "viewImage", "editFile", "writeFile", "sendFile" ->
-                                arg("path")?.let(candidates::add)
-                            "list" -> arg("args")?.split(Regex("\\s+"))
-                                ?.firstOrNull { it.isNotBlank() && !it.startsWith("-") }?.let(candidates::add)
-                            "search" -> Regex("((?:/|~/)[^\\s:\"']+):\\d+").findAll(outcome.result).take(20)
-                                .forEach { candidates.add(it.groupValues[1]) }
-                            "Bash", "terminal" -> arg("command")?.let { cmd ->
-                                Regex("((?:/|~/)[^\\s:\"'|>&;]+)").findAll(cmd).take(20)
-                                    .forEach { candidates.add(it.groupValues[1]) }
-                            }
-                        }
-                        val result = runCatching {
-                            kotlinx.serialization.json.Json.parseToJsonElement(outcome.result).jsonObject
-                        }.getOrNull()
-                        ((result?.get("data") as? kotlinx.serialization.json.JsonObject)
-                            ?.get("path") as? kotlinx.serialization.json.JsonPrimitive)?.contentOrNull
-                            ?.let(candidates::add)
-                        candidates.forEach { subagentGuard = subagentGuard.recordSuccessfulRead(it) }
-                    }
-                }
                 newState = state.copy(
                     messages = state.messages + appendedMessages,
                     batchToolCalls = emptyList(),
                     pendingPermissionCalls = emptyList(),
                     approvedToolCalls = emptyList(),
                     rejectedToolResults = emptyMap(),
-                    executionGuard = guard,
-                    subagentNudgeGuard = subagentGuard
+                    executionGuard = guard
                 )
                 if (guard.shouldStop) {
                     newState = newState.copy(
@@ -558,16 +503,6 @@ class StatefulAgentWorkflow @Inject constructor(
                         errorCode = "REPEATED_TOOL_FAILURE"
                     )
                 } else {
-                    if (newState.subagentNudgeEnabled && newState.subagentNudgeGuard.needsNudge) {
-                        val reminder = AgentMessage.UserMessage(
-                            content = newState.subagentNudgeGuard.reminderMessage()
-                        )
-                        newState = newState.copy(
-                            messages = newState.messages + reminder,
-                            subagentNudgeGuard = newState.subagentNudgeGuard.markReviewed()
-                        )
-                        effects.add(AgentSideEffect.PersistUser(reminder))
-                    }
                     if (guard.shouldWarn) {
                         val warning = AgentMessage.UserMessage(
                             content = "Execution reminder: ${guard.repeatedFailureTool} has returned the same error " +
@@ -618,10 +553,7 @@ class StatefulAgentWorkflow @Inject constructor(
                 )
             }
         var currentContext = context
-        var state = AgentSessionState(
-            subagentNudgeEnabled = context.agentDefinition == null && tools.any { it.name == "task" },
-            subagentNudgeGuard = SubagentNudgeGuard(projectRoot = context.projectRoot)
-        )
+        var state = AgentSessionState()
         var currentTools = tools
         val actionQueue = ArrayDeque<AgentAction>()
         // 模式提醒仅在模式变化时随最新用户消息注入一次（不进 system，避免切换时 system 前缀变化打断缓存）。
@@ -892,6 +824,10 @@ class StatefulAgentWorkflow @Inject constructor(
         sendEvent: suspend (AgentEvent) -> Unit
     ): LlmCallResult {
         val compactionProvider = resolveCompactionFallbackProvider(context.sessionId) ?: provider
+        val roomSessionId = when (val turn = context.turn) {
+            null -> context.sessionId
+            else -> (turn.sessionRef as? SessionRef.Room)?.opaqueId
+        }
         var currentState = state
         var currentBaselineEstimate = baselineEstimate
         var currentBaselineUsage = baselineUsage
@@ -911,7 +847,7 @@ class StatefulAgentWorkflow @Inject constructor(
             val compaction = contextCompactor.compactIfNeeded(
                 currentState.messages,
                 compactionProvider,
-                context.sessionId.takeIf { context.turn == null },
+                roomSessionId,
                 windowProvider = provider,
                 systemPrompt = systemPrompt,
                 tools = tools,
@@ -1014,7 +950,7 @@ class StatefulAgentWorkflow @Inject constructor(
                 val recovery = contextCompactor.compactIfNeeded(
                     currentState.messages,
                     compactionProvider,
-                    context.sessionId.takeIf { context.turn == null },
+                    roomSessionId,
                     force = true,
                     windowProvider = provider,
                     systemPrompt = systemPrompt,
@@ -1049,6 +985,7 @@ class StatefulAgentWorkflow @Inject constructor(
 
                 if (aiResponse.content.isNotBlank() || aiResponse.toolCalls.isNotEmpty() || attachments.isNotEmpty()) {
                     val persisted = kotlinx.coroutines.CompletableDeferred<Unit>()
+                    val callElapsedMs = (SystemClock.elapsedRealtime() - callStartElapsed).toInt()
                     sendEvent(
                         AgentEvent.AssistantText(
                             aiResponse.content,
@@ -1058,10 +995,12 @@ class StatefulAgentWorkflow @Inject constructor(
                             aiResponse.inputTokens,
                             aiResponse.outputTokens,
                             aiResponse.cachedInputTokens,
-                            aiResponse.thinkingBlocksJson ?: "",
+                            thinkingBlocksJson = aiResponse.thinkingBlocksJson ?: "",
                             attachments = attachments,
                             messageId = responseMessageId,
-                            persisted = persisted
+                            persisted = persisted,
+                            ttfbMillis = stream.ttfbElapsed?.toInt(),
+                            durationMillis = callElapsedMs
                         )
                     )
                     persisted.await()
@@ -1080,7 +1019,7 @@ class StatefulAgentWorkflow @Inject constructor(
                 val recovery = contextCompactor.compactIfNeeded(
                     currentState.messages,
                     compactionProvider,
-                    context.sessionId.takeIf { context.turn == null },
+                    roomSessionId,
                     force = true,
                     windowProvider = provider,
                     systemPrompt = systemPrompt,

@@ -76,7 +76,7 @@ object TeamProgressEstimator {
             }
         }
         val percent = when {
-            stage == "completed" -> 100
+            stage == "completed" || stage == "awaiting_final_review" || run.status == TeamStatus.STOPPED -> 100
             run.tasks.isEmpty() -> 0
             finalReviewReady || run.finalAccepted -> 95
             else -> (phases / run.tasks.size * 100).toInt().coerceIn(0, 90)

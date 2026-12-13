@@ -13,7 +13,7 @@ enum class ReviewMode { PER_TASK, FINAL_ONLY, NONE }
 data class TeamExecutionPolicy(
     val enabled: Boolean = false,
     val reviewMode: ReviewMode = ReviewMode.FINAL_ONLY,
-    val maxParallel: Int = 6,
+    val maxParallel: Int = 8,
     val maxAttempts: Int = 3,
     val maxDispatches: Int = 40
 ) {
@@ -34,7 +34,7 @@ data class TeamExecutionPolicy(
                 TeamExecutionPolicy(
                     enabled = true,
                     reviewMode = reviewMode,
-                    maxParallel = number("maxParallel", 6, 1..6) ?: return TeamExecutionPolicy(),
+                    maxParallel = number("maxParallel", 8, 1..8) ?: return TeamExecutionPolicy(),
                     maxAttempts = number("maxAttempts", 3, 1..3) ?: return TeamExecutionPolicy(),
                     maxDispatches = number("maxDispatches", 40, 1..60) ?: return TeamExecutionPolicy()
                 )

@@ -265,12 +265,32 @@ class ToolPermissionPolicyEngine @Inject constructor(
             DESTRUCTIVE_PROGRAM.containsMatchIn(command)
 
     /**
-     * 不可静态判定时的拦截原因：附带具体触发构造。
-     * 只说「无法静态分析」时 AI 不知道是 `$(...)` 还是绝对路径重定向，只能整条反复重试。
+     * 不可静态判定时的拦截原因：附带具体触发构造与改写建议。
+     * 只说「无法静态分析」时 AI 不知道是 `$(...)` 还是绝对路径重定向，只能整条反复重试；
+     * 给出能直接照做的等价写法后，下一次调用就能通过。
      */
     private fun unanalyzableReason(analysis: ShellCommandParser.Analysis): String {
         val constructs = analysis.blockers.joinToString("、").ifEmpty { "未知构造" }
-        return "$REASON_UNANALYZABLE_DESTRUCTIVE（触发构造：$constructs）"
+        val remedies = analysis.blockers.mapNotNull(::remedyFor).distinct()
+        val remedy = if (remedies.isEmpty()) "" else " 改写建议：${remedies.joinToString("；")}。"
+        return "$REASON_UNANALYZABLE_DESTRUCTIVE（触发构造：$constructs）。$remedy"
+    }
+
+    /** 针对单个不可静态判定构造的最小改写方案；无法归类时返回 null。 */
+    private fun remedyFor(blocker: String): String? = when {
+        blocker.startsWith("命令替换") || blocker.startsWith("反引号") ->
+            "先单独执行取值的命令并读取输出，再把结果作为字面量写进第二条命令；或改用 `xargs`/管道；需要多步交互时改用 terminal 工具"
+        blocker.startsWith("子 shell") ->
+            "把括号里的内容拆成多条独立命令依次执行（用 adbx/terminal 批量下发），不要用 `( ... )` 或进程替换"
+        blocker.startsWith("输出重定向到绝对路径") ->
+            "改成工作区内的相对路径重定向，或先 `cd` 到目标目录再用相对文件名"
+        blocker.startsWith("输出重定向到动态路径") ->
+            "先把目标路径算出来并写成字面量，再重定向"
+        blocker.startsWith("输出重定向可能越出工作区") ->
+            "把输出目标改到工作区内（不要用 `..` 或家目录展开）"
+        blocker.startsWith("未闭合的引号") ->
+            "补齐引号；若内容本身含引号，改用单引号包裹整段或用反斜杠转义"
+        else -> null
     }
 
     /**

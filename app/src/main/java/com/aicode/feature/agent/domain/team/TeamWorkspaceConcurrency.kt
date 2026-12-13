@@ -6,12 +6,16 @@ internal object TeamWorkspaceConcurrency {
     /** Final review observes the whole artifact and must wait for any unfinished writer. */
     fun conflictsReadOnly(other: TeamRun): Boolean = other.tasks.any(::holdsWriteScope)
 
-    fun conflicts(current: TeamTask, other: TeamRun): Boolean =
-        blockingTask(current, other) != null ||
-            (current.writePaths.isNotEmpty() && (other.finalReviewActive || other.finalReviewNeedsConfirmation))
+    fun conflicts(current: TeamTask, other: TeamRun, reviewing: Boolean = false): Boolean =
+        blockingTask(current, other, reviewing) != null ||
+            (current.writePaths.isNotEmpty() && !reviewing &&
+                (other.finalReviewActive || other.finalReviewNeedsConfirmation))
 
-    fun blockingTask(current: TeamTask, other: TeamRun): TeamTask? {
-        val writable = current.writePaths.isNotEmpty()
+    fun blockingTask(current: TeamTask, other: TeamRun, reviewing: Boolean = false): TeamTask? {
+        // A per-task reviewer is a scope-free reader even though its task retains writePaths
+        // from the worker. It may inspect any artifact, so it must wait for every active or
+        // pending writer in another team, independent of scope and launch order.
+        val writable = current.writePaths.isNotEmpty() && !reviewing
         return other.tasks.firstOrNull { task ->
             when {
                 // A scope-free active reader can inspect any file: keep its snapshot stable.
@@ -27,9 +31,7 @@ internal object TeamWorkspaceConcurrency {
         }
     }
 
-    private fun holdsWriteScope(task: TeamTask): Boolean = task.writePaths.isNotEmpty() && (
-        task.activeSessionId != null || task.status == TeamTaskStatus.AWAITING_REVIEW
-        )
+    private fun holdsWriteScope(task: TeamTask): Boolean = task.writePaths.isNotEmpty() && task.activeSessionId != null
 
     private fun pathsOverlap(first: String, second: String): Boolean =
         first == second || first.startsWith("$second/") || second.startsWith("$first/")

@@ -23,13 +23,14 @@ class PluginWebSecurityTest {
     }
 
     @Test
-    fun contentSecurityPolicyAllowsRemoteHttpsButBlocksObjectsAndEmbedding() {
+    fun contentSecurityPolicyBlocksRemoteScriptsAndFrames() {
         assertTrue(
             HTML_CONTENT_SECURITY_POLICY.contains(
-                "script-src 'self' appassets.androidplatform.net 'unsafe-inline' 'unsafe-eval' https:"
+                "script-src 'self' appassets.androidplatform.net 'unsafe-inline' 'unsafe-eval'"
             )
         )
-        assertTrue(HTML_CONTENT_SECURITY_POLICY.contains("frame-src 'self' appassets.androidplatform.net https:"))
+        assertFalse(HTML_CONTENT_SECURITY_POLICY.contains("script-src 'self' appassets.androidplatform.net https:"))
+        assertTrue(HTML_CONTENT_SECURITY_POLICY.contains("frame-src 'none'"))
         assertTrue(HTML_CONTENT_SECURITY_POLICY.contains("object-src 'none'"))
         assertTrue(HTML_CONTENT_SECURITY_POLICY.contains("base-uri 'none'"))
         assertTrue(HTML_CONTENT_SECURITY_POLICY.contains("frame-ancestors 'none'"))

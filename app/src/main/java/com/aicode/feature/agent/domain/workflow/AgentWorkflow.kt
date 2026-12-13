@@ -71,6 +71,10 @@ sealed class AgentEvent {
         val inputTokens: Int = 0,
         val outputTokens: Int = 0,
         val cachedInputTokens: Int = 0,
+        /** 首字延迟（毫秒）：首个文本块到达 - 请求发出。气泡下方估算吐字速率时作分母扣除。 */
+        val ttfbMillis: Int? = null,
+        /** 本次调用总耗时（毫秒）：结束 - 请求发出。吐字速率 = 输出 tokens ÷（总耗时 − 首字延迟）。 */
+        val durationMillis: Int? = null,
         /** Anthropic thinking / redacted_thinking 内容块的原样快照（JSON 数组文本），随 reasoning 落库供后续轮原样回传。 */
         val thinkingBlocksJson: String = "",
         /** 模型直出图片（Gemini 图像模型）落盘后构造的文件卡片，随消息落库供 UI 渲染。 */
