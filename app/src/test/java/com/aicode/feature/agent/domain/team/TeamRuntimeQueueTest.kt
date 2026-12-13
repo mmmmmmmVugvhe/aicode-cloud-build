@@ -1,6 +1,7 @@
 package com.aicode.feature.agent.domain.team
 
 import com.aicode.feature.agent.domain.subagent.SubAgentEvent
+import com.aicode.feature.agent.domain.subagent.SubAgentEventBus
 import com.aicode.feature.agent.domain.subagent.SubAgentEventType
 import com.aicode.feature.agent.domain.team.TeamRuntimeStartTest.Companion.GOAL
 import com.aicode.feature.agent.domain.team.TeamRuntimeStartTest.Companion.ROOT
@@ -16,7 +17,7 @@ class TeamRuntimeQueueTest {
 
     @Test fun workersStartAfterAnAnonymousReservationIsReleased() = runTest {
         val f = TeamRuntimeStartTest.Fixture()
-        assertTrue(f.bus.tryReserveSlots(16))
+        assertTrue(f.bus.tryReserveSlots(SubAgentEventBus.MAX_RUNNING))
         val queued = f.runtime.start(helpers.context(), GOAL, helpers.modules())
         assertEquals(TeamStatus.RUNNING, queued.status)
         assertEquals(0, queued.dispatchCount)
@@ -26,12 +27,12 @@ class TeamRuntimeQueueTest {
         assertEquals(TeamStatus.RUNNING, running.status)
         assertEquals(1, running.dispatchCount)
         assertEquals(1, running.tasks.count { it.status == TeamTaskStatus.RUNNING })
-        assertEquals(16, f.bus.activeCount)
+        assertEquals(SubAgentEventBus.MAX_RUNNING, f.bus.activeCount)
     }
 
     @Test fun coordinatorWaitsForCapacityWithoutPausingTheTeam() = runTest {
         val f = TeamRuntimeStartTest.Fixture()
-        assertTrue(f.bus.tryReserveSlots(16))
+        assertTrue(f.bus.tryReserveSlots(SubAgentEventBus.MAX_RUNNING))
         val queued = f.runtime.start(helpers.context(), GOAL)
         assertEquals(TeamStatus.RUNNING, queued.status)
         assertTrue(queued.coordinatorWakePending)
@@ -42,13 +43,13 @@ class TeamRuntimeQueueTest {
         assertFalse(running.coordinatorWakePending)
         assertTrue(running.coordinatorSessionId in f.bus.activeSubSessionIds.value)
         assertEquals(1, f.notifications.pendingCount(running.coordinatorSessionId))
-        assertEquals(16, f.bus.activeCount)
+        assertEquals(SubAgentEventBus.MAX_RUNNING, f.bus.activeCount)
     }
 
     @Test fun resumeOfQueuedWorkersDoesNotSpawnAnIdleCoordinatorOrPauseAgain() = runTest {
         val f = TeamRuntimeStartTest.Fixture()
         f.runtime.attachCancellation { f.bus.release(it) }
-        assertTrue(f.bus.tryReserveSlots(16))
+        assertTrue(f.bus.tryReserveSlots(SubAgentEventBus.MAX_RUNNING))
         val queued = f.runtime.start(helpers.context(), GOAL, helpers.modules())
         f.runtime.pause(queued.id)
         val resumed = f.runtime.resume(queued.id)
@@ -60,17 +61,17 @@ class TeamRuntimeQueueTest {
         f.bus.releaseSlots(2)
         f.runtime.onSlotsAvailable()
         assertEquals(2, f.records.value.single().dispatchCount)
-        assertEquals(16, f.bus.activeCount)
+        assertEquals(SubAgentEventBus.MAX_RUNNING, f.bus.activeCount)
     }
 
     @Test fun releasingCapacityDoesNotReviveAPausedOrStoppedQueue() = runTest {
         for (stop in listOf(false, true)) {
             val f = TeamRuntimeStartTest.Fixture()
             f.runtime.attachCancellation { f.bus.release(it) }
-            assertTrue(f.bus.tryReserveSlots(16))
+            assertTrue(f.bus.tryReserveSlots(SubAgentEventBus.MAX_RUNNING))
             val queued = f.runtime.start(helpers.context(), GOAL)
             if (stop) f.runtime.stop(queued.id) else f.runtime.pause(queued.id)
-            f.bus.releaseSlots(16)
+            f.bus.releaseSlots(SubAgentEventBus.MAX_RUNNING)
             f.runtime.onSlotsAvailable()
             val current = f.records.value.single()
             assertEquals(if (stop) TeamStatus.STOPPED else TeamStatus.PAUSED, current.status)
@@ -83,14 +84,14 @@ class TeamRuntimeQueueTest {
     @Test fun aNewStartReclaimsAcknowledgedOrphansButProtectsQueuedStarts() = runTest {
         for (acknowledged in listOf(true, false)) {
             val f = TeamRuntimeStartTest.Fixture()
-            repeat(16) {
+            repeat(SubAgentEventBus.MAX_RUNNING) {
                 f.bus.emit(SubAgentEvent(subSessionId = "old-$it", parentSessionId = "old-parent", type = SubAgentEventType.SPAWNED))
                 if (acknowledged) f.bus.acknowledgeStartup("old-$it")
             }
             f.runtime.attachLiveSessions { emptySet() }
             val started = f.runtime.start(helpers.context(), GOAL, helpers.modules())
             assertEquals(if (acknowledged) 4 else 0, started.dispatchCount)
-            assertEquals(if (acknowledged) 4 else 16, f.bus.activeCount)
+            assertEquals(if (acknowledged) 4 else SubAgentEventBus.MAX_RUNNING, f.bus.activeCount)
         }
     }
 
@@ -104,7 +105,7 @@ class TeamRuntimeQueueTest {
             f.bus.release(session)
         }
         f.records.value = listOf(run)
-        assertTrue(f.bus.tryReserveSlots(16))
+        assertTrue(f.bus.tryReserveSlots(SubAgentEventBus.MAX_RUNNING))
         val queued = f.runtime.finalReview(run.id, run.coordinatorSessionId)
         assertTrue(queued.finalReviewQueued)
         assertFalse(queued.finalReviewActive)
@@ -116,7 +117,7 @@ class TeamRuntimeQueueTest {
         assertFalse(reviewing.finalReviewQueued)
         assertTrue(reviewing.finalReviewActive)
         assertEquals("version-at-actual-review-start", reviewing.finalReviewVersion)
-        assertEquals(16, f.bus.activeCount)
+        assertEquals(SubAgentEventBus.MAX_RUNNING, f.bus.activeCount)
     }
 
     @Test fun queuedStateSurvivesJsonAndRecoveryRequiresExplicitResume() {
