@@ -114,10 +114,16 @@ class TeamWorkspaceConcurrencyTest {
     }
 
     @Test
-    fun unrelatedWriterCanProceedWhileAnotherProjectAwaitsAcceptance() {
+    fun deliveredWriterReleasesItsScopeBeforeAcceptance() {
         val awaiting = task("a", true, false, TeamTaskStatus.AWAITING_REVIEW).copy(writePaths = listOf("project-a"))
-        assertFalse(TeamWorkspaceConcurrency.conflicts(task("b", true).copy(writePaths = listOf("project-b")), run(awaiting)))
-        assertTrue(TeamWorkspaceConcurrency.conflicts(task("b", true).copy(writePaths = listOf("project-a/nested")), run(awaiting)))
+        val unrelated = task("b", true).copy(writePaths = listOf("project-b"))
+        val overlapping = task("b", true).copy(writePaths = listOf("project-a/nested"))
+        assertFalse(TeamWorkspaceConcurrency.conflicts(unrelated, run(awaiting)))
+        assertFalse(TeamWorkspaceConcurrency.conflicts(overlapping, run(awaiting)))
+
+        val activeWriter = awaiting.copy(status = TeamTaskStatus.RUNNING, activeSessionId = "a-session")
+        assertFalse(TeamWorkspaceConcurrency.conflicts(unrelated, run(activeWriter)))
+        assertTrue(TeamWorkspaceConcurrency.conflicts(overlapping, run(activeWriter)))
     }
 
     @Test
@@ -138,10 +144,12 @@ class TeamWorkspaceConcurrencyTest {
     }
 
     @Test
-    fun finalReviewCannotInspectWhileAnotherTeamHasWorkspaceLease() {
+    fun finalReviewWaitsForLiveWritersAndCanInspectDeliveredArtifacts() {
         assertTrue(TeamWorkspaceConcurrency.conflictsReadOnly(run(task("write", write = true))))
-        assertTrue(TeamWorkspaceConcurrency.conflictsReadOnly(run(task(
-            "write-awaiting", write = true, active = false, status = TeamTaskStatus.AWAITING_REVIEW
+        val delivered = task("write-awaiting", write = true, active = false, status = TeamTaskStatus.AWAITING_REVIEW)
+        assertFalse(TeamWorkspaceConcurrency.conflictsReadOnly(run(delivered)))
+        assertTrue(TeamWorkspaceConcurrency.conflictsReadOnly(run(delivered.copy(
+            activeSessionId = "reviewer", reviewSessionId = "reviewer"
         ))))
         assertFalse(TeamWorkspaceConcurrency.conflictsReadOnly(run(task("read", write = false))))
         assertFalse(TeamWorkspaceConcurrency.conflictsReadOnly(run(finalReview = true)))
@@ -154,7 +162,7 @@ class TeamWorkspaceConcurrencyTest {
     }
 
     @Test
-    fun writableTaskAwaitingDecisionContinuesToHoldWorkspace() {
+    fun writableTaskReleasesWorkspaceWhileAwaitingDecision() {
         val awaitingDecision = task(
             "write",
             write = true,
@@ -162,8 +170,12 @@ class TeamWorkspaceConcurrencyTest {
             status = TeamTaskStatus.AWAITING_REVIEW
         )
 
-        assertTrue(TeamWorkspaceConcurrency.conflicts(task("read", write = false), run(awaitingDecision)))
-        assertTrue(TeamWorkspaceConcurrency.conflicts(task("write-next", write = true), run(awaitingDecision)))
+        assertNull(awaitingDecision.activeSessionId)
+        assertFalse(TeamWorkspaceConcurrency.conflicts(task("read", write = false), run(awaitingDecision)))
+        assertFalse(TeamWorkspaceConcurrency.conflicts(task("write-next", write = true), run(awaitingDecision)))
+        val reviewing = awaitingDecision.copy(activeSessionId = "reviewer", reviewSessionId = "reviewer")
+        assertTrue(TeamWorkspaceConcurrency.conflicts(task("read", write = false), run(reviewing)))
+        assertTrue(TeamWorkspaceConcurrency.conflicts(task("write-next", write = true), run(reviewing)))
     }
 
     @Test
@@ -208,17 +220,19 @@ class TeamWorkspaceConcurrencyTest {
     }
 
     @Test
-    fun writableTaskHoldsWorkspaceThroughoutIndependentReview() {
+    fun writableTaskHoldsWorkspaceDuringExecutionAndIndependentReview() {
         var other = TeamTransitions.addTasks(
             run().copy(providerId = TeamExecutionPolicy.PROVIDER_ID),
             listOf(task("write", write = true, active = false, status = TeamTaskStatus.PENDING))
         )
         other = TeamTransitions.start(other, "write", "worker")
+        assertTrue(TeamWorkspaceConcurrency.conflicts(task("read", write = false), other))
+        assertTrue(TeamWorkspaceConcurrency.conflicts(task("write-next", write = true), other))
         other = TeamTransitions.finish(other, "worker", "Implemented change", true, "v1")
         assertEquals(TeamTaskStatus.AWAITING_REVIEW, other.tasks.single().status)
         assertNull(other.tasks.single().activeSessionId)
-        assertTrue(TeamWorkspaceConcurrency.conflicts(task("read", write = false), other))
-        assertTrue(TeamWorkspaceConcurrency.conflicts(task("write-next", write = true), other))
+        assertFalse(TeamWorkspaceConcurrency.conflicts(task("read", write = false), other))
+        assertFalse(TeamWorkspaceConcurrency.conflicts(task("write-next", write = true), other))
 
         other = TeamTransitions.start(other, "write", "reviewer", review = true)
         assertTrue(TeamWorkspaceConcurrency.conflicts(task("read", write = false), other))
@@ -227,8 +241,8 @@ class TeamWorkspaceConcurrencyTest {
         other = TeamTransitions.finish(other, "reviewer", "Review passed", true, "v1")
         assertTrue(other.tasks.single().reviewSucceeded)
         assertNull(other.tasks.single().activeSessionId)
-        assertTrue(TeamWorkspaceConcurrency.conflicts(task("read", write = false), other))
-        assertTrue(TeamWorkspaceConcurrency.conflicts(task("write-next", write = true), other))
+        assertFalse(TeamWorkspaceConcurrency.conflicts(task("read", write = false), other))
+        assertFalse(TeamWorkspaceConcurrency.conflicts(task("write-next", write = true), other))
 
         val accepted = TeamTransitions.decide(other, "write", true, "Checks passed", "Test evidence", "v1")
         assertEquals(TeamTaskStatus.ACCEPTED, accepted.tasks.single().status)
@@ -246,7 +260,7 @@ class TeamWorkspaceConcurrencyTest {
     }
 
     @Test
-    fun failedIndependentReviewHoldsWorkspaceUntilBRejects() {
+    fun failedIndependentReviewReleasesWorkspaceBeforeBRejects() {
         var other = TeamTransitions.addTasks(
             run().copy(providerId = TeamExecutionPolicy.PROVIDER_ID),
             listOf(task("write", write = true, active = false, status = TeamTaskStatus.PENDING))
@@ -254,11 +268,14 @@ class TeamWorkspaceConcurrencyTest {
         other = TeamTransitions.start(other, "write", "worker")
         other = TeamTransitions.finish(other, "worker", "Implemented change", true, "v1")
         other = TeamTransitions.start(other, "write", "reviewer", review = true)
+        assertTrue(TeamWorkspaceConcurrency.conflicts(task("read", write = false), other))
+        assertTrue(TeamWorkspaceConcurrency.conflicts(task("write-next", write = true), other))
         other = TeamTransitions.finish(other, "reviewer", "Tests failed", false, "v1")
         assertTrue(other.tasks.single().reviewCompleted)
         assertFalse(other.tasks.single().reviewSucceeded)
-        assertTrue(TeamWorkspaceConcurrency.conflicts(task("read", write = false), other))
-        assertTrue(TeamWorkspaceConcurrency.conflicts(task("write-next", write = true), other))
+        assertNull(other.tasks.single().activeSessionId)
+        assertFalse(TeamWorkspaceConcurrency.conflicts(task("read", write = false), other))
+        assertFalse(TeamWorkspaceConcurrency.conflicts(task("write-next", write = true), other))
 
         val rejected = TeamTransitions.decide(other, "write", false, "Fix failing tests", "", "v1")
         assertEquals(TeamTaskStatus.FAILED, rejected.tasks.single().status)
@@ -267,23 +284,34 @@ class TeamWorkspaceConcurrencyTest {
     }
 
     @Test
-    fun pausedTeamRetainsWritableTaskAwaitingDecision() {
-        val other = run(task("write", write = true, active = false, status = TeamTaskStatus.AWAITING_REVIEW))
-            .copy(status = TeamStatus.PAUSED)
+    fun pausedTeamReleasesDeliveredWritesButRetainsLiveWriteLease() {
+        val delivered = task("write", write = true, active = false, status = TeamTaskStatus.AWAITING_REVIEW)
+        val other = run(delivered).copy(status = TeamStatus.PAUSED)
 
-        assertTrue(TeamWorkspaceConcurrency.conflicts(task("read", write = false), other))
-        assertTrue(TeamWorkspaceConcurrency.conflicts(task("write-next", write = true), other))
+        assertFalse(TeamWorkspaceConcurrency.conflicts(task("read", write = false), other))
+        assertFalse(TeamWorkspaceConcurrency.conflicts(task("write-next", write = true), other))
+        val stopping = other.copy(tasks = listOf(delivered.copy(
+            activeSessionId = "reviewer", reviewSessionId = "reviewer"
+        )))
+        assertTrue(TeamWorkspaceConcurrency.conflicts(task("read", write = false), stopping))
+        assertTrue(TeamWorkspaceConcurrency.conflicts(task("write-next", write = true), stopping))
     }
 
     @Test
-    fun awaitingWritableTaskIsFoundAmongOtherInactiveTasks() {
+    fun liveWritableTaskIsFoundAmongOtherInactiveTasks() {
+        val delivered = task("write", write = true, active = false, status = TeamTaskStatus.AWAITING_REVIEW)
         val other = run(
             task("done", write = true, active = false, status = TeamTaskStatus.ACCEPTED),
-            task("write", write = true, active = false, status = TeamTaskStatus.AWAITING_REVIEW)
+            delivered
         )
 
-        assertTrue(TeamWorkspaceConcurrency.conflicts(task("read", write = false), other))
-        assertTrue(TeamWorkspaceConcurrency.conflicts(task("write-next", write = true), other))
+        assertFalse(TeamWorkspaceConcurrency.conflicts(task("read", write = false), other))
+        assertFalse(TeamWorkspaceConcurrency.conflicts(task("write-next", write = true), other))
+        val reviewing = other.copy(tasks = other.tasks.map {
+            if (it.id == delivered.id) it.copy(activeSessionId = "reviewer", reviewSessionId = "reviewer") else it
+        })
+        assertTrue(TeamWorkspaceConcurrency.conflicts(task("read", write = false), reviewing))
+        assertTrue(TeamWorkspaceConcurrency.conflicts(task("write-next", write = true), reviewing))
     }
 
     @Test

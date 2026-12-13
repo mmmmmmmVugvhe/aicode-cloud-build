@@ -2537,10 +2537,11 @@ class AgentRunManager @Inject constructor(
                                 } else {
                                     _llmCallEvents.tryEmit(LlmCallEvent(externalSessionId, 0, 0, 0))
                                 }
-                                // 外部会话也要等历史可见后才切到下一轮，但等的是写入任务、不是事件协程，
-                                // 不会把后续工具结果的等待也串进来。
-                                event.persisted?.let { deferred -> afterAssistantCommitted(deferred) }
                                 onCommittedEvent(event)
+                                streamingAssistantStore.markPersisted(
+                                    externalSessionId, event.messageId, normalized, reasoning.orEmpty()
+                                )
+                                event.persisted?.complete(Unit)
                             }
                             is AgentEvent.ToolCallStarted -> {
                                 val msgId = "tool_${event.id}"
@@ -2724,17 +2725,6 @@ class AgentRunManager @Inject constructor(
     private suspend fun persistGoalNotice(sid: String, text: String) {
         sessionUseCase.touch(sid, messagePersistenceUseCase.nextTimestamp())
         messagePersistenceUseCase.persist(sid, MessageRole.ASSISTANT, text, isContextExcluded = true)
-    }
-
-    /**
-     * 外部宿主在 [AgentEvent.persisted] 上等的回调：只等这条消息自己的旁路写入任务，
-     * 不等本轮后续的工具结果；超时降级（写入仍继续），不会让事件循环永久挂住。
-     */
-    private fun afterAssistantCommitted(deferred: kotlinx.coroutines.CompletableDeferred<Unit>) {
-        scope.launch {
-            messagePersistenceUseCase.awaitQueued()
-            deferred.complete(Unit)
-        }
     }
 
     private fun roomTurnPersistence(sessionId: String): TurnPersistence = object : TurnPersistence {

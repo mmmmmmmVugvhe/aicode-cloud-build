@@ -52,6 +52,7 @@ class TeamRuntimeStartTest {
         assertEquals(run.dispatchedSessionIds.toSet(), fixture.bus.activeSubSessionIds.value)
         assertEquals(4, fixture.bus.activeCount)
         assertEquals(run, fixture.records.value.single())
+        assertEquals(setOf(ROOT), fixture.enabledSessions)
     }
 
     @Test
@@ -349,6 +350,33 @@ class TeamRuntimeStartTest {
     }
 
     @Test
+    fun changedTaskArtifactCannotBeAcceptedAfterItsWorkerReleasesTheLease() = runTest {
+        val fixture = Fixture()
+        val started = fixture.runtime.start(context(), GOAL, modules().take(1))
+        val task = started.tasks.single()
+        val worker = requireNotNull(task.activeSessionId)
+        val delivered = TeamTransitions.finish(started, worker, "Verified output", true, "task-v1:original")
+        fixture.records.value = listOf(delivered)
+        fixture.bus.release(worker)
+        assertEquals(TeamTaskStatus.AWAITING_REVIEW, delivered.tasks.single().status)
+        assertFalse(TeamWorkspaceConcurrency.conflicts(module("next").copy(writePaths = task.writePaths), delivered))
+        coEvery { fixture.fingerprints.captureTask(delivered, delivered.tasks.single(), "task-v1:original") } returns "task-v1:changed"
+
+        try {
+            fixture.runtime.decide(started.id, started.coordinatorSessionId, task.id, true, "Checks passed", "exit=0", "task-v1:original")
+            fail("A changed artifact must be inspected again before acceptance")
+        } catch (error: IllegalArgumentException) {
+            assertTrue(error.message.orEmpty().contains("Task outputs or dependencies changed"))
+        }
+
+        assertEquals(delivered, fixture.records.value.single())
+        assertEquals(0, fixture.bus.activeCount)
+        coVerify(exactly = 1) {
+            fixture.fingerprints.captureTask(delivered, delivered.tasks.single(), "task-v1:original")
+        }
+    }
+
+    @Test
     fun queuedWakePreventsPausingBeforeTheEventConsumerRuns() = runTest {
         val fixture = Fixture()
         fixture.runtime.attachCancellation { }
@@ -476,6 +504,7 @@ class TeamRuntimeStartTest {
         coVerify(exactly = 0) { fixture.repository.update(any(), any()) }
         coVerify(exactly = 0) { fixture.sessions.upsertSession(any()) }
         assertTrue(fixture.records.value.isEmpty())
+        assertTrue(fixture.enabledSessions.isEmpty())
         assertEquals(setOf(ROOT), fixture.storedSessions.keys)
         assertTrue(events.isEmpty())
         assertEquals(0, fixture.bus.activeCount)
@@ -505,6 +534,7 @@ class TeamRuntimeStartTest {
         )
         val sessionModes = mutableMapOf(ROOT to mode)
         val sessionCustomizations = mutableMapOf<String, TeamCustomization>()
+        val enabledSessions = mutableSetOf<String>()
         private var nextSession = 0
         val runtime: TeamRuntime
 
@@ -569,6 +599,11 @@ class TeamRuntimeStartTest {
             val workspaces = mockk<WorkspaceRepository>()
             every { workspaces.currentPath() } returns WORKSPACE
             val preferences = mockk<TeamDispatchPreferences>()
+            every { preferences.teamEnabled(any()) } answers { firstArg<String?>()?.let { it in enabledSessions } == true }
+            every { preferences.setTeamEnabled(any(), any()) } answers {
+                if (secondArg<Boolean>()) enabledSessions.add(firstArg<String>()) else enabledSessions.remove(firstArg<String>())
+                Unit
+            }
             every { preferences.customization(any()) } answers { sessionCustomizations[firstArg()] ?: TeamCustomization() }
             every { preferences.mode(any()) } answers {
                 sessionModes[firstArg()] ?: TeamDispatchMode.DIRECT_FOUR

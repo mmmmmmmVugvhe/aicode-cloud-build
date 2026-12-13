@@ -71,7 +71,10 @@ class TeamToolTest {
             )
             FileLogger.flushSync()
 
-            assertEquals("Unknown team", (result as ToolResult.Error).message)
+            val error = result as ToolResult.Error
+            assertEquals("TEAM_OPERATION_REJECTED", error.code)
+            assertTrue(error.message.startsWith("Unknown team（"))
+            assertTrue(error.message.contains("team(action=\"start\")"))
             val logged = FileLogger.listLogFiles().any { file ->
                 val text = file.readText()
                 text.contains(runId) && text.contains("root-session") && text.contains("Unknown team")

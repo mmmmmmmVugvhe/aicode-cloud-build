@@ -39,8 +39,11 @@ class TeamTransitionsTest {
     }
 
     @Test fun enforcesProviderDAGPathNormalizationAndReadOnlyScope() {
+        val selectedProvider = TeamTransitions.create("x", "root", "coord", "goal", "other")
+        assertEquals("other", selectedProvider.providerId)
+        TeamTransitions.validate(selectedProvider)
         assertThrows<IllegalArgumentException> {
-            TeamTransitions.create("x", "root", "coord", "goal", "other")
+            TeamTransitions.create("x", "root", "coord", "goal", " ")
         }
         assertThrows<IllegalArgumentException> {
             TeamTransitions.addTasks(run(), listOf(task("bad", writePaths = listOf("../escape"), readOnly = false)))

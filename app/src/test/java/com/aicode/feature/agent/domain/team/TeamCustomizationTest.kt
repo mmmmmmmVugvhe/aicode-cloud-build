@@ -32,7 +32,10 @@ class TeamCustomizationTest {
     }
 
     @Test fun invalidConcurrencyAndBlankModelAreRejected() {
-        for (count in listOf(0, 7)) {
+        for (count in listOf(1, 7, 8)) {
+            assertEquals(count, TeamCustomization(workerParallelism = count).validate().parallelism(TeamDispatchMode.DIRECT_FOUR, 8))
+        }
+        for (count in listOf(0, 9)) {
             try { TeamCustomization(workerParallelism = count).validate(); fail("Invalid worker count") }
             catch (_: IllegalArgumentException) { }
         }

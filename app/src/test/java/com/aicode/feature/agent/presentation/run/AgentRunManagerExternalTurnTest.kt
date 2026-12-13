@@ -210,7 +210,16 @@ class AgentRunManagerExternalTurnTest {
             providerId = "ext-provider",
             model = "ext-model",
             mode = AgentMode.PLAN,
-            onCommittedEvent = { committedEvents += it },
+            onCommittedEvent = { event ->
+                when (event) {
+                    is AgentEvent.AssistantText -> {
+                        assertFalse(assistantPersisted.isCompleted)
+                        assertEquals(false, manager.streamingAssistants.value[extSessionId]?.persisted)
+                    }
+                    else -> Unit
+                }
+                committedEvents += event
+            },
             onFinished = { succeeded -> finishedSuccess = succeeded }
         )
 
