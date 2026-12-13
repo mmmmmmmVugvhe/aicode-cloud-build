@@ -14,6 +14,7 @@ on:
   push:
     branches:
       - 'cloud/**'
+      - '!cloud/beta/**'
 
 permissions:
   contents: read
