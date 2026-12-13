@@ -38,6 +38,7 @@ class TaskToolRunStateTest {
     }
     private val context = AgentContext(null, null, "/workspace", null, sessionId = "parent")
     private val tool = TaskTool(
+        teamSandboxManager = mockk(relaxed = true),
         sessionUseCase = sessions,
         chatSessionDao = chats,
         agentMessageDao = messages,
@@ -96,7 +97,14 @@ class TaskToolRunStateTest {
     }
 
     @Test fun pendingSpawnStillCountsAsRunning() {
-        bus.emit(SubAgentEvent("child", "parent", SubAgentEventType.SPAWNED))
+        bus.emit(
+            SubAgentEvent(
+                sandbox = false,
+                subSessionId = "child",
+                parentSessionId = "parent",
+                type = SubAgentEventType.SPAWNED
+            )
+        )
         assertEquals("running", row()["state"]?.jsonPrimitive?.content)
     }
 

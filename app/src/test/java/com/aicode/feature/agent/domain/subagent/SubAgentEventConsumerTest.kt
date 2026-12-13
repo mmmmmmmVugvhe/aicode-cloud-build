@@ -22,8 +22,8 @@ class SubAgentEventConsumerTest {
         }, onFailure = { event, error ->
             failed += "${event.subSessionId}:${error.message}"
         }, onRecoveryFailure = { _, _ -> fail("Recovery should succeed") })
-        bus.emit(SubAgentEvent("broken", "parent", SubAgentEventType.SPAWNED))
-        bus.emit(SubAgentEvent("healthy", "parent", SubAgentEventType.SPAWNED))
+        bus.emit(SubAgentEvent(subSessionId = "broken", parentSessionId = "parent", type = SubAgentEventType.SPAWNED))
+        bus.emit(SubAgentEvent(subSessionId = "healthy", parentSessionId = "parent", type = SubAgentEventType.SPAWNED))
         backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { consumer.run() }
         runCurrent()
         assertEquals(listOf("healthy"), handled)
@@ -45,8 +45,8 @@ class SubAgentEventConsumerTest {
                 recoveryFailures++
             })
         backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { consumer.run() }
-        bus.emit(SubAgentEvent("broken", "parent", SubAgentEventType.SPAWNED))
-        bus.emit(SubAgentEvent("healthy", "parent", SubAgentEventType.SPAWNED))
+        bus.emit(SubAgentEvent(subSessionId = "broken", parentSessionId = "parent", type = SubAgentEventType.SPAWNED))
+        bus.emit(SubAgentEvent(subSessionId = "healthy", parentSessionId = "parent", type = SubAgentEventType.SPAWNED))
         runCurrent()
         assertEquals(listOf("healthy"), handled)
         assertEquals(1, recoveryFailures)
@@ -61,7 +61,7 @@ class SubAgentEventConsumerTest {
                 handle = { throw CancellationException("shutdown") },
                 onFailure = { _, _ -> failures++ }, onRecoveryFailure = { _, _ -> failures++ }).run()
         }
-        bus.emit(SubAgentEvent("child", "parent", SubAgentEventType.SPAWNED))
+        bus.emit(SubAgentEvent(subSessionId = "child", parentSessionId = "parent", type = SubAgentEventType.SPAWNED))
         runCurrent()
         assertTrue(job.isCancelled)
         assertEquals(0, failures)

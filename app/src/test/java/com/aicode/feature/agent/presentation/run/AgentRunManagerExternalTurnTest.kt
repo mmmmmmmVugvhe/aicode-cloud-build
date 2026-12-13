@@ -107,6 +107,7 @@ class AgentRunManagerExternalTurnTest {
         every { defaultWorkflow.executeEvents(any(), any(), any()) } returns emptyFlow()
 
         manager = AgentRunManager(
+            teamSandboxManager = mockk(relaxed = true),
             workflowRegistry = workflowRegistry,
             toolRegistry = toolRegistry,
             agentMessageDao = agentMessageDao,

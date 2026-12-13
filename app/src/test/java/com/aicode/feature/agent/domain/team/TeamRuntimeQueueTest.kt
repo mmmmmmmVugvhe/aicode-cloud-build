@@ -84,7 +84,7 @@ class TeamRuntimeQueueTest {
         for (acknowledged in listOf(true, false)) {
             val f = TeamRuntimeStartTest.Fixture()
             repeat(16) {
-                f.bus.emit(SubAgentEvent("old-$it", "old-parent", SubAgentEventType.SPAWNED))
+                f.bus.emit(SubAgentEvent(subSessionId = "old-$it", parentSessionId = "old-parent", type = SubAgentEventType.SPAWNED))
                 if (acknowledged) f.bus.acknowledgeStartup("old-$it")
             }
             f.runtime.attachLiveSessions { emptySet() }

@@ -4,10 +4,10 @@ import android.app.Application
 import androidx.test.core.app.ApplicationProvider
 import org.junit.After
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNull
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
@@ -19,10 +19,6 @@ class PluginWebSessionBusTest {
     @After
     fun tearDown() {
         keys.forEach { PluginWebSessionBus.removeListener(it) }
-        for (id in 0 until PluginWebSessionBus.MAX_INSTANCES) {
-            PluginWebSessionBus.releaseSession(id, "owner-$id")
-            PluginWebSessionBus.releaseSession(id, "stale-$id")
-        }
     }
 
     private fun listen(key: String, sink: MutableList<Pair<Int, String>>) {
@@ -31,53 +27,64 @@ class PluginWebSessionBusTest {
     }
 
     @Test
-    fun `callback follows the current session owner instead of the stale page key`() {
-        val stale = mutableListOf<Pair<Int, String>>()
-        val fresh = mutableListOf<Pair<Int, String>>()
-        listen("stale-3", stale)
-        listen("owner-3", fresh)
-        PluginWebSessionBus.claimSession(3, "owner-3")
-
-        PluginWebSessionBus.dispatchCallback("stale-3", 3, "office-raccoon://done")
-
-        assertEquals(emptyList<Pair<Int, String>>(), stale)
-        assertEquals(listOf(3 to "office-raccoon://done"), fresh)
-    }
-
-    @Test
-    fun `releasing only drops ownership held by the same page`() {
-        val fresh = mutableListOf<Pair<Int, String>>()
-        listen("owner-4", fresh)
-        PluginWebSessionBus.claimSession(4, "owner-4")
-
-        PluginWebSessionBus.releaseSession(4, "stale-4")
-        PluginWebSessionBus.dispatchCallback("x", 4, "office-raccoon://a")
-        assertEquals(1, fresh.size)
-
-        PluginWebSessionBus.releaseSession(4, "owner-4")
-        assertNull(PluginWebSessionBus.sessionOwner(4))
-    }
-
-    @Test
-    fun `duplicate broadcast delivery is deduplicated by callback marker`() {
+    fun `callback is delivered to its page with the instance id and url`() {
         val sink = mutableListOf<Pair<Int, String>>()
-        listen("owner-5", sink)
-        PluginWebSessionBus.claimSession(5, "owner-5")
+        listen("page-3", sink)
 
+        PluginWebSessionBus.dispatchCallback("page-3", 3, "office-raccoon://done")
+
+        assertEquals(listOf(3 to "office-raccoon://done"), sink)
+    }
+
+    @Test
+    fun `callback for one page does not reach a different page listener`() {
+        val first = mutableListOf<Pair<Int, String>>()
+        val second = mutableListOf<Pair<Int, String>>()
+        listen("page-a", first)
+        listen("page-b", second)
+
+        PluginWebSessionBus.dispatchCallback("page-b", 4, "office-raccoon://done")
+
+        assertEquals(emptyList<Pair<Int, String>>(), first)
+        assertEquals(listOf(4 to "office-raccoon://done"), second)
+    }
+
+    @Test
+    fun `removed listener no longer receives callbacks`() {
+        val sink = mutableListOf<Pair<Int, String>>()
+        listen("page-removed", sink)
+        PluginWebSessionBus.removeListener("page-removed")
+
+        PluginWebSessionBus.dispatchCallback("page-removed", 5, "office-raccoon://done")
+
+        assertEquals(emptyList<Pair<Int, String>>(), sink)
+    }
+
+    @Test
+    fun `callback broadcast reaches the listener through the receiver`() {
+        val sink = mutableListOf<Pair<Int, String>>()
+        listen("page-5", sink)
         val context = ApplicationProvider.getApplicationContext<Application>()
-        PluginWebSessionBus.sendCallback(context, "owner-5", 5, "office-raccoon://ok")
+        val url = "office-raccoon://done"
 
-        // 广播随后到达时同一条回调已被标记，Receiver 不再二次投递。
-        assertEquals(false,
-            PluginWebSessionBus.markDelivered("owner-5", 5, "office-raccoon://ok"))
-        assertEquals(listOf(5 to "office-raccoon://ok"), sink)
+        PluginWebSessionBus.sendCallback(context, "page-5", 5, url)
+        val callback = shadowOf(context).broadcastIntents.single {
+            it.action == PluginWebSessionBus.ACTION_CALLBACK
+        }
+        assertEquals(PluginWebSessionReceiver::class.java.name, callback.component?.className)
+        PluginWebSessionReceiver().onReceive(context, callback)
+
+        assertEquals(listOf(5 to url), sink)
     }
 
     @Test
-    fun `unknown instance callback is dropped`() {
+    fun `out of range instance callbacks are dropped`() {
         val sink = mutableListOf<Pair<Int, String>>()
-        listen("owner-9", sink)
-        PluginWebSessionBus.dispatchCallback("owner-9", PluginWebSessionBus.MAX_INSTANCES, "x://")
+        listen("page-9", sink)
+
+        PluginWebSessionBus.dispatchCallback("page-9", -1, "office-raccoon://done")
+        PluginWebSessionBus.dispatchCallback("page-9", PluginWebSessionBus.MAX_INSTANCES, "office-raccoon://done")
+
         assertEquals(emptyList<Pair<Int, String>>(), sink)
     }
 }
