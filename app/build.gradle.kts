@@ -1,5 +1,6 @@
 import java.io.FileInputStream
 import java.util.Properties
+import org.gradle.api.tasks.testing.Test
 
 plugins {
     id("com.android.application")
@@ -277,6 +278,17 @@ android {
     // 故挂在 debug 变体上：迁移测试只跑 universalDebug，release 包不会带上 schema。
     sourceSets {
         getByName("debug").assets.srcDir("$projectDir/schemas")
+    }
+}
+
+// 测试进程不继承 Gradle daemon 的堆大小，分批重启可释放 Robolectric 和 MockK 占用的内存。
+if (providers.environmentVariable("GITHUB_ACTIONS").orNull == "true") {
+    tasks.withType<Test>().configureEach {
+        if (name == "testArmsoloDebugUnitTest") {
+            maxHeapSize = "1536m"
+            maxParallelForks = 1
+            forkEvery = 48L
+        }
     }
 }
 
