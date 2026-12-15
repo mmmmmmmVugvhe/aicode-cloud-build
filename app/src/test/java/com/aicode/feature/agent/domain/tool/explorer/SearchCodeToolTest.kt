@@ -205,7 +205,8 @@ class SearchCodeToolTest {
         val result = tool.execute(mapOf("args" to JsonPrimitive("needle"))) as ToolResult.Error
 
         assertEquals("RSLIVE_ERROR", result.code)
-        assertEquals("rslive: service unavailable", result.message)
+        assertTrue(result.message.startsWith("rslive: service unavailable"))
+        assertTrue(result.message.contains("不要重复调用 search"))
     }
 
     @Test

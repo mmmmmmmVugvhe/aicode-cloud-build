@@ -86,6 +86,6 @@ class TeamCoordinatorWakeQueueTest {
         assertTrue(digest.contains("Ready: one"))
         assertTrue(digest.contains("Ready: two"))
         assertTrue(digest.contains("exit=0"))
-        assertTrue(TeamCoordinatorDigest.build(run.copy(tasks = listOf(task.copy(status = TeamTaskStatus.ACCEPTED))), emptyList()).contains("request final_review now"))
+        assertTrue(TeamCoordinatorDigest.build(run.copy(tasks = listOf(task.copy(status = TeamTaskStatus.ACCEPTED))), emptyList()).contains("final review starts automatically"))
     }
 }
