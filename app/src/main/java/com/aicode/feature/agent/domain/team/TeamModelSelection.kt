@@ -6,7 +6,7 @@ object TeamModelSelection {
 
     fun worker(models: List<String>, inherited: String, tier: String): String {
         val preferences = when (tier) {
-            "light" -> listOf("glm-5-3-flash", "deepseek-v4-1-flash", "glm-5-3")
+            "light" -> listOf("deepseek-v4-1-flash", "glm-5-3-flash", "glm-5-3")
             "strong" -> return inherited
             else -> listOf("glm-5-3", "qwen-4-0-plus", "deepseek-v4-1-flash")
         }

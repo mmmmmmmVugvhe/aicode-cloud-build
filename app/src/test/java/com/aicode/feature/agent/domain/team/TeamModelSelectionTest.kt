@@ -24,7 +24,7 @@ class TeamModelSelectionTest {
     }
 
     @Test fun selectsPreferredModelsFromTheActualSixModelCatalog() {
-        assertEquals("sn-glm-5-3-flash", TeamModelSelection.worker(advertisedModels, "root", "light"))
+        assertEquals("sn-deepseek-v4-1-flash-1017", TeamModelSelection.worker(advertisedModels, "root", "light"))
         assertEquals("sn-glm-5-3", TeamModelSelection.worker(advertisedModels, "root", "standard"))
         assertEquals(
             "sn-kimi-k3-1-pro",
@@ -84,8 +84,12 @@ class TeamModelSelectionTest {
 
     @Test fun preferredAliasesWinOverExactIdsOfLowerRankedCandidates() {
         assertEquals(
-            "sn-glm-5-3-flash",
+            "deepseek-v4-1-flash",
             TeamModelSelection.worker(listOf("deepseek-v4-1-flash", "sn-glm-5-3-flash"), "root", "light")
+        )
+        assertEquals(
+            "sn-glm-5-3-flash",
+            TeamModelSelection.worker(listOf("sn-glm-5-3-flash"), "root", "light")
         )
         assertEquals(
             "sn-glm-5-3",

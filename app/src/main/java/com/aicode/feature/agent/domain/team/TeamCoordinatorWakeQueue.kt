@@ -59,8 +59,8 @@ object TeamCoordinatorDigest {
             appendLine("Ready: ${task.id} attempt=${task.attempt} version=${task.artifactVersion}; report=${task.output.take(250)}")
         }
         if (run.tasks.isNotEmpty() && run.tasks.all { it.status == TeamTaskStatus.ACCEPTED }) {
-            appendLine(if (run.finalReviewCompleted) "Final review finished: read task_id=@final and complete this version only if it passes."
-                else "All tasks accepted: request final_review now; do not end at this milestone.")
+            appendLine(if (run.finalReviewCompleted) "Final review finished: read task_id=@final; if it passed the team may already be auto-completed — check the current state instead of completing twice."
+                else "All tasks accepted: final review starts automatically; do not call final_review; wait for its result.")
         }
     }.take(20_000)
 }

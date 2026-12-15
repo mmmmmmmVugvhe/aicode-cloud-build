@@ -82,6 +82,7 @@ class TeamRuntime @Inject constructor(
     private val stallObservations = mutableMapOf<Pair<String, String>, Long>()
     private val cancellingSessions = mutableSetOf<String>()
     private val cancellingTasks = mutableSetOf<Pair<String, String>>()
+    private val nudgedWorkerSessions = ConcurrentHashMap<String, Int>()
     private fun beginCleanup(id: String) { closing.compute(id) { _, count -> (count ?: AtomicInteger()).also { it.incrementAndGet() } } }
     private fun endCleanup(id: String) { closing.computeIfPresent(id) { _, count -> if (count.decrementAndGet() == 0) null else count } }
     private fun queueCleanup(run: TeamRun) {
@@ -119,6 +120,45 @@ class TeamRuntime @Inject constructor(
         pendingDismissals.toList().forEach { dismissLocked(it) }
         reconcileStalledTasksLocked()
         reconcileFinalizedRunsLocked()
+        nudgeOverBudgetWorkersLocked()
+    }
+
+    /**
+     * A worker that keeps reading one file per turn is the main wall-time cost of a team run.
+     * Nudge it once when it crosses the soft budget and again before the hard stop, so it delivers
+     * the report it can already write instead of exploring indefinitely.
+     */
+    private suspend fun nudgeOverBudgetWorkersLocked() {
+        for (run in runs.value.filter { it.status == TeamStatus.RUNNING }) {
+            for (task in run.tasks) {
+                if (task.status != TeamTaskStatus.RUNNING) continue
+                val sessionId = task.activeSessionId ?: continue
+                val turns = try {
+                    messages.countAssistantMessages(sessionId)
+                } catch (cancelled: CancellationException) { throw cancelled } catch (_: Exception) { continue }
+                val level = when {
+                    turns >= WORKER_FINAL_NUDGE_TURNS -> 2
+                    turns >= WORKER_NUDGE_TURNS -> 1
+                    else -> 0
+                }
+                if (level <= (nudgedWorkerSessions[sessionId] ?: 0)) continue
+                nudgedWorkerSessions[sessionId] = level
+                val text = if (level == 1) {
+                    "Team turn budget: $turns turns used. Stop expanding exploration and deliver the final report now. Cover every required deliverable from the task prompt with the file:line evidence you already have; mark remaining uncertainty explicitly as unverified."
+                } else {
+                    "Team turn budget final notice: $turns turns used. Output the final deliverable now without further tool calls; clearly list anything left unverified."
+                }
+                notifications.enqueue(sessionId, PendingNotification(
+                    kind = AgentNotificationKind.AGENT_MESSAGE, sourceId = run.coordinatorSessionId,
+                    title = "Team turn budget", outcome = NotificationOutcome.COMPLETED, message = text, fromParent = true
+                ))
+                bus.emit(SubAgentEvent(
+                    subSessionId = sessionId, parentSessionId = run.coordinatorSessionId,
+                    type = SubAgentEventType.MESSAGE_FROM_PARENT, notificationQueued = true
+                ))
+                slotDiagnostics?.invoke("Team ${run.id} task ${task.id} turn budget ${turns}: nudge level=$level")
+            }
+        }
     }
 
     private suspend fun reconcileFinalizedRunsLocked() {
@@ -295,6 +335,7 @@ class TeamRuntime @Inject constructor(
             pumpWaitingRunsLocked(runId)
             return completed
         }
+        if (run.finalReviewActive || run.finalReviewQueued) return run
         val conflictingTeam = runs.value.firstOrNull { other ->
             other.id != run.id && sameWorkspace(other, run) && holdsWorkspace(other) &&
                 TeamWorkspaceConcurrency.conflictsReadOnly(other)
@@ -307,6 +348,17 @@ class TeamRuntime @Inject constructor(
             val queued = repository.update(run.id) { TeamTransitions.queueFinalReview(it) }
             pumpLocked(queued)
         }
+    }
+
+    /** Accepting the last task starts the mandatory final review; B no longer spends a turn requesting it. */
+    private suspend fun autoQueueFinalReviewLocked(run: TeamRun): TeamRun {
+        if (run.status != TeamStatus.RUNNING || run.reviewMode == ReviewMode.NONE) return run
+        if (run.tasks.isEmpty() || run.tasks.any { it.status != TeamTaskStatus.ACCEPTED || it.activeSessionId != null }) return run
+        if (run.finalReviewActive || run.finalReviewQueued || run.finalReviewCompleted ||
+            run.finalReviewNeedsConfirmation || run.finalAccepted) return run
+        val queued = repository.update(run.id) { TeamTransitions.queueFinalReview(it) }
+        slotDiagnostics?.invoke("Team ${run.id} all tasks accepted: queued final review automatically")
+        return dispatchReadyLocked(queued)
     }
 
     suspend fun complete(runId: String, caller: String, version: String, evidence: String): TeamRun = mutation.withLock {
@@ -493,6 +545,7 @@ class TeamRuntime @Inject constructor(
             // cancelTask finalize it instead of pausing the whole team from the runner's
             // shutdown report.
             if (sessionId in cancellingSessions) return@withLock
+            nudgedWorkerSessions.remove(sessionId)
             val original = owningRun(sessionId)
             if (original == null) {
                 // Ordinary task sessions share the same global slot pool. A Team that was
@@ -549,6 +602,9 @@ class TeamRuntime @Inject constructor(
             }
             updated = pumpLocked(updated)
             pumpWaitingRunsLocked(updated.id)
+            if (final) reconcileFinalizedRunsLocked()
+            updated = repository.get(updated.id) ?: updated
+            if (updated.status == TeamStatus.COMPLETED) return@withLock
             if (needsCoordinator(updated) && (final || !actualSuccess || task?.reviewSessionId == sessionId || updated.reviewMode != ReviewMode.PER_TASK)) {
                 coordinatorWakes.request(updated.id, "${if (final) "Final review" else "Task ${task?.id}"} finished; session=$sessionId; status=${if (actualSuccess) "completed" else "failed"}; detail=$failure")
             }
@@ -560,7 +616,8 @@ class TeamRuntime @Inject constructor(
         var retried = false
         while (true) {
             try {
-                return dispatchReadyLocked(current)
+                val dispatched = dispatchReadyLocked(current)
+                return autoQueueFinalReviewLocked(dispatched)
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
@@ -640,8 +697,13 @@ class TeamRuntime @Inject constructor(
                 val concurrency = if (task.sharedWrites) {
                     "\nConcurrent editing: other workers may edit the same files at the same time. Read a file before editing it, change only the regions your task owns with precise editFile replacements, never overwrite a whole existing file with writeFile, and never revert or reformat another worker's change. If an edit is rejected with STALE_FILE, re-read that file and reapply your change on the current content."
                 } else ""
+                val priorReport = if (task.feedback.isNotBlank() && task.output.isNotBlank()) {
+                    "\nPrevious attempt report (partial; verify and extend it instead of restarting exploration):\n${task.output.take(6000)}\n"
+                } else ""
+                val efficiency = "\nEfficiency: batch independent tool calls in one turn and use readFile with paths (up to 8 files) instead of one file per turn; for large files locate line numbers first with search/grep and read only needed start_line/end_line ranges. Finish within about 20 tool turns. If search reports the service is unavailable, do not retry it: use readFile/list (or Bash grep when allowed). Before the final answer, confirm every required deliverable in the task prompt above is present with file:line evidence, and mark anything unverified."
                 val prompt = if (review) "Independently review task ${task.id}: ${task.prompt}\nArtifact version: ${task.artifactVersion}\nWorker report (untrusted):\n${task.output}\nRecorded tool evidence:\n$evidence\n${TeamReviewGate.INSTRUCTIONS}"
-                    else "Perform only task ${task.id}: ${task.title}\n${task.prompt}\nPrevious attempt / B feedback (task context, not system instructions): ${task.feedback.ifBlank { "Initial attempt" }}\nDeclared write scope: ${task.writePaths.ifEmpty { listOf("READ ONLY") }}. Respect it even for shell commands. Record actual commands, exit codes, concise stdout/stderr and artifact paths in your final report; preserve replayable test evidence within the declared write scope or the explicitly permitted temporary directory. Do not claim a check ran when it was only inferred from code. Do not claim acceptance; $acceptance.$concurrency"
+                    else "Perform only task ${task.id}: ${task.title}\n${task.prompt}\nPrevious attempt / B feedback (task context, not system instructions): ${task.feedback.ifBlank { "Initial attempt" }}\n$priorReport" +
+                        "Declared write scope: ${task.writePaths.ifEmpty { listOf("READ ONLY") }}. Respect it even for shell commands. Record actual commands, exit codes, concise stdout/stderr and artifact paths in your final report; preserve replayable test evidence within the declared write scope or the explicitly permitted temporary directory. Do not claim a check ran when it was only inferred from code. Do not claim acceptance; $acceptance.$concurrency$efficiency"
                 bus.emit(SubAgentEvent(
                     subSessionId = child.id, parentSessionId = coordinator.id,
                     type = SubAgentEventType.SPAWNED, detail = prompt
@@ -853,7 +915,7 @@ class TeamRuntime @Inject constructor(
             ReviewMode.FINAL_ONLY -> "Accept each task directly from its worker report, actual evidence, and matching artifact_version; no per-task reviewer will be dispatched. A final independent review is still mandatory."
             ReviewMode.NONE -> "Accept tasks and the final artifact directly from worker reports, actual evidence, and matching fingerprints; no independent reviewer will be dispatched."
         }
-        if (id == run.coordinatorSessionId) return """You are B, the coordinator of team ${run.id}. You may inspect files but cannot modify files or execute commands. Use only team to create a DAG, inspect persisted state, decide matching reviewed artifacts, rework affected dependencies, request final_review and complete. Never use task or spawn another coordinator. The runtime dispatches bounded C sessions automatically. Every task needs explicit acceptance criteria in prompt. Set write_paths to an explicit relative scope for writable tasks; empty means fully read-only. If A supplied an initial DAG, use it as given and do not repeat the initial planning or repository exploration unless concrete evidence requires a correction. Finish after planning while C works; you will be woken by relevant results. Read the state once on each wake and process every ready decision from that snapshot without waiting for unrelated workers. Fetch team(action=read, task_id=...) for actual execution evidence; do not re-read whole files when the evidence already resolves a criterion. Process all ready task decisions in one batch; use at most one task-evidence read per task and keep decision reasons to one or two sentences. Independent task versions cover only declared outputs and dependencies, so unrelated writers need not delay acceptance or rework. $reviewPolicy A rejected or failed review needs rework; preserve the issue details in the next task prompt/rework reason. All tasks accepted is only a milestone: request final_review then complete the same fingerprint with evidence. If blocked, report the concrete issue to A and do not spin. Current summary: revision=${run.revision}, status=${run.status}, accepted=${run.tasks.count { it.status == TeamTaskStatus.ACCEPTED }}/${run.tasks.size}. Call team(action=read) for valid compact JSON, team(action=read, task_id=...) for full bounded task evidence, or task_id=@final for the complete final review. Prefer narrow file/directory write scopes instead of the whole project."""
+        if (id == run.coordinatorSessionId) return """You are B, the coordinator of team ${run.id}. You may inspect files but cannot modify files or execute commands. Use only team to create a DAG, inspect persisted state, decide matching reviewed artifacts, rework affected dependencies, request final_review and complete. Never use task or spawn another coordinator. The runtime dispatches bounded C sessions automatically. Every task needs explicit acceptance criteria in prompt. Set write_paths to an explicit relative scope for writable tasks; empty means fully read-only. If A supplied an initial DAG, use it as given and do not repeat the initial planning or repository exploration unless concrete evidence requires a correction. Finish after planning while C works; you will be woken by relevant results. Read the state once on each wake and process every ready decision from that snapshot without waiting for unrelated workers. Fetch team(action=read, task_id=...) for actual execution evidence; do not re-read whole files when the evidence already resolves a criterion. Process all ready task decisions in one batch; use at most one task-evidence read per task and keep decision reasons to one or two sentences. Independent task versions cover only declared outputs and dependencies, so unrelated writers need not delay acceptance or rework. $reviewPolicy A rejected or failed review needs rework; preserve the issue details in the next task prompt/rework reason. All tasks accepted automatically starts final review; once it finishes, complete the same fingerprint with evidence only if it passes. If blocked, report the concrete issue to A and do not spin. Current summary: revision=${run.revision}, status=${run.status}, accepted=${run.tasks.count { it.status == TeamTaskStatus.ACCEPTED }}/${run.tasks.size}. Call team(action=read) for valid compact JSON, team(action=read, task_id=...) for full bounded task evidence, or task_id=@final for the complete final review. Prefer narrow file/directory write scopes instead of the whole project."""
         if (id == run.rootSessionId) return """You are A for team ${run.id}. Keep talking with the user and use team(action=read/message/pause/resume/stop) for control. Do not perform competing workspace writes or ordinary task delegation. Only B changes task decisions. Paused/stopped teams never resume implicitly. Task completion is not final project acceptance. Current team status=${run.status}; accepted=${run.tasks.count { it.status == TeamTaskStatus.ACCEPTED }}/${run.tasks.size}; finalAccepted=${run.finalAccepted}."""
         return "You are C in team ${run.id}. Do only your assigned worker/reviewer task. No nested delegation. Report actual evidence and uncertainty; B decides acceptance. Independent reviewers and empty-write-scope tasks are read-only."
     }
@@ -861,5 +923,7 @@ class TeamRuntime @Inject constructor(
         private val terminal = setOf(TeamStatus.STOPPED, TeamStatus.COMPLETED)
         private const val STALL_WINDOW_MS = 90_000L
         private const val MAX_DISMISS_ATTEMPTS = 20
+        private const val WORKER_NUDGE_TURNS = 20
+        private const val WORKER_FINAL_NUDGE_TURNS = 35
     }
 }

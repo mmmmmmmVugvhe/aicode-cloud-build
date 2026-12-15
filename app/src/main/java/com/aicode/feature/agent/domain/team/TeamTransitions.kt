@@ -300,7 +300,10 @@ object TeamTransitions {
                 }
                 val priorFeedback = mergeFeedback(feedback, current.feedback)
                 if (current.activeSessionId != null) current.copy(status = TeamTaskStatus.BLOCKED, feedback = priorFeedback)
-                else resetTask(current).copy(feedback = priorFeedback)
+                else resetTask(current).copy(
+                    feedback = priorFeedback,
+                    output = if (current.id == taskId) current.output.take(OUTPUT_LIMIT) else ""
+                )
             }
         }
         val nextStatus = if (active.isNotEmpty()) TeamStatus.PAUSED else run.status

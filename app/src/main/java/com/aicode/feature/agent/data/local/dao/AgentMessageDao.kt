@@ -295,6 +295,9 @@ interface AgentMessageDao {
     @Query("SELECT COUNT(*) FROM agent_messages WHERE sessionId = :sessionId AND timestamp >= :timestamp")
     suspend fun countMessagesFromTimestamp(sessionId: String, timestamp: Long): Int
 
+    @Query("SELECT COUNT(*) FROM agent_messages WHERE sessionId = :sessionId AND role = 'ASSISTANT'")
+    suspend fun countAssistantMessages(sessionId: String): Int
+
     @Query("SELECT * FROM agent_messages ORDER BY timestamp ASC")
     suspend fun getAllOnce(): List<AgentMessageEntity>
 

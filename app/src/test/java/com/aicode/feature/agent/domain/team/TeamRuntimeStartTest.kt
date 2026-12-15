@@ -1,5 +1,6 @@
 package com.aicode.feature.agent.domain.team
 
+import com.aicode.feature.agent.data.local.dao.AgentMessageDao
 import com.aicode.feature.agent.data.local.entity.ChatSessionEntity
 import com.aicode.feature.agent.domain.container.ExecutionBackendRegistry
 import com.aicode.feature.agent.domain.model.AgentContext
@@ -350,6 +351,42 @@ class TeamRuntimeStartTest {
     }
 
     @Test
+    fun acceptingTheLastTaskStartsFinalReviewWithoutACoordinatorTurn() = runTest {
+        val fixture = Fixture()
+        observe(fixture.bus)
+        val started = fixture.runtime.start(context(), GOAL, modules().take(1))
+        val task = started.tasks.single()
+        val worker = requireNotNull(task.activeSessionId)
+        fixture.records.value = listOf(TeamTransitions.finish(started, worker, "verified output", true, "task-v1:abc"))
+        fixture.bus.release(worker)
+        coEvery { fixture.fingerprints.captureTask(any(), any(), any()) } returns "task-v1:abc"
+
+        val accepted = fixture.runtime.decide(started.id, started.coordinatorSessionId, task.id, true, "Checks passed", "exit=0", "task-v1:abc")
+
+        assertEquals(TeamTaskStatus.ACCEPTED, accepted.tasks.single().status)
+        assertTrue(accepted.finalReviewActive)
+        assertTrue(accepted.finalReviewSessionId != null)
+        assertFalse(accepted.finalReviewQueued)
+        assertEquals(1, fixture.bus.activeCount)
+    }
+
+    @Test
+    fun overBudgetWorkerGetsATurnBudgetNudgeOncePerLevel() = runTest {
+        val fixture = Fixture()
+        val started = fixture.runtime.start(context(), GOAL, modules().take(1))
+        val worker = requireNotNull(started.tasks.single().activeSessionId)
+        coEvery { fixture.messages.countAssistantMessages(worker) } returns 20
+
+        fixture.runtime.onSlotsAvailable()
+
+        val nudges = fixture.notifications.peek(worker)
+        assertEquals(1, nudges.size)
+        assertTrue(nudges.single().message.orEmpty().contains("turn budget"))
+        fixture.runtime.onSlotsAvailable()
+        assertEquals(1, fixture.notifications.peek(worker).size)
+    }
+
+    @Test
     fun changedTaskArtifactCannotBeAcceptedAfterItsWorkerReleasesTheLease() = runTest {
         val fixture = Fixture()
         val started = fixture.runtime.start(context(), GOAL, modules().take(1))
@@ -522,6 +559,7 @@ class TeamRuntimeStartTest {
         val records = MutableStateFlow<List<TeamRun>>(emptyList())
         val repository = mockk<TeamRepository>()
         val sessions = mockk<SessionUseCase>()
+        val messages = mockk<AgentMessageDao>()
         val bus = SubAgentEventBus()
         val notifications = AgentNotificationCenter()
         val fingerprints = mockk<TeamArtifactFingerprint>()
@@ -596,6 +634,8 @@ class TeamRuntimeStartTest {
                 every { fileAccess } returns fileAccessProvider
             }
             coEvery { fingerprints.capture(any()) } returns "artifact-version"
+            coEvery { messages.countAssistantMessages(any()) } returns 0
+            coEvery { messages.getMessagesBySessionOnce(any()) } returns emptyList()
             val workspaces = mockk<WorkspaceRepository>()
             every { workspaces.currentPath() } returns WORKSPACE
             val preferences = mockk<TeamDispatchPreferences>()
@@ -609,7 +649,7 @@ class TeamRuntimeStartTest {
                 sessionModes[firstArg()] ?: TeamDispatchMode.DIRECT_FOUR
             }
             runtime = TeamRuntime(
-                repository = repository, sessions = sessions, messages = mockk(), providers = providers,
+                repository = repository, sessions = sessions, messages = messages, providers = providers,
                 bus = bus, backends = backends, fingerprints = fingerprints,
                 workspaces = workspaces, dispatchPreferences = preferences, notifications = notifications,
                 fileVersions = com.aicode.feature.agent.domain.tool.FileVersionRegistry()

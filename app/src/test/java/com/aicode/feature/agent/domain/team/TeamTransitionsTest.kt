@@ -87,6 +87,18 @@ class TeamTransitionsTest {
         assertThrows<IllegalArgumentException> { TeamTransitions.start(state, "a", "a-worker-3") }
     }
 
+    @Test fun reworkPreservesThePreviousReportForTheNextWorkerAttempt() {
+        var state = TeamTransitions.addTasks(run(), listOf(task("a", writePaths = listOf("src"), readOnly = false)))
+        state = TeamTransitions.start(state, "a", "a-worker-1")
+        state = TeamTransitions.finish(state, "a-worker-1", "previous report", true, "v1")
+        state = TeamTransitions.rework(state, "a", "Add the missing section")
+        val reworked = state.tasks.single()
+        assertEquals("previous report", reworked.output)
+        assertEquals(TeamTaskStatus.PENDING, reworked.status)
+        val next = TeamTransitions.start(state, "a", "a-worker-2")
+        assertEquals("", next.tasks.single().output)
+    }
+
     @Test fun reworkBlocksInFlightDescendantsAndRecoveryNeverSilentlyReschedulesThem() {
         var state = TeamTransitions.addTasks(run(), listOf(
             task("a", writePaths = listOf("src/core"), readOnly = false),

@@ -82,7 +82,11 @@ class SearchCodeTool @Inject constructor(
         } catch (error: CancellationException) {
             throw error
         } catch (error: RsliveClient.Failure) {
-            ToolResult.Error(error.message.orEmpty(), error.code)
+            val message = error.message.orEmpty()
+            val hint = if (error.code == "RSLIVE_ERROR" || error.code == "RSLIVE_MISSING") {
+                "\n搜索服务当前不可用。不要重复调用 search：改用 readFile（多个文件用 paths 一次读取）或 list；只读任务无法执行终端命令时，直接基于 readFile 内容判断。"
+            } else ""
+            ToolResult.Error(message + hint, error.code)
         } catch (error: Exception) {
             FileLogger.e("SearchTool", "rslive 搜索失败", error)
             ToolResult.Error(error.message ?: "rslive 搜索失败。", "SEARCH_ERROR")
