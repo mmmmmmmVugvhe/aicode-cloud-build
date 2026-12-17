@@ -21,6 +21,7 @@
 -dontwarn okio.**
 -dontwarn org.conscrypt.**
 -dontwarn org.openjsse.**
+-dontwarn io.github.rosemoe.oniguruma.**
 
 # ---- BouncyCastle (bcprov-jdk18on) ----
 # AIEditorApp.registerBouncyCastle() 在启动时注册 BC Provider 供 sshj 做 X25519 密钥交换。

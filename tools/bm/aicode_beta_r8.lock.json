@@ -1,0 +1,60 @@
+{
+  "artifacts": [
+    {
+      "aar_entries": [],
+      "classifier": "",
+      "coordinate": "com.android.tools:r8:8.13.19",
+      "file": "com/android/tools/r8/8.13.19/r8-8.13.19.jar",
+      "module_coordinate": "",
+      "module_sha256": "",
+      "path": "com/android/tools/r8/8.13.19/r8-8.13.19.jar",
+      "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+      "scope": "compile",
+      "sha256": "7712edbae6a71f35937ffc1bd5f4c202919ef2a5e58d3c3544015a868a3cf457",
+      "type": "jar",
+      "variant_attributes": {},
+      "variant_name": ""
+    }
+  ],
+  "enforced_platform_coordinates": [],
+  "expected_sha256": {
+    "com.android.tools:r8:8.13.19": "7712edbae6a71f35937ffc1bd5f4c202919ef2a5e58d3c3544015a868a3cf457"
+  },
+  "format": 2,
+  "gradle_attributes": {
+    "com.android.build.api.attributes.BuildTypeAttr": "release",
+    "org.gradle.category": "library",
+    "org.gradle.usage": "java-runtime",
+    "org.jetbrains.kotlin.platform.type": "jvm"
+  },
+  "modules": [
+    {
+      "coordinate": "com.android.tools:r8:8.13.19",
+      "present": false,
+      "repositories": [
+        "https://jitpack.io",
+        "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+        "https://dl.google.com/dl/android/maven2",
+        "https://repo.maven.apache.org/maven2"
+      ],
+      "selected": {}
+    }
+  ],
+  "platform_coordinates": [],
+  "poms": [
+    {
+      "coordinate": "com.android.tools:r8:8.13.19",
+      "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+      "sha256": "6ea9ab122d76ba94acd4c061391d93272f646fd36474786de0665e19939effc3"
+    }
+  ],
+  "repositories": [
+    "https://jitpack.io",
+    "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+    "https://dl.google.com/dl/android/maven2",
+    "https://repo.maven.apache.org/maven2"
+  ],
+  "requested": [
+    "com.android.tools:r8:8.13.19"
+  ]
+}

@@ -1,0 +1,427 @@
+{
+  "artifacts": [
+    {
+      "aar_entries": [],
+      "classifier": "",
+      "coordinate": "com.google.devtools.ksp:symbol-processing-aa-embeddable:2.2.21-2.0.5",
+      "file": "com/google/devtools/ksp/symbol-processing-aa-embeddable/2.2.21-2.0.5/symbol-processing-aa-embeddable-2.2.21-2.0.5.jar",
+      "module_coordinate": "",
+      "module_sha256": "",
+      "path": "com/google/devtools/ksp/symbol-processing-aa-embeddable/2.2.21-2.0.5/symbol-processing-aa-embeddable-2.2.21-2.0.5.jar",
+      "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+      "scope": "compile",
+      "sha256": "bfddb7d69e4288f973ce6ce4088ab40e9cec652d0eb2475b19fdfdf190a2a9a9",
+      "type": "jar",
+      "variant_attributes": {},
+      "variant_name": ""
+    },
+    {
+      "aar_entries": [],
+      "classifier": "",
+      "coordinate": "com.google.devtools.ksp:symbol-processing-api:2.2.21-2.0.5",
+      "file": "com/google/devtools/ksp/symbol-processing-api/2.2.21-2.0.5/symbol-processing-api-2.2.21-2.0.5.jar",
+      "module_coordinate": "com.google.devtools.ksp:symbol-processing-api:2.2.21-2.0.5",
+      "module_sha256": "49526664475df562ad0a261c39f16f43a646f9e3202da9ec3255adccd12e3bfe",
+      "path": "com/google/devtools/ksp/symbol-processing-api/2.2.21-2.0.5/symbol-processing-api-2.2.21-2.0.5.jar",
+      "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+      "scope": "compile",
+      "sha256": "a20644569ecc01467d3efe4f8b9787a8719ce27ed12b6a3475ae1d82bfb16a0e",
+      "type": "jar",
+      "variant_attributes": {
+        "org.gradle.category": "library",
+        "org.gradle.dependency.bundling": "external",
+        "org.gradle.jvm.environment": "standard-jvm",
+        "org.gradle.jvm.version": 8,
+        "org.gradle.libraryelements": "jar",
+        "org.gradle.usage": "java-runtime",
+        "org.jetbrains.kotlin.platform.type": "jvm"
+      },
+      "variant_name": "runtimeElements"
+    },
+    {
+      "aar_entries": [],
+      "classifier": "",
+      "coordinate": "com.google.devtools.ksp:symbol-processing-common-deps:2.2.21-2.0.5",
+      "file": "com/google/devtools/ksp/symbol-processing-common-deps/2.2.21-2.0.5/symbol-processing-common-deps-2.2.21-2.0.5.jar",
+      "module_coordinate": "com.google.devtools.ksp:symbol-processing-common-deps:2.2.21-2.0.5",
+      "module_sha256": "244dff60284ea56f6866f621ec64c93e217880f43fce77dabd2bddc9bbb9642a",
+      "path": "com/google/devtools/ksp/symbol-processing-common-deps/2.2.21-2.0.5/symbol-processing-common-deps-2.2.21-2.0.5.jar",
+      "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+      "scope": "compile",
+      "sha256": "618db61b5aa753838ef86e726e73f359be8c29b6cd467e36871bc17ea86735d0",
+      "type": "jar",
+      "variant_attributes": {
+        "org.gradle.category": "library",
+        "org.gradle.dependency.bundling": "external",
+        "org.gradle.jvm.environment": "standard-jvm",
+        "org.gradle.jvm.version": 8,
+        "org.gradle.libraryelements": "jar",
+        "org.gradle.usage": "java-runtime",
+        "org.jetbrains.kotlin.platform.type": "jvm"
+      },
+      "variant_name": "runtimeElements"
+    },
+    {
+      "aar_entries": [],
+      "classifier": "",
+      "coordinate": "org.jetbrains.kotlin:kotlin-stdlib-jdk7:1.8.0",
+      "file": "org/jetbrains/kotlin/kotlin-stdlib-jdk7/1.8.0/kotlin-stdlib-jdk7-1.8.0.jar",
+      "module_coordinate": "",
+      "module_sha256": "",
+      "path": "org/jetbrains/kotlin/kotlin-stdlib-jdk7/1.8.0/kotlin-stdlib-jdk7-1.8.0.jar",
+      "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+      "scope": "runtime",
+      "sha256": "4c889d1d9803f5f2eb6c1592a6b7e62369ac7660c9eee15aba16fec059163666",
+      "type": "jar",
+      "variant_attributes": {},
+      "variant_name": ""
+    },
+    {
+      "aar_entries": [],
+      "classifier": "",
+      "coordinate": "org.jetbrains.kotlin:kotlin-stdlib-jdk8:1.8.0",
+      "file": "org/jetbrains/kotlin/kotlin-stdlib-jdk8/1.8.0/kotlin-stdlib-jdk8-1.8.0.jar",
+      "module_coordinate": "",
+      "module_sha256": "",
+      "path": "org/jetbrains/kotlin/kotlin-stdlib-jdk8/1.8.0/kotlin-stdlib-jdk8-1.8.0.jar",
+      "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+      "scope": "runtime",
+      "sha256": "05b62804441b0c9a1920b6b7d5cf7329a4e24b6258478e32b1f046ca01900946",
+      "type": "jar",
+      "variant_attributes": {},
+      "variant_name": ""
+    },
+    {
+      "aar_entries": [],
+      "classifier": "",
+      "coordinate": "org.jetbrains.kotlin:kotlin-stdlib:2.2.21",
+      "file": "org/jetbrains/kotlin/kotlin-stdlib/2.2.21/kotlin-stdlib-2.2.21.jar",
+      "module_coordinate": "org.jetbrains.kotlin:kotlin-stdlib:2.2.21",
+      "module_sha256": "bfbc657ddd3a8e37e4c8ad417968d5eb0b0b171c9fce48f962c2ad32ee434c21",
+      "path": "org/jetbrains/kotlin/kotlin-stdlib/2.2.21/kotlin-stdlib-2.2.21.jar",
+      "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+      "scope": "runtime",
+      "sha256": "6558a3d233da56a20934b32159f9db5f86ed5816ef098f78a2c223dc6abb79dd",
+      "type": "jar",
+      "variant_attributes": {
+        "org.gradle.category": "library",
+        "org.gradle.jvm.environment": "standard-jvm",
+        "org.gradle.libraryelements": "jar",
+        "org.gradle.usage": "java-runtime",
+        "org.jetbrains.kotlin.platform.type": "jvm"
+      },
+      "variant_name": "jvmRuntimeElements"
+    },
+    {
+      "aar_entries": [],
+      "classifier": "",
+      "coordinate": "org.jetbrains.kotlinx:kotlinx-coroutines-core-jvm:1.6.4",
+      "file": "org/jetbrains/kotlinx/kotlinx-coroutines-core-jvm/1.6.4/kotlinx-coroutines-core-jvm-1.6.4.jar",
+      "module_coordinate": "org.jetbrains.kotlinx:kotlinx-coroutines-core-jvm:1.6.4",
+      "module_sha256": "0d94c8a41483e7c2707ebd693e1b1357a84152998ce85550ebbc54ca4321a3a7",
+      "path": "org/jetbrains/kotlinx/kotlinx-coroutines-core-jvm/1.6.4/kotlinx-coroutines-core-jvm-1.6.4.jar",
+      "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+      "scope": "runtime",
+      "sha256": "c24c8bb27bb320c4a93871501a7e5e0c61607638907b197aef675513d4c820be",
+      "type": "jar",
+      "variant_attributes": {
+        "org.gradle.category": "library",
+        "org.gradle.libraryelements": "jar",
+        "org.gradle.usage": "java-runtime",
+        "org.jetbrains.kotlin.platform.type": "jvm"
+      },
+      "variant_name": "jvmRuntimeElements-published"
+    },
+    {
+      "aar_entries": [],
+      "classifier": "",
+      "coordinate": "org.jetbrains:annotations:13.0",
+      "file": "org/jetbrains/annotations/13.0/annotations-13.0.jar",
+      "module_coordinate": "",
+      "module_sha256": "",
+      "path": "org/jetbrains/annotations/13.0/annotations-13.0.jar",
+      "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+      "scope": "runtime",
+      "sha256": "ace2a10dc8e2d5fd34925ecac03e4988b2c0f851650c94b8cef49ba1bd111478",
+      "type": "jar",
+      "variant_attributes": {},
+      "variant_name": ""
+    }
+  ],
+  "enforced_platform_coordinates": [],
+  "expected_sha256": {},
+  "format": 2,
+  "gradle_attributes": {
+    "com.android.build.api.attributes.BuildTypeAttr": "release",
+    "org.gradle.category": "library",
+    "org.gradle.usage": "java-runtime",
+    "org.jetbrains.kotlin.platform.type": "androidJvm"
+  },
+  "modules": [
+    {
+      "coordinate": "com.google.devtools.ksp:symbol-processing-aa-embeddable:2.2.21-2.0.5",
+      "present": false,
+      "repositories": [
+        "https://jitpack.io",
+        "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+        "https://dl.google.com/dl/android/maven2",
+        "https://repo.maven.apache.org/maven2"
+      ],
+      "selected": {}
+    },
+    {
+      "coordinate": "com.google.devtools.ksp:symbol-processing-api:2.2.21-2.0.5",
+      "present": true,
+      "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+      "selected": {
+        "{\"attributes\":{\"com.android.build.api.attributes.BuildTypeAttr\":\"release\",\"org.gradle.category\":\"library\",\"org.gradle.usage\":\"java-runtime\",\"org.jetbrains.kotlin.platform.type\":\"androidJvm\"},\"category\":\"\"}": {
+          "attributes": {
+            "org.gradle.category": "library",
+            "org.gradle.dependency.bundling": "external",
+            "org.gradle.jvm.environment": "standard-jvm",
+            "org.gradle.jvm.version": 8,
+            "org.gradle.libraryelements": "jar",
+            "org.gradle.usage": "java-runtime",
+            "org.jetbrains.kotlin.platform.type": "jvm"
+          },
+          "file": "com/google/devtools/ksp/symbol-processing-api/2.2.21-2.0.5/symbol-processing-api-2.2.21-2.0.5.jar",
+          "sha256": "a20644569ecc01467d3efe4f8b9787a8719ce27ed12b6a3475ae1d82bfb16a0e",
+          "size": 122413,
+          "variant": "runtimeElements"
+        }
+      },
+      "sha256": "49526664475df562ad0a261c39f16f43a646f9e3202da9ec3255adccd12e3bfe"
+    },
+    {
+      "coordinate": "com.google.devtools.ksp:symbol-processing-common-deps:2.2.21-2.0.5",
+      "present": true,
+      "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+      "selected": {
+        "{\"attributes\":{\"com.android.build.api.attributes.BuildTypeAttr\":\"release\",\"org.gradle.category\":\"library\",\"org.gradle.usage\":\"java-runtime\",\"org.jetbrains.kotlin.platform.type\":\"androidJvm\"},\"category\":\"\"}": {
+          "attributes": {
+            "org.gradle.category": "library",
+            "org.gradle.dependency.bundling": "external",
+            "org.gradle.jvm.environment": "standard-jvm",
+            "org.gradle.jvm.version": 8,
+            "org.gradle.libraryelements": "jar",
+            "org.gradle.usage": "java-runtime",
+            "org.jetbrains.kotlin.platform.type": "jvm"
+          },
+          "file": "com/google/devtools/ksp/symbol-processing-common-deps/2.2.21-2.0.5/symbol-processing-common-deps-2.2.21-2.0.5.jar",
+          "sha256": "618db61b5aa753838ef86e726e73f359be8c29b6cd467e36871bc17ea86735d0",
+          "size": 119058,
+          "variant": "runtimeElements"
+        }
+      },
+      "sha256": "244dff60284ea56f6866f621ec64c93e217880f43fce77dabd2bddc9bbb9642a"
+    },
+    {
+      "coordinate": "org.jetbrains.kotlin:kotlin-stdlib-common:2.2.21",
+      "present": true,
+      "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+      "selected": {
+        "{\"attributes\":{\"com.android.build.api.attributes.BuildTypeAttr\":\"release\",\"org.gradle.category\":\"library\",\"org.gradle.usage\":\"java-runtime\",\"org.jetbrains.kotlin.platform.type\":\"androidJvm\"},\"category\":\"\"}": {
+          "attributes": {
+            "org.gradle.category": "library"
+          },
+          "file": "",
+          "sha256": "",
+          "size": null,
+          "variant": "stdlibCommonElements"
+        }
+      },
+      "sha256": "3ffdb451aa2d314fe7263782d37eabddcf8b941bcb940fe3192ac01a62b57f7b"
+    },
+    {
+      "coordinate": "org.jetbrains.kotlin:kotlin-stdlib-jdk7:1.8.0",
+      "present": false,
+      "repositories": [
+        "https://jitpack.io",
+        "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+        "https://dl.google.com/dl/android/maven2",
+        "https://repo.maven.apache.org/maven2"
+      ],
+      "selected": {}
+    },
+    {
+      "coordinate": "org.jetbrains.kotlin:kotlin-stdlib-jdk8:1.8.0",
+      "present": false,
+      "repositories": [
+        "https://jitpack.io",
+        "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+        "https://dl.google.com/dl/android/maven2",
+        "https://repo.maven.apache.org/maven2"
+      ],
+      "selected": {}
+    },
+    {
+      "coordinate": "org.jetbrains.kotlin:kotlin-stdlib:1.8.0",
+      "present": false,
+      "repositories": [
+        "https://jitpack.io",
+        "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+        "https://dl.google.com/dl/android/maven2",
+        "https://repo.maven.apache.org/maven2"
+      ],
+      "selected": {}
+    },
+    {
+      "coordinate": "org.jetbrains.kotlin:kotlin-stdlib:2.2.10",
+      "present": true,
+      "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+      "selected": {
+        "{\"attributes\":{\"com.android.build.api.attributes.BuildTypeAttr\":\"release\",\"org.gradle.category\":\"library\",\"org.gradle.usage\":\"java-runtime\",\"org.jetbrains.kotlin.platform.type\":\"androidJvm\"},\"category\":\"\"}": {
+          "attributes": {
+            "org.gradle.category": "library",
+            "org.gradle.jvm.environment": "standard-jvm",
+            "org.gradle.libraryelements": "jar",
+            "org.gradle.usage": "java-runtime",
+            "org.jetbrains.kotlin.platform.type": "jvm"
+          },
+          "file": "org/jetbrains/kotlin/kotlin-stdlib/2.2.10/kotlin-stdlib-2.2.10.jar",
+          "sha256": "9c67cc79efd6b9215b49d2a4308f5f3433537376c7c88e89bdd6729bd096e61a",
+          "size": 1750374,
+          "variant": "jvmRuntimeElements"
+        }
+      },
+      "sha256": "db78df08283591cb67c8b9d2796109eb52b6088d4dfe102b545f20118249713f"
+    },
+    {
+      "coordinate": "org.jetbrains.kotlin:kotlin-stdlib:2.2.21",
+      "present": true,
+      "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+      "selected": {
+        "{\"attributes\":{\"com.android.build.api.attributes.BuildTypeAttr\":\"release\",\"org.gradle.category\":\"library\",\"org.gradle.usage\":\"java-runtime\",\"org.jetbrains.kotlin.platform.type\":\"androidJvm\"},\"category\":\"\"}": {
+          "attributes": {
+            "org.gradle.category": "library",
+            "org.gradle.jvm.environment": "standard-jvm",
+            "org.gradle.libraryelements": "jar",
+            "org.gradle.usage": "java-runtime",
+            "org.jetbrains.kotlin.platform.type": "jvm"
+          },
+          "file": "org/jetbrains/kotlin/kotlin-stdlib/2.2.21/kotlin-stdlib-2.2.21.jar",
+          "sha256": "6558a3d233da56a20934b32159f9db5f86ed5816ef098f78a2c223dc6abb79dd",
+          "size": 1761445,
+          "variant": "jvmRuntimeElements"
+        }
+      },
+      "sha256": "bfbc657ddd3a8e37e4c8ad417968d5eb0b0b171c9fce48f962c2ad32ee434c21"
+    },
+    {
+      "coordinate": "org.jetbrains.kotlinx:kotlinx-coroutines-bom:1.6.4",
+      "present": false,
+      "repositories": [
+        "https://jitpack.io",
+        "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+        "https://dl.google.com/dl/android/maven2",
+        "https://repo.maven.apache.org/maven2"
+      ],
+      "selected": {}
+    },
+    {
+      "coordinate": "org.jetbrains.kotlinx:kotlinx-coroutines-core-jvm:1.6.4",
+      "present": true,
+      "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+      "selected": {
+        "{\"attributes\":{\"com.android.build.api.attributes.BuildTypeAttr\":\"release\",\"org.gradle.category\":\"library\",\"org.gradle.usage\":\"java-runtime\",\"org.jetbrains.kotlin.platform.type\":\"androidJvm\"},\"category\":\"\"}": {
+          "attributes": {
+            "org.gradle.category": "library",
+            "org.gradle.libraryelements": "jar",
+            "org.gradle.usage": "java-runtime",
+            "org.jetbrains.kotlin.platform.type": "jvm"
+          },
+          "file": "org/jetbrains/kotlinx/kotlinx-coroutines-core-jvm/1.6.4/kotlinx-coroutines-core-jvm-1.6.4.jar",
+          "sha256": "c24c8bb27bb320c4a93871501a7e5e0c61607638907b197aef675513d4c820be",
+          "size": 1476653,
+          "variant": "jvmRuntimeElements-published"
+        }
+      },
+      "sha256": "0d94c8a41483e7c2707ebd693e1b1357a84152998ce85550ebbc54ca4321a3a7"
+    },
+    {
+      "coordinate": "org.jetbrains:annotations:13.0",
+      "present": false,
+      "repositories": [
+        "https://jitpack.io",
+        "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+        "https://dl.google.com/dl/android/maven2",
+        "https://repo.maven.apache.org/maven2"
+      ],
+      "selected": {}
+    }
+  ],
+  "platform_coordinates": [],
+  "poms": [
+    {
+      "coordinate": "com.google.devtools.ksp:symbol-processing-aa-embeddable:2.2.21-2.0.5",
+      "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+      "sha256": "a129f9e3ef5ac25b02a7b3e08a301765b5e7a0d11a0d366861d999be770f58d7"
+    },
+    {
+      "coordinate": "com.google.devtools.ksp:symbol-processing-api:2.2.21-2.0.5",
+      "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+      "sha256": "5af3c01d6c98d3c3297628e75888b70eeb4ba6e2bbc7b28d30e4ee150faf3fa4"
+    },
+    {
+      "coordinate": "com.google.devtools.ksp:symbol-processing-common-deps:2.2.21-2.0.5",
+      "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+      "sha256": "95304a4e37a2377f94ad222f3591315fade8e91fbd7efe60bd3965258bea6382"
+    },
+    {
+      "coordinate": "org.jetbrains.kotlin:kotlin-stdlib-common:2.2.21",
+      "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+      "sha256": "618dc3acc77345acadc30c0deef8a5a0e603f8eef3af42e576f058a1754c2c7c"
+    },
+    {
+      "coordinate": "org.jetbrains.kotlin:kotlin-stdlib-jdk7:1.8.0",
+      "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+      "sha256": "dfa9644a6ae5b898ee475bb1f57e830ba1f770aee6c9c15f8112aa381180184a"
+    },
+    {
+      "coordinate": "org.jetbrains.kotlin:kotlin-stdlib-jdk8:1.8.0",
+      "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+      "sha256": "2bb6c7551b97c7ba029f9866582e7aa19d63abfd4cd53da3fc0c462f3ab5fc26"
+    },
+    {
+      "coordinate": "org.jetbrains.kotlin:kotlin-stdlib:1.8.0",
+      "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+      "sha256": "f1ac906555a8e536d15630fd3bf980e513074625b205bc929adfd5734d1ef872"
+    },
+    {
+      "coordinate": "org.jetbrains.kotlin:kotlin-stdlib:2.2.10",
+      "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+      "sha256": "454ba507a3d36b4ac253df6df96f8739bd26ea19df3f332b10b13f2c5715f787"
+    },
+    {
+      "coordinate": "org.jetbrains.kotlin:kotlin-stdlib:2.2.21",
+      "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+      "sha256": "cf31f923196c63aedecd0a57c24269bd3702a4e47c0bf0bd64b5ada5de522272"
+    },
+    {
+      "coordinate": "org.jetbrains.kotlinx:kotlinx-coroutines-bom:1.6.4",
+      "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+      "sha256": "ab2614855fba66aa8a42514dbe3d5a884315ffe1ed63f5932e710a8006245ce1"
+    },
+    {
+      "coordinate": "org.jetbrains.kotlinx:kotlinx-coroutines-core-jvm:1.6.4",
+      "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+      "sha256": "09d960f85922903c2e52e126b17e9fa5020b425c469ec61944b3c01835547224"
+    },
+    {
+      "coordinate": "org.jetbrains:annotations:13.0",
+      "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+      "sha256": "965aeb2bedff369819bdde1bf7a0b3b89b8247dd69c88b86375d76163bb8c397"
+    }
+  ],
+  "repositories": [
+    "https://jitpack.io",
+    "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+    "https://dl.google.com/dl/android/maven2",
+    "https://repo.maven.apache.org/maven2"
+  ],
+  "requested": [
+    "com.google.devtools.ksp:symbol-processing-aa-embeddable:2.2.21-2.0.5",
+    "com.google.devtools.ksp:symbol-processing-api:2.2.21-2.0.5",
+    "com.google.devtools.ksp:symbol-processing-common-deps:2.2.21-2.0.5"
+  ]
+}
