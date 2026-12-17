@@ -29,7 +29,8 @@ def _write_json(path: Path, value: dict) -> None:
 
 
 def _execute_source_build(root: Path, output: Path, config: dict, plan: dict, *,
-                          full: bool, offline: bool, refresh_dependencies: bool) -> dict:
+                          full: bool, offline: bool, refresh_dependencies: bool,
+                          verify_art: bool) -> dict:
     from bmsign import align_zip, load_key, sign_apk, sign_v1
     from tools.android_source_inputs import collect_android_source_inputs
     from tools.hilt_transform import aggregate_variant, transform_entry_points
@@ -173,29 +174,33 @@ def _execute_source_build(root: Path, output: Path, config: dict, plan: dict, *,
     plan["signature_verification"] = verification.stdout.strip().splitlines()[-1]
 
     art_output = output / "art.json"
-    art_adb = os.environ.get("BM_ART_ADB", "/root/adb5555")
-    art_root_text = os.environ.get("BM_ART_ROOT", "true").strip().lower()
-    if art_root_text not in {"true", "false"}:
-        raise SourceConfigError("BM_ART_ROOT must be true or false")
-    try:
-        art_timeout = int(os.environ.get("BM_ART_TIMEOUT", "900"))
-    except ValueError as error:
-        raise SourceConfigError("BM_ART_TIMEOUT must be a positive integer") from error
-    if art_timeout < 1:
-        raise SourceConfigError("BM_ART_TIMEOUT must be a positive integer")
-    summary, _ = verify(
-        [str(path) for path in sorted(release_output.glob("classes*.dex"))] +
-        [str(path) for path in sorted((release_output / "desugar-lib").glob("classes*.dex"))],
-        adb=art_adb, timeout=art_timeout, out=str(art_output), quiet=True,
-        init=True, root=art_root, fonts=True,
-        resource_paths=[java_resources["base_jar"]],
-        library_dirs=[str(Path(package_inputs["jni_libs"]) / config["abi"])],
-    )
-    plan["art"] = summary
-    if summary["fail"] or summary["blocked"]:
-        raise SourceConfigError(
-            f"ART verification failed: fail={summary['fail']} blocked={summary['blocked']}; see {art_output}"
+    if verify_art:
+        art_adb = os.environ.get("BM_ART_ADB", "/root/adb5555")
+        art_root_text = os.environ.get("BM_ART_ROOT", "true").strip().lower()
+        if art_root_text not in {"true", "false"}:
+            raise SourceConfigError("BM_ART_ROOT must be true or false")
+        try:
+            art_timeout = int(os.environ.get("BM_ART_TIMEOUT", "900"))
+        except ValueError as error:
+            raise SourceConfigError("BM_ART_TIMEOUT must be a positive integer") from error
+        if art_timeout < 1:
+            raise SourceConfigError("BM_ART_TIMEOUT must be a positive integer")
+        summary, _ = verify(
+            [str(path) for path in sorted(release_output.glob("classes*.dex"))] +
+            [str(path) for path in sorted((release_output / "desugar-lib").glob("classes*.dex"))],
+            adb=art_adb, timeout=art_timeout, out=str(art_output), quiet=True,
+            init=True, root=art_root, fonts=True,
+            resource_paths=[java_resources["base_jar"]],
+            library_dirs=[str(Path(package_inputs["jni_libs"]) / config["abi"])],
         )
+        if summary["fail"] or summary["blocked"]:
+            raise SourceConfigError(
+                f"ART verification failed: fail={summary['fail']} blocked={summary['blocked']}; see {art_output}"
+            )
+    else:
+        summary = {"status": "deferred", "fail": None, "blocked": None}
+        _write_json(art_output, summary)
+    plan["art"] = summary
     if compute_sources_sha256(root, config) != plan["sources_sha256"]:
         raise SourceConfigError("AiCode source inputs changed during the build")
     plan["source_freshness"] = "verified"
@@ -204,7 +209,7 @@ def _execute_source_build(root: Path, output: Path, config: dict, plan: dict, *,
 
 def build_aicode_source(root: str | Path, output: str | Path, *, config_path: str | Path,
                         full: bool = False, offline: bool = False,
-                        refresh_dependencies: bool = False) -> int:
+                        refresh_dependencies: bool = False, verify_art: bool = True) -> int:
     root = Path(root).resolve()
     if offline and refresh_dependencies:
         raise SourceConfigError("offline and refresh_dependencies cannot be used together")
@@ -245,6 +250,7 @@ def build_aicode_source(root: str | Path, output: str | Path, *, config_path: st
         result = _execute_source_build(
             root, Path(output).resolve(), config, plan,
             full=full, offline=offline, refresh_dependencies=refresh_dependencies,
+            verify_art=verify_art,
         )
     except BaseException:
         plan["status"] = "failed"

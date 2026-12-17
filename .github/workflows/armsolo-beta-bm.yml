@@ -32,7 +32,7 @@ concurrency:
 
 jobs:
   build:
-    runs-on: ubuntu-24.04-arm
+    runs-on: ubuntu-latest
     timeout-minutes: 240
     env:
       VERSION_CODE: ${{ inputs.version_code || '1386' }}
@@ -42,8 +42,6 @@ jobs:
       AICODE_VERSION_NAME: ${{ inputs.version_name || '1.3.86' }}
       BM_ART_ROOT: 'false'
       BM_ART_TIMEOUT: '3600'
-      ANDROID_HOME: /home/runner/android-sdk
-      ANDROID_SDK_ROOT: /home/runner/android-sdk
 
     steps:
       - name: Checkout
@@ -90,25 +88,13 @@ jobs:
       - name: Install BM Python dependency
         run: python3 -m pip install --requirement tools/bm/cloud-requirements.txt
 
-      - name: Prepare Android SDK command-line tools
+      - name: Validate preinstalled Android SDK
         shell: bash
         run: |
           set -euo pipefail
+          : "${ANDROID_HOME:?ANDROID_HOME is required}"
           sdkmanager="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
-          if [[ ! -x "$sdkmanager" ]]; then
-            archive="$RUNNER_TEMP/commandlinetools-linux.zip"
-            curl -fL --retry 5 --retry-all-errors \
-              https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip \
-              -o "$archive"
-            mkdir -p "$ANDROID_HOME/cmdline-tools"
-            unzip -q "$archive" -d "$ANDROID_HOME/cmdline-tools"
-            mv "$ANDROID_HOME/cmdline-tools/cmdline-tools" "$ANDROID_HOME/cmdline-tools/latest"
-          fi
-          {
-            printf '%s\n' "$ANDROID_HOME/cmdline-tools/latest/bin"
-            printf '%s\n' "$ANDROID_HOME/platform-tools"
-            printf '%s\n' "$ANDROID_HOME/emulator"
-          } >> "$GITHUB_PATH"
+          [[ -x "$sdkmanager" ]]
           "$sdkmanager" --version
 
       - name: Install Android build inputs
@@ -167,27 +153,10 @@ jobs:
             "-PAICODE_VERSION_CODE=$VERSION_CODE" "-PAICODE_VERSION_NAME=$VERSION_NAME" \
             '-Dorg.gradle.jvmargs=-Xmx4096m -XX:MaxMetaspaceSize=1024m -XX:+UseParallelGC'
 
-      - name: Start ARM64 Android runtime
-        uses: reactivecircus/android-emulator-runner@v2
-        with:
-          api-level: 35
-          target: google_apis
-          arch: arm64-v8a
-          force-avd-creation: true
-          emulator-options: -no-window -no-audio -no-boot-anim -accel off -gpu swiftshader_indirect
-          disable-animations: true
-          script: |
-            adb wait-for-device
-            adb shell input keyevent 82
-            adb shell settings put global window_animation_scale 0
-            adb shell settings put global transition_animation_scale 0
-            adb shell settings put global animator_duration_scale 0
-
       - name: Build signed APK from source with BM
         shell: bash
         run: |
           set -euo pipefail
-          export BM_ART_ADB="$ANDROID_HOME/platform-tools/adb"
           export ANDROID_JAR="$ANDROID_HOME/platforms/android-36/android.jar"
           mkdir -p build/bm-source/armsoloBeta
           args=()
@@ -196,7 +165,8 @@ jobs:
           fi
           /usr/bin/time -v -o build/bm-source/armsoloBeta/bm-build-time.txt \
             python3 tools/bm/bm.py -C "$GITHUB_WORKSPACE" build \
-            --source-config "$GITHUB_WORKSPACE/tools/bm/aicode_beta_sources.json" "${args[@]}"
+            --source-config "$GITHUB_WORKSPACE/tools/bm/aicode_beta_sources.json" \
+            --defer-art "${args[@]}"
 
       - name: Verify and collect BM APK
         shell: bash
@@ -212,8 +182,8 @@ jobs:
           if report.get('ready') is not True or report.get('status') != 'passed':
               raise SystemExit('BM source build did not pass every required stage')
           art = report.get('art') or {}
-          if art.get('fail') != 0 or art.get('blocked') != 0:
-              raise SystemExit(f'ART verification did not pass: {art}')
+          if art.get('status') != 'deferred' or art.get('fail') is not None or art.get('blocked') is not None:
+              raise SystemExit(f'Cloud build must explicitly defer ART for later device verification: {art}')
           apk = Path(report['apk']).resolve()
           apk.relative_to(output.resolve())
           if not apk.is_file():

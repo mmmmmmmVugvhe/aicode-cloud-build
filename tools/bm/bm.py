@@ -1821,7 +1821,8 @@ def cmd_build(args):
         with lock(output):
             return build_aicode_source(root, output, config_path=config_path, full=args.full,
                                        offline=args.offline,
-                                       refresh_dependencies=args.refresh_dependencies)
+                                       refresh_dependencies=args.refresh_dependencies,
+                                       verify_art=not args.defer_art)
     cfg = load_cfg(root)
     from phone_limits import apply, lock
     limits = apply()
@@ -2015,6 +2016,7 @@ def main():
     p.add_argument("--source-config", help="显式选择 BM 源码构建合同 JSON（无回退到 Gradle 基线）")
     p.add_argument("--offline", action="store_true", help="仅使用精确依赖锁与本地缓存")
     p.add_argument("--refresh-dependencies", action="store_true", help="显式刷新依赖锁（需联网或已有缓存）")
+    p.add_argument("--defer-art", action="store_true", help="先完成构建与静态验收，ART 随后在有设备的环境执行")
     p.set_defaults(func=cmd_build)
 
     p = sub.add_parser("install", help="构建并装机")
