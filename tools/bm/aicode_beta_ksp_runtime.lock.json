@@ -100,7 +100,7 @@
       "module_sha256": "bfbc657ddd3a8e37e4c8ad417968d5eb0b0b171c9fce48f962c2ad32ee434c21",
       "path": "org/jetbrains/kotlin/kotlin-stdlib/2.2.21/kotlin-stdlib-2.2.21.jar",
       "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
-      "scope": "runtime",
+      "scope": "compile",
       "sha256": "6558a3d233da56a20934b32159f9db5f86ed5816ef098f78a2c223dc6abb79dd",
       "type": "jar",
       "variant_attributes": {
@@ -141,7 +141,7 @@
       "module_sha256": "",
       "path": "org/jetbrains/annotations/13.0/annotations-13.0.jar",
       "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
-      "scope": "runtime",
+      "scope": "compile",
       "sha256": "ace2a10dc8e2d5fd34925ecac03e4988b2c0f851650c94b8cef49ba1bd111478",
       "type": "jar",
       "variant_attributes": {},
