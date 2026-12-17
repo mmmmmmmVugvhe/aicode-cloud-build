@@ -167,6 +167,8 @@ def _resolve_path(explicit, candidates, label: str) -> Path:
         if not path.is_file():
             raise ReleaseError(f"{label} not found: {path}", stage="toolchain")
         return path.resolve()
+    if callable(candidates):
+        candidates = candidates()
     for candidate in candidates:
         if candidate is not None and Path(candidate).is_file():
             return Path(candidate).resolve()
@@ -245,17 +247,17 @@ def load_toolchain(config_path=DEFAULT_CONFIG, *, jdk_home=None, r8_jar=None, d8
         raise ReleaseError(f"JDK 17 required, got: {combined.strip()[:300]}", stage="toolchain")
     java_version_line = combined.strip().splitlines()[0]
 
-    r8_path = _resolve_path(r8_jar, _cached_artifacts("com.android.tools", "r8",
-                                                       config["r8"]["version"],
-                                                       f"r8-{config['r8']['version']}.jar"), "R8 jar")
+    r8_path = _resolve_path(r8_jar, lambda: _cached_artifacts("com.android.tools", "r8",
+                                                              config["r8"]["version"],
+                                                              f"r8-{config['r8']['version']}.jar"), "R8 jar")
     d8_path = _resolve_path(d8_jar, list(D8_CANDIDATES), "D8 jar")
     android_path = _resolve_path(android_jar, list(ANDROID_JAR_CANDIDATES), "android-36 android.jar")
     lib_path = _resolve_path(desugar_library_jar,
-                             _cached_artifacts("com.android.tools", "desugar_jdk_libs", "2.1.5",
-                                               "desugar_jdk_libs-2.1.5.jar"), "desugar_jdk_libs jar")
+                             lambda: _cached_artifacts("com.android.tools", "desugar_jdk_libs", "2.1.5",
+                                                       "desugar_jdk_libs-2.1.5.jar"), "desugar_jdk_libs jar")
     cfg_path = _resolve_path(desugar_configuration_jar,
-                             _cached_artifacts("com.android.tools", "desugar_jdk_libs_configuration", "2.1.5",
-                                               "desugar_jdk_libs_configuration-2.1.5.jar"),
+                             lambda: _cached_artifacts("com.android.tools", "desugar_jdk_libs_configuration", "2.1.5",
+                                                       "desugar_jdk_libs_configuration-2.1.5.jar"),
                              "desugar_jdk_libs_configuration jar")
 
     hashes = {
