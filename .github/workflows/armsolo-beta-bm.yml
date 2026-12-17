@@ -42,6 +42,8 @@ jobs:
       AICODE_VERSION_NAME: ${{ inputs.version_name || '1.3.86' }}
       BM_ART_ROOT: 'false'
       BM_ART_TIMEOUT: '3600'
+      ANDROID_HOME: /home/runner/android-sdk
+      ANDROID_SDK_ROOT: /home/runner/android-sdk
 
     steps:
       - name: Checkout
@@ -88,13 +90,25 @@ jobs:
       - name: Install BM Python dependency
         run: python3 -m pip install --requirement tools/bm/cloud-requirements.txt
 
-      - name: Validate preinstalled Android SDK
+      - name: Prepare Android SDK command-line tools
         shell: bash
         run: |
           set -euo pipefail
-          : "${ANDROID_HOME:?ANDROID_HOME is required}"
           sdkmanager="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
-          [[ -x "$sdkmanager" ]]
+          if [[ ! -x "$sdkmanager" ]]; then
+            archive="$RUNNER_TEMP/commandlinetools-linux.zip"
+            curl -fL --retry 5 --retry-all-errors \
+              https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip \
+              -o "$archive"
+            mkdir -p "$ANDROID_HOME/cmdline-tools"
+            unzip -q "$archive" -d "$ANDROID_HOME/cmdline-tools"
+            mv "$ANDROID_HOME/cmdline-tools/cmdline-tools" "$ANDROID_HOME/cmdline-tools/latest"
+          fi
+          {
+            printf '%s\n' "$ANDROID_HOME/cmdline-tools/latest/bin"
+            printf '%s\n' "$ANDROID_HOME/platform-tools"
+            printf '%s\n' "$ANDROID_HOME/emulator"
+          } >> "$GITHUB_PATH"
           "$sdkmanager" --version
 
       - name: Install Android build inputs
