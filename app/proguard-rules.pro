@@ -130,3 +130,6 @@
 # MacroInfo.macro 保持 null，渲染时 Method.invoke NPE——release 包上所有带 \begin / 自定义宏的
 # 公式空白，debug 不混淆故正常。整包保留类名与方法名，避免再被 interface 去虚化等优化破坏。
 -keep class org.scilab.forge.jlatexmath.** { *; }
+
+# ---- AndroidX Window 的可选系统扩展 API（AAR consumer rules 会保留引用它们的反射守护接口）----
+-dontwarn androidx.window.extensions.**
