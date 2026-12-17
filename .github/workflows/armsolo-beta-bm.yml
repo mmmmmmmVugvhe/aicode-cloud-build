@@ -143,6 +143,10 @@ jobs:
 
       - name: Run independent unit tests
         shell: bash
+        env:
+          JAVA_TOOL_OPTIONS: >-
+            -Drobolectric.dependency.repo.url=https://repo.maven.apache.org/maven2
+            -Drobolectric.dependency.repo.id=central
         run: |
           set -euo pipefail
           bash gradlew :app:testArmsoloDebugUnitTest --stacktrace --max-workers=2 \
