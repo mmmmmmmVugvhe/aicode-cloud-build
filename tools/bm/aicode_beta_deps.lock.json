@@ -118,14 +118,14 @@
     {
       "aar_entries": [],
       "classifier": "",
-      "coordinate": "androidx.annotation:annotation:1.9.1",
-      "file": "androidx/annotation/annotation-jvm/1.9.1/annotation-jvm-1.9.1.jar",
-      "module_coordinate": "androidx.annotation:annotation-jvm:1.9.1",
-      "module_sha256": "03fb659177c8618e47425925c11bc91f384703ea26c265be9b25cd79292b511c",
-      "path": "androidx/annotation/annotation-jvm/1.9.1/annotation-jvm-1.9.1.jar",
+      "coordinate": "androidx.annotation:annotation:1.10.0",
+      "file": "androidx/annotation/annotation-jvm/1.10.0/annotation-jvm-1.10.0.jar",
+      "module_coordinate": "androidx.annotation:annotation-jvm:1.10.0",
+      "module_sha256": "42afca374194273e4067b937cfc447bd3c8c4fd441f41d44f954050dfd6106dd",
+      "path": "androidx/annotation/annotation-jvm/1.10.0/annotation-jvm-1.10.0.jar",
       "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
       "scope": "compile",
-      "sha256": "1e343917ebf27ba96fe4dc52b1cad7fd32b738fbc6355bb6cd5b3b305d7212d0",
+      "sha256": "ddd072ddbb553178e205517ce777b2f05aa9e412982d9ecb4eedc74f1212f697",
       "type": "jar",
       "variant_attributes": {
         "org.gradle.category": "library",
@@ -1557,17 +1557,23 @@
     {
       "aar_entries": [],
       "classifier": "",
-      "coordinate": "androidx.concurrent:concurrent-futures:1.0.0",
-      "file": "androidx/concurrent/concurrent-futures/1.0.0/concurrent-futures-1.0.0.jar",
-      "module_coordinate": "",
-      "module_sha256": "",
-      "path": "androidx/concurrent/concurrent-futures/1.0.0/concurrent-futures-1.0.0.jar",
+      "coordinate": "androidx.concurrent:concurrent-futures:1.1.0",
+      "file": "androidx/concurrent/concurrent-futures/1.1.0/concurrent-futures-1.1.0.jar",
+      "module_coordinate": "androidx.concurrent:concurrent-futures:1.1.0",
+      "module_sha256": "77639a0b051e22510bad93affcea0ebd781ef124bf9b7621a95749937bcfcdfd",
+      "path": "androidx/concurrent/concurrent-futures/1.1.0/concurrent-futures-1.1.0.jar",
       "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
       "scope": "compile",
-      "sha256": "5595a40e278a7b39fa78a09490e3d7f3faa95c7b01447148bd38b5ade0605c35",
+      "sha256": "0ce067c514a0d1049d1bebdf709e344ed3266fe9744275682937cdcb13334e9e",
       "type": "jar",
-      "variant_attributes": {},
-      "variant_name": ""
+      "variant_attributes": {
+        "org.gradle.category": "library",
+        "org.gradle.dependency.bundling": "external",
+        "org.gradle.jvm.version": 7,
+        "org.gradle.libraryelements": "jar",
+        "org.gradle.usage": "java-runtime"
+      },
+      "variant_name": "runtimeElements"
     },
     {
       "aar_entries": [
@@ -2079,14 +2085,14 @@
         "res/values/values.xml"
       ],
       "classifier": "",
-      "coordinate": "androidx.emoji2:emoji2-views-helper:aar:1.2.0",
-      "file": "androidx/emoji2/emoji2-views-helper/1.2.0/emoji2-views-helper-1.2.0.aar",
-      "module_coordinate": "androidx.emoji2:emoji2-views-helper:1.2.0",
-      "module_sha256": "a3a9db581abf1787b01ff15c40f059530e8e64f3937caa2d788f42eb39893268",
-      "path": "androidx/emoji2/emoji2-views-helper/1.2.0/emoji2-views-helper-1.2.0.aar",
+      "coordinate": "androidx.emoji2:emoji2-views-helper:aar:1.4.0",
+      "file": "androidx/emoji2/emoji2-views-helper/1.4.0/emoji2-views-helper-1.4.0.aar",
+      "module_coordinate": "androidx.emoji2:emoji2-views-helper:1.4.0",
+      "module_sha256": "248aa276fdba8116e656233cac3f3fd541444df2305de93e6813795fcd0ba26a",
+      "path": "androidx/emoji2/emoji2-views-helper/1.4.0/emoji2-views-helper-1.4.0.aar",
       "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
       "scope": "compile",
-      "sha256": "7ffa4d464d9db259fca0cdb50fbd4ab63d6872bcda59468b9f7555504c7d5ac4",
+      "sha256": "ed5d3ed772a5fbf0d570f7526f585cd61a180e60f9372584c328a68e2cff3375",
       "type": "aar",
       "variant_attributes": {
         "org.gradle.category": "library",
@@ -2108,14 +2114,14 @@
         "res/values/values.xml"
       ],
       "classifier": "",
-      "coordinate": "androidx.emoji2:emoji2:aar:1.2.0",
-      "file": "androidx/emoji2/emoji2/1.2.0/emoji2-1.2.0.aar",
-      "module_coordinate": "androidx.emoji2:emoji2:1.2.0",
-      "module_sha256": "9d1996cca03777baa1f27cd15531db983a633dae37b90f85bd53501acb56699d",
-      "path": "androidx/emoji2/emoji2/1.2.0/emoji2-1.2.0.aar",
+      "coordinate": "androidx.emoji2:emoji2:aar:1.4.0",
+      "file": "androidx/emoji2/emoji2/1.4.0/emoji2-1.4.0.aar",
+      "module_coordinate": "androidx.emoji2:emoji2:1.4.0",
+      "module_sha256": "92be16cccb757f807bddd92f1fca95a038a810ccca051c4149c11682478954b8",
+      "path": "androidx/emoji2/emoji2/1.4.0/emoji2-1.4.0.aar",
       "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
       "scope": "compile",
-      "sha256": "f31a06c150ecb03073f55a6f7b0b74a240a6a8d727c14ce76726d020570dfa8c",
+      "sha256": "433febd3434a45667176c76a64f3f205ca6335a6b544c5b5d57f25a38a375242",
       "type": "aar",
       "variant_attributes": {
         "org.gradle.category": "library",
@@ -2147,14 +2153,14 @@
         "res/values/values.xml"
       ],
       "classifier": "",
-      "coordinate": "androidx.fragment:fragment:aar:1.5.1",
-      "file": "androidx/fragment/fragment/1.5.1/fragment-1.5.1.aar",
-      "module_coordinate": "androidx.fragment:fragment:1.5.1",
-      "module_sha256": "2a665e166553b99bb789cef517e64131059df2a9ee60c1fd76b53cba7f0b4131",
-      "path": "androidx/fragment/fragment/1.5.1/fragment-1.5.1.aar",
+      "coordinate": "androidx.fragment:fragment:aar:1.5.4",
+      "file": "androidx/fragment/fragment/1.5.4/fragment-1.5.4.aar",
+      "module_coordinate": "androidx.fragment:fragment:1.5.4",
+      "module_sha256": "af3260808dceb6532efc2d7215be45872c24a699dada7d77bff738ce3b85a7f0",
+      "path": "androidx/fragment/fragment/1.5.4/fragment-1.5.4.aar",
       "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
       "scope": "compile",
-      "sha256": "82b04780eda21b0a5eea02475415887a1cadfb368b371221aeb40703c067f338",
+      "sha256": "bc3c2431dda42e94bb9511c587eae890d276e4aafe393a8da7b00169186dafde",
       "type": "aar",
       "variant_attributes": {
         "org.gradle.category": "library",
@@ -2340,11 +2346,11 @@
     {
       "aar_entries": [],
       "classifier": "",
-      "coordinate": "androidx.lifecycle:lifecycle-common-java8:2.9.0",
-      "file": "androidx/lifecycle/lifecycle-common-java8/2.9.0/lifecycle-common-java8-2.9.0.jar",
-      "module_coordinate": "androidx.lifecycle:lifecycle-common-java8:2.9.0",
-      "module_sha256": "7de38d4c16978fd9276e6d51e7e85ecb446536298be6d57bb0aefe56bd8f0be3",
-      "path": "androidx/lifecycle/lifecycle-common-java8/2.9.0/lifecycle-common-java8-2.9.0.jar",
+      "coordinate": "androidx.lifecycle:lifecycle-common-java8:2.9.4",
+      "file": "androidx/lifecycle/lifecycle-common-java8/2.9.4/lifecycle-common-java8-2.9.4.jar",
+      "module_coordinate": "androidx.lifecycle:lifecycle-common-java8:2.9.4",
+      "module_sha256": "07bab59d012bc806f03debd192f93e312d72bca56b25178234a21a6812daf041",
+      "path": "androidx/lifecycle/lifecycle-common-java8/2.9.4/lifecycle-common-java8-2.9.4.jar",
       "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
       "scope": "compile",
       "sha256": "497dd84de9f2fd46324f25f9a3af032d3a23d087e87af515c4b19435f6d6a651",
@@ -2361,11 +2367,11 @@
     {
       "aar_entries": [],
       "classifier": "",
-      "coordinate": "androidx.lifecycle:lifecycle-common:2.9.0",
-      "file": "androidx/lifecycle/lifecycle-common-jvm/2.9.0/lifecycle-common-jvm-2.9.0.jar",
-      "module_coordinate": "androidx.lifecycle:lifecycle-common-jvm:2.9.0",
-      "module_sha256": "73fad6c31db3b94608ac90854736012c9c12cf3f42fa1438997280baac0520a6",
-      "path": "androidx/lifecycle/lifecycle-common-jvm/2.9.0/lifecycle-common-jvm-2.9.0.jar",
+      "coordinate": "androidx.lifecycle:lifecycle-common:2.9.4",
+      "file": "androidx/lifecycle/lifecycle-common-jvm/2.9.4/lifecycle-common-jvm-2.9.4.jar",
+      "module_coordinate": "androidx.lifecycle:lifecycle-common-jvm:2.9.4",
+      "module_sha256": "1d1837f3942b33ea30aa2301fdcea2639408a0fd6fd4368c22478fa8153aebbf",
+      "path": "androidx/lifecycle/lifecycle-common-jvm/2.9.4/lifecycle-common-jvm-2.9.4.jar",
       "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
       "scope": "compile",
       "sha256": "37d89b2101f074ac6c260917dabb185607645ee200aa3018c7c5bde70edcf184",
@@ -2373,6 +2379,7 @@
       "variant_attributes": {
         "org.gradle.category": "library",
         "org.gradle.jvm.environment": "standard-jvm",
+        "org.gradle.libraryelements": "jar",
         "org.gradle.usage": "java-runtime",
         "org.jetbrains.kotlin.platform.type": "jvm"
       },
@@ -2390,14 +2397,14 @@
         "res/values/values.xml"
       ],
       "classifier": "",
-      "coordinate": "androidx.lifecycle:lifecycle-livedata-core-ktx:aar:2.9.2",
-      "file": "androidx/lifecycle/lifecycle-livedata-core-ktx/2.9.2/lifecycle-livedata-core-ktx-2.9.2.aar",
-      "module_coordinate": "androidx.lifecycle:lifecycle-livedata-core-ktx:2.9.2",
-      "module_sha256": "640a62efb9df85f2de02d747f3a5ddfd00143b768bb01a6ccacb64695ff8f9fd",
-      "path": "androidx/lifecycle/lifecycle-livedata-core-ktx/2.9.2/lifecycle-livedata-core-ktx-2.9.2.aar",
+      "coordinate": "androidx.lifecycle:lifecycle-livedata-core-ktx:aar:2.9.4",
+      "file": "androidx/lifecycle/lifecycle-livedata-core-ktx/2.9.4/lifecycle-livedata-core-ktx-2.9.4.aar",
+      "module_coordinate": "androidx.lifecycle:lifecycle-livedata-core-ktx:2.9.4",
+      "module_sha256": "0a940e79e256cc7fbec69d8eb35362ac79599ab4b21ab4846aba64ba4960a192",
+      "path": "androidx/lifecycle/lifecycle-livedata-core-ktx/2.9.4/lifecycle-livedata-core-ktx-2.9.4.aar",
       "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
       "scope": "compile",
-      "sha256": "0b8d5eb2667e470b69656aab287b07439f0423da4d429ac533c8740fac0aa1e3",
+      "sha256": "f55b7a8d433e9b8163154ccaa42fa2be55c70cd1ede5eeea521a4b4b884dd4fe",
       "type": "aar",
       "variant_attributes": {
         "org.gradle.category": "library",
@@ -2421,14 +2428,14 @@
         "res/values/values.xml"
       ],
       "classifier": "",
-      "coordinate": "androidx.lifecycle:lifecycle-livedata-core:aar:2.9.2",
-      "file": "androidx/lifecycle/lifecycle-livedata-core/2.9.2/lifecycle-livedata-core-2.9.2.aar",
-      "module_coordinate": "androidx.lifecycle:lifecycle-livedata-core:2.9.2",
-      "module_sha256": "d945acad1c04d31a8461b20f8a9ba04a1ad4607c3414d3af2ab477a9d481dd00",
-      "path": "androidx/lifecycle/lifecycle-livedata-core/2.9.2/lifecycle-livedata-core-2.9.2.aar",
+      "coordinate": "androidx.lifecycle:lifecycle-livedata-core:aar:2.9.4",
+      "file": "androidx/lifecycle/lifecycle-livedata-core/2.9.4/lifecycle-livedata-core-2.9.4.aar",
+      "module_coordinate": "androidx.lifecycle:lifecycle-livedata-core:2.9.4",
+      "module_sha256": "dee60656abb194da028d93b9bd652b4b164cdab35a000b475d63303c5d00994b",
+      "path": "androidx/lifecycle/lifecycle-livedata-core/2.9.4/lifecycle-livedata-core-2.9.4.aar",
       "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
       "scope": "compile",
-      "sha256": "0dbd1c903f4c31b816ed0f4962d09f259be12fe2c2a2bd2b311d8a4c5b5ef75b",
+      "sha256": "ea866f0c379d1f92837994010ab5ac0a5d5499dbab521efc71b3bc2b497d6ba4",
       "type": "aar",
       "variant_attributes": {
         "org.gradle.category": "library",
@@ -2451,14 +2458,14 @@
         "res/values/values.xml"
       ],
       "classifier": "",
-      "coordinate": "androidx.lifecycle:lifecycle-livedata:aar:2.9.2",
-      "file": "androidx/lifecycle/lifecycle-livedata/2.9.2/lifecycle-livedata-2.9.2.aar",
-      "module_coordinate": "androidx.lifecycle:lifecycle-livedata:2.9.2",
-      "module_sha256": "2975f3a75db5a555fed0abb7a3c6606e30be059784a870b254b32a62abd9be98",
-      "path": "androidx/lifecycle/lifecycle-livedata/2.9.2/lifecycle-livedata-2.9.2.aar",
+      "coordinate": "androidx.lifecycle:lifecycle-livedata:aar:2.9.4",
+      "file": "androidx/lifecycle/lifecycle-livedata/2.9.4/lifecycle-livedata-2.9.4.aar",
+      "module_coordinate": "androidx.lifecycle:lifecycle-livedata:2.9.4",
+      "module_sha256": "9a8153a07ae2edd8b7919a34ad9195847005eaed69fa3e5060636208a728c312",
+      "path": "androidx/lifecycle/lifecycle-livedata/2.9.4/lifecycle-livedata-2.9.4.aar",
       "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
       "scope": "compile",
-      "sha256": "b6a96fe46acaf86a29560f2d96f2a330418eecef38658e5429b82d96d07a49a6",
+      "sha256": "f240c2c94a96d4a5eae5d379c2a8589d426a33b989d83ae9f0e01f69502c0181",
       "type": "aar",
       "variant_attributes": {
         "org.gradle.category": "library",
@@ -2481,14 +2488,14 @@
         "res/values/values.xml"
       ],
       "classifier": "",
-      "coordinate": "androidx.lifecycle:lifecycle-process:aar:2.9.0",
-      "file": "androidx/lifecycle/lifecycle-process/2.9.0/lifecycle-process-2.9.0.aar",
-      "module_coordinate": "androidx.lifecycle:lifecycle-process:2.9.0",
-      "module_sha256": "b2ed7677a2c4fb5735b03f141ebb1e22b2f0fbe13ac9eeefce8e9262b074bccc",
-      "path": "androidx/lifecycle/lifecycle-process/2.9.0/lifecycle-process-2.9.0.aar",
+      "coordinate": "androidx.lifecycle:lifecycle-process:aar:2.9.4",
+      "file": "androidx/lifecycle/lifecycle-process/2.9.4/lifecycle-process-2.9.4.aar",
+      "module_coordinate": "androidx.lifecycle:lifecycle-process:2.9.4",
+      "module_sha256": "f7cd5051bacb3f4b8ec7dc40ac6342a61eea1147592dda9f364a24cf882c7ddb",
+      "path": "androidx/lifecycle/lifecycle-process/2.9.4/lifecycle-process-2.9.4.aar",
       "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
       "scope": "compile",
-      "sha256": "c15ce972cc28936a596a9cd256b32f22768a61d5dd810fa56ba945522a0ee7a5",
+      "sha256": "4784b8d083c211e076d9115bfa1737f7e0f62b553e801cf50caa4400e34a95d6",
       "type": "aar",
       "variant_attributes": {
         "org.gradle.category": "library",
@@ -2511,14 +2518,14 @@
         "res/values/values.xml"
       ],
       "classifier": "",
-      "coordinate": "androidx.lifecycle:lifecycle-runtime-compose:aar:2.9.0",
-      "file": "androidx/lifecycle/lifecycle-runtime-compose-android/2.9.0/lifecycle-runtime-compose-android-2.9.0.aar",
-      "module_coordinate": "androidx.lifecycle:lifecycle-runtime-compose-android:2.9.0",
-      "module_sha256": "7fc6dceef502c0132d8c5f5ec8ff2901e80eec40388f7d473c3c13f8d0427ccb",
-      "path": "androidx/lifecycle/lifecycle-runtime-compose-android/2.9.0/lifecycle-runtime-compose-android-2.9.0.aar",
+      "coordinate": "androidx.lifecycle:lifecycle-runtime-compose:aar:2.9.4",
+      "file": "androidx/lifecycle/lifecycle-runtime-compose-android/2.9.4/lifecycle-runtime-compose-android-2.9.4.aar",
+      "module_coordinate": "androidx.lifecycle:lifecycle-runtime-compose-android:2.9.4",
+      "module_sha256": "e087a2c2bdfe360497339335ba51dbcdd1503c0a7c9f4f8285db7023e0429439",
+      "path": "androidx/lifecycle/lifecycle-runtime-compose-android/2.9.4/lifecycle-runtime-compose-android-2.9.4.aar",
       "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
       "scope": "compile",
-      "sha256": "5f68bcea0cf1daac5320a2fd57157237e30945cf7e6586717fbc714b35b32e6f",
+      "sha256": "b6803f906a89fd85c77df343dd4aeeb349125ca79e12d55d68d4cf42f42231f6",
       "type": "aar",
       "variant_attributes": {
         "org.gradle.category": "library",
@@ -2538,14 +2545,14 @@
         "public.txt"
       ],
       "classifier": "",
-      "coordinate": "androidx.lifecycle:lifecycle-runtime-ktx:aar:2.9.2",
-      "file": "androidx/lifecycle/lifecycle-runtime-ktx-android/2.9.2/lifecycle-runtime-ktx-android-2.9.2.aar",
-      "module_coordinate": "androidx.lifecycle:lifecycle-runtime-ktx-android:2.9.2",
-      "module_sha256": "28f729748616381d49e909bda028561fa2d151131352e5d0e9864cf3cfb385f5",
-      "path": "androidx/lifecycle/lifecycle-runtime-ktx-android/2.9.2/lifecycle-runtime-ktx-android-2.9.2.aar",
+      "coordinate": "androidx.lifecycle:lifecycle-runtime-ktx:aar:2.9.4",
+      "file": "androidx/lifecycle/lifecycle-runtime-ktx-android/2.9.4/lifecycle-runtime-ktx-android-2.9.4.aar",
+      "module_coordinate": "androidx.lifecycle:lifecycle-runtime-ktx-android:2.9.4",
+      "module_sha256": "6a2070e9d9243bd3b5d5a108b9db5583bcc4c742b32efb45fe33f49429eb7193",
+      "path": "androidx/lifecycle/lifecycle-runtime-ktx-android/2.9.4/lifecycle-runtime-ktx-android-2.9.4.aar",
       "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
       "scope": "compile",
-      "sha256": "adb14b0565bb4c0bdc567b729213459a6170ce88578c7cd3c3709ffeecf8c4e4",
+      "sha256": "970199c9ed1ac13d620aa8de7f8abbc28ce80653c3ce328d0ac2f15272b56e1b",
       "type": "aar",
       "variant_attributes": {
         "org.gradle.category": "library",
@@ -2570,14 +2577,14 @@
         "res/values/values.xml"
       ],
       "classifier": "",
-      "coordinate": "androidx.lifecycle:lifecycle-runtime:aar:2.9.0",
-      "file": "androidx/lifecycle/lifecycle-runtime-android/2.9.0/lifecycle-runtime-android-2.9.0.aar",
-      "module_coordinate": "androidx.lifecycle:lifecycle-runtime-android:2.9.0",
-      "module_sha256": "b7ed9a5cc87eec1ab1f1d230f3d5e8deee2507c98a0088d349dc3576c0572927",
-      "path": "androidx/lifecycle/lifecycle-runtime-android/2.9.0/lifecycle-runtime-android-2.9.0.aar",
+      "coordinate": "androidx.lifecycle:lifecycle-runtime:aar:2.9.4",
+      "file": "androidx/lifecycle/lifecycle-runtime-android/2.9.4/lifecycle-runtime-android-2.9.4.aar",
+      "module_coordinate": "androidx.lifecycle:lifecycle-runtime-android:2.9.4",
+      "module_sha256": "c7888e850c40fd059fb2c1ec5bf46e88313e9b5d5152133c385a1aafb8433f47",
+      "path": "androidx/lifecycle/lifecycle-runtime-android/2.9.4/lifecycle-runtime-android-2.9.4.aar",
       "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
       "scope": "compile",
-      "sha256": "d4223ae6a8447677267dff22863b6d6988ca68b4d27ca6d74b81046b04794257",
+      "sha256": "86f16a1330eb23600ba90d0334b3e1db38d3a30c8b1efcd92ca21aa85afa8173",
       "type": "aar",
       "variant_attributes": {
         "org.gradle.category": "library",
@@ -2599,14 +2606,14 @@
         "res/values/values.xml"
       ],
       "classifier": "",
-      "coordinate": "androidx.lifecycle:lifecycle-service:aar:2.9.2",
-      "file": "androidx/lifecycle/lifecycle-service/2.9.2/lifecycle-service-2.9.2.aar",
-      "module_coordinate": "androidx.lifecycle:lifecycle-service:2.9.2",
-      "module_sha256": "60c0eaa001aa30f489146a266ed4d07b647b38d1447328b4d7e92b393887699d",
-      "path": "androidx/lifecycle/lifecycle-service/2.9.2/lifecycle-service-2.9.2.aar",
+      "coordinate": "androidx.lifecycle:lifecycle-service:aar:2.9.4",
+      "file": "androidx/lifecycle/lifecycle-service/2.9.4/lifecycle-service-2.9.4.aar",
+      "module_coordinate": "androidx.lifecycle:lifecycle-service:2.9.4",
+      "module_sha256": "ab2e164e9e69de0556fc746bc1f0c33c74e3a1d2edcffed4eb32f4c8218410a1",
+      "path": "androidx/lifecycle/lifecycle-service/2.9.4/lifecycle-service-2.9.4.aar",
       "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
       "scope": "compile",
-      "sha256": "4a0bb6dd0bf02e11b1932512780a6decb7aeb0cd1e96e85332f2083d79f5153b",
+      "sha256": "674155d592d5de18175ef0727442f7827a86cf8fe68d9927ba6a4140b69a5bc9",
       "type": "aar",
       "variant_attributes": {
         "org.gradle.category": "library",
@@ -2629,14 +2636,14 @@
         "res/values/values.xml"
       ],
       "classifier": "",
-      "coordinate": "androidx.lifecycle:lifecycle-viewmodel-compose:aar:2.9.0",
-      "file": "androidx/lifecycle/lifecycle-viewmodel-compose-android/2.9.0/lifecycle-viewmodel-compose-android-2.9.0.aar",
-      "module_coordinate": "androidx.lifecycle:lifecycle-viewmodel-compose-android:2.9.0",
-      "module_sha256": "0ab47afaead4893211d33210bdb56a2a49653f7ef9fb49ebe4ea7621e159ae8a",
-      "path": "androidx/lifecycle/lifecycle-viewmodel-compose-android/2.9.0/lifecycle-viewmodel-compose-android-2.9.0.aar",
+      "coordinate": "androidx.lifecycle:lifecycle-viewmodel-compose:aar:2.9.4",
+      "file": "androidx/lifecycle/lifecycle-viewmodel-compose-android/2.9.4/lifecycle-viewmodel-compose-android-2.9.4.aar",
+      "module_coordinate": "androidx.lifecycle:lifecycle-viewmodel-compose-android:2.9.4",
+      "module_sha256": "eb59e629365b1b0aa4a635de45e79b1650c618a3e55acdfd87b5e9f05a6b9d79",
+      "path": "androidx/lifecycle/lifecycle-viewmodel-compose-android/2.9.4/lifecycle-viewmodel-compose-android-2.9.4.aar",
       "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
       "scope": "compile",
-      "sha256": "7d7ffc0cc76c9581413ca8a9ae3f67696e49eca80b3643cbad924287911f4e80",
+      "sha256": "f7825a08ca661de84044b6891293084bea8fbcc84aa08d8c13a3c558fc5956c9",
       "type": "aar",
       "variant_attributes": {
         "org.gradle.category": "library",
@@ -2658,14 +2665,14 @@
         "res/values/values.xml"
       ],
       "classifier": "",
-      "coordinate": "androidx.lifecycle:lifecycle-viewmodel-ktx:aar:2.9.2",
-      "file": "androidx/lifecycle/lifecycle-viewmodel-ktx/2.9.2/lifecycle-viewmodel-ktx-2.9.2.aar",
-      "module_coordinate": "androidx.lifecycle:lifecycle-viewmodel-ktx:2.9.2",
-      "module_sha256": "cb848bb672570563929a86ba6c836181f4a8a8842b138fa6768ebe012f5825e6",
-      "path": "androidx/lifecycle/lifecycle-viewmodel-ktx/2.9.2/lifecycle-viewmodel-ktx-2.9.2.aar",
+      "coordinate": "androidx.lifecycle:lifecycle-viewmodel-ktx:aar:2.9.4",
+      "file": "androidx/lifecycle/lifecycle-viewmodel-ktx/2.9.4/lifecycle-viewmodel-ktx-2.9.4.aar",
+      "module_coordinate": "androidx.lifecycle:lifecycle-viewmodel-ktx:2.9.4",
+      "module_sha256": "5631efeab797f79a1adba5df64b2f0cca54e08b428756df7630cb23b90098a67",
+      "path": "androidx/lifecycle/lifecycle-viewmodel-ktx/2.9.4/lifecycle-viewmodel-ktx-2.9.4.aar",
       "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
       "scope": "compile",
-      "sha256": "c5a275a28e2798cdef6fb66024163d6e94d619881a9e4b772664e240d5505faa",
+      "sha256": "b7d58bb86bb8e2ccc607d1f8570e714810f7cfb3feba37d375ff1646383435a1",
       "type": "aar",
       "variant_attributes": {
         "org.gradle.category": "library",
@@ -2687,14 +2694,14 @@
         "res/values/values.xml"
       ],
       "classifier": "",
-      "coordinate": "androidx.lifecycle:lifecycle-viewmodel-savedstate:aar:2.9.2",
-      "file": "androidx/lifecycle/lifecycle-viewmodel-savedstate-android/2.9.2/lifecycle-viewmodel-savedstate-android-2.9.2.aar",
-      "module_coordinate": "androidx.lifecycle:lifecycle-viewmodel-savedstate-android:2.9.2",
-      "module_sha256": "3dd7fbbbb8db1aec86ea92f31c36d4ebfe51d8788ca6b66a6fda4419369dd0fe",
-      "path": "androidx/lifecycle/lifecycle-viewmodel-savedstate-android/2.9.2/lifecycle-viewmodel-savedstate-android-2.9.2.aar",
+      "coordinate": "androidx.lifecycle:lifecycle-viewmodel-savedstate:aar:2.9.4",
+      "file": "androidx/lifecycle/lifecycle-viewmodel-savedstate-android/2.9.4/lifecycle-viewmodel-savedstate-android-2.9.4.aar",
+      "module_coordinate": "androidx.lifecycle:lifecycle-viewmodel-savedstate-android:2.9.4",
+      "module_sha256": "bf64c4c3cf5ad5fe5d6fd0e07787ec68054cc226f9f670e05af5ef9da67c2593",
+      "path": "androidx/lifecycle/lifecycle-viewmodel-savedstate-android/2.9.4/lifecycle-viewmodel-savedstate-android-2.9.4.aar",
       "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
       "scope": "compile",
-      "sha256": "18f033d6268084096e9cdeaf93b1f97256bde48899518f34648d712e8782dbdd",
+      "sha256": "079441c43fa3ff8ea7a02df3b12eec483c3e57583f832cfaff663750527c1421",
       "type": "aar",
       "variant_attributes": {
         "org.gradle.category": "library",
@@ -2717,14 +2724,14 @@
         "res/values/values.xml"
       ],
       "classifier": "",
-      "coordinate": "androidx.lifecycle:lifecycle-viewmodel:aar:2.9.0",
-      "file": "androidx/lifecycle/lifecycle-viewmodel-android/2.9.0/lifecycle-viewmodel-android-2.9.0.aar",
-      "module_coordinate": "androidx.lifecycle:lifecycle-viewmodel-android:2.9.0",
-      "module_sha256": "874ba10c7bb1acd9662468ac15e27fcbf2556f1c282f875c6c07ad63c8672b03",
-      "path": "androidx/lifecycle/lifecycle-viewmodel-android/2.9.0/lifecycle-viewmodel-android-2.9.0.aar",
+      "coordinate": "androidx.lifecycle:lifecycle-viewmodel:aar:2.9.4",
+      "file": "androidx/lifecycle/lifecycle-viewmodel-android/2.9.4/lifecycle-viewmodel-android-2.9.4.aar",
+      "module_coordinate": "androidx.lifecycle:lifecycle-viewmodel-android:2.9.4",
+      "module_sha256": "b637acdd8aab5348974661830874a7456bac341f43a0b281827cc6b0fcfc73c1",
+      "path": "androidx/lifecycle/lifecycle-viewmodel-android/2.9.4/lifecycle-viewmodel-android-2.9.4.aar",
       "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
       "scope": "compile",
-      "sha256": "fa9d7511a8fe0d5edc53099706d64f37621dcfeb9f2c557369ed83645fc87a23",
+      "sha256": "4b236b2e504db5ca5d09334fef05aa8cdc31ee35a433c3aa4d0420efa9613332",
       "type": "aar",
       "variant_attributes": {
         "org.gradle.category": "library",
@@ -3709,14 +3716,14 @@
     {
       "aar_entries": [],
       "classifier": "",
-      "coordinate": "com.google.code.gson:gson:2.11.0",
-      "file": "com/google/code/gson/gson/2.11.0/gson-2.11.0.jar",
+      "coordinate": "com.google.code.gson:gson:2.13.2",
+      "file": "com/google/code/gson/gson/2.13.2/gson-2.13.2.jar",
       "module_coordinate": "",
       "module_sha256": "",
-      "path": "com/google/code/gson/gson/2.11.0/gson-2.11.0.jar",
+      "path": "com/google/code/gson/gson/2.13.2/gson-2.13.2.jar",
       "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
       "scope": "compile",
-      "sha256": "57928d6e5a6edeb2abd3770a8f95ba44dce45f3b23b7a9dc2b309c581552a78b",
+      "sha256": "dd0ce1b55a3ed2080cb70f9c655850cda86c206862310009dcb5e5c95265a5e0",
       "type": "jar",
       "variant_attributes": {},
       "variant_name": ""
@@ -3900,14 +3907,14 @@
     {
       "aar_entries": [],
       "classifier": "",
-      "coordinate": "com.google.errorprone:error_prone_annotations:2.27.0",
-      "file": "com/google/errorprone/error_prone_annotations/2.27.0/error_prone_annotations-2.27.0.jar",
+      "coordinate": "com.google.errorprone:error_prone_annotations:2.41.0",
+      "file": "com/google/errorprone/error_prone_annotations/2.41.0/error_prone_annotations-2.41.0.jar",
       "module_coordinate": "",
       "module_sha256": "",
-      "path": "com/google/errorprone/error_prone_annotations/2.27.0/error_prone_annotations-2.27.0.jar",
+      "path": "com/google/errorprone/error_prone_annotations/2.41.0/error_prone_annotations-2.41.0.jar",
       "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
       "scope": "compile",
-      "sha256": "24c923372c58e35d0b9f16a028929bb9aedc77521867c274f2bd0735df5ba1f5",
+      "sha256": "a56e782b5b50811ac204073a355a21d915a2107fce13ec711331ad036f660fcc",
       "type": "jar",
       "variant_attributes": {},
       "variant_name": ""
@@ -3982,14 +3989,14 @@
     {
       "aar_entries": [],
       "classifier": "",
-      "coordinate": "com.google.guava:listenablefuture:1.0",
-      "file": "com/google/guava/listenablefuture/1.0/listenablefuture-1.0.jar",
+      "coordinate": "com.google.guava:listenablefuture:9999.0-empty-to-avoid-conflict-with-guava",
+      "file": "com/google/guava/listenablefuture/9999.0-empty-to-avoid-conflict-with-guava/listenablefuture-9999.0-empty-to-avoid-conflict-with-guava.jar",
       "module_coordinate": "",
       "module_sha256": "",
-      "path": "com/google/guava/listenablefuture/1.0/listenablefuture-1.0.jar",
+      "path": "com/google/guava/listenablefuture/9999.0-empty-to-avoid-conflict-with-guava/listenablefuture-9999.0-empty-to-avoid-conflict-with-guava.jar",
       "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
       "scope": "compile",
-      "sha256": "e4ad7607e5c0477c6f890ef26a49cb8d1bb4dffb650bab4502afee64644e3069",
+      "sha256": "b372a037d4230aa57fbeffdef30fd6123f9c0c2db85d0aced00c91b974f33f99",
       "type": "jar",
       "variant_attributes": {},
       "variant_name": ""
@@ -4352,14 +4359,14 @@
     {
       "aar_entries": [],
       "classifier": "",
-      "coordinate": "commons-codec:commons-codec:1.15",
-      "file": "commons-codec/commons-codec/1.15/commons-codec-1.15.jar",
+      "coordinate": "commons-codec:commons-codec:1.17.0",
+      "file": "commons-codec/commons-codec/1.17.0/commons-codec-1.17.0.jar",
       "module_coordinate": "",
       "module_sha256": "",
-      "path": "commons-codec/commons-codec/1.15/commons-codec-1.15.jar",
+      "path": "commons-codec/commons-codec/1.17.0/commons-codec-1.17.0.jar",
       "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
       "scope": "compile",
-      "sha256": "b3e9f6d63a790109bf0d056611fbed1cf69055826defeb9894a71369d246ed63",
+      "sha256": "f700de80ac270d0344fdea7468201d8b9c805e5c648331c3619f2ee067ccfc59",
       "type": "jar",
       "variant_attributes": {},
       "variant_name": ""
@@ -4934,14 +4941,14 @@
     {
       "aar_entries": [],
       "classifier": "",
-      "coordinate": "org.jetbrains.kotlin:kotlin-stdlib:2.2.21",
-      "file": "org/jetbrains/kotlin/kotlin-stdlib/2.2.21/kotlin-stdlib-2.2.21.jar",
-      "module_coordinate": "org.jetbrains.kotlin:kotlin-stdlib:2.2.21",
-      "module_sha256": "bfbc657ddd3a8e37e4c8ad417968d5eb0b0b171c9fce48f962c2ad32ee434c21",
-      "path": "org/jetbrains/kotlin/kotlin-stdlib/2.2.21/kotlin-stdlib-2.2.21.jar",
+      "coordinate": "org.jetbrains.kotlin:kotlin-stdlib:2.3.21",
+      "file": "org/jetbrains/kotlin/kotlin-stdlib/2.3.21/kotlin-stdlib-2.3.21.jar",
+      "module_coordinate": "org.jetbrains.kotlin:kotlin-stdlib:2.3.21",
+      "module_sha256": "7b4ea4b2242bb177a4b4abb63c3f3d857331d40d35865e36fcc3db666ec10174",
+      "path": "org/jetbrains/kotlin/kotlin-stdlib/2.3.21/kotlin-stdlib-2.3.21.jar",
       "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
       "scope": "compile",
-      "sha256": "6558a3d233da56a20934b32159f9db5f86ed5816ef098f78a2c223dc6abb79dd",
+      "sha256": "6f64eac736db9434dd6925b4a518b9d1d17177652320c37916cf9ba3ce7d7d7a",
       "type": "jar",
       "variant_attributes": {
         "org.gradle.category": "library",
@@ -5082,14 +5089,14 @@
     {
       "aar_entries": [],
       "classifier": "",
-      "coordinate": "org.jetbrains:annotations:13.0",
-      "file": "org/jetbrains/annotations/13.0/annotations-13.0.jar",
+      "coordinate": "org.jetbrains:annotations:23.0.0",
+      "file": "org/jetbrains/annotations/23.0.0/annotations-23.0.0.jar",
       "module_coordinate": "",
       "module_sha256": "",
-      "path": "org/jetbrains/annotations/13.0/annotations-13.0.jar",
+      "path": "org/jetbrains/annotations/23.0.0/annotations-23.0.0.jar",
       "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
       "scope": "compile",
-      "sha256": "ace2a10dc8e2d5fd34925ecac03e4988b2c0f851650c94b8cef49ba1bd111478",
+      "sha256": "7b0f19724082cbfcbc66e5abea2b9bc92cf08a1ea11e191933ed43801eb3cd05",
       "type": "jar",
       "variant_attributes": {},
       "variant_name": ""
@@ -5229,14 +5236,14 @@
     {
       "aar_entries": [],
       "classifier": "",
-      "coordinate": "org.slf4j:slf4j-api:2.0.7",
-      "file": "org/slf4j/slf4j-api/2.0.7/slf4j-api-2.0.7.jar",
+      "coordinate": "org.slf4j:slf4j-api:2.0.9",
+      "file": "org/slf4j/slf4j-api/2.0.9/slf4j-api-2.0.9.jar",
       "module_coordinate": "",
       "module_sha256": "",
-      "path": "org/slf4j/slf4j-api/2.0.7/slf4j-api-2.0.7.jar",
+      "path": "org/slf4j/slf4j-api/2.0.9/slf4j-api-2.0.9.jar",
       "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
       "scope": "compile",
-      "sha256": "5d6298b93a1905c32cda6478808ac14c2d4a47e91535e53c41f7feeb85d946f4",
+      "sha256": "0818930dc8d7debb403204611691da58e49d42c50b6ffcfdce02dadb7c3c2b6c",
       "type": "jar",
       "variant_attributes": {},
       "variant_name": ""
@@ -7420,6 +7427,26 @@
       "sha256": "a3a9db581abf1787b01ff15c40f059530e8e64f3937caa2d788f42eb39893268"
     },
     {
+      "coordinate": "androidx.emoji2:emoji2-views-helper:1.4.0",
+      "present": true,
+      "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+      "selected": {
+        "{\"attributes\":{\"com.android.build.api.attributes.BuildTypeAttr\":\"release\",\"org.gradle.category\":\"library\",\"org.gradle.usage\":\"java-runtime\",\"org.jetbrains.kotlin.platform.type\":\"androidJvm\"},\"category\":\"\"}": {
+          "attributes": {
+            "org.gradle.category": "library",
+            "org.gradle.dependency.bundling": "external",
+            "org.gradle.libraryelements": "aar",
+            "org.gradle.usage": "java-runtime"
+          },
+          "file": "androidx/emoji2/emoji2-views-helper/1.4.0/emoji2-views-helper-1.4.0.aar",
+          "sha256": "ed5d3ed772a5fbf0d570f7526f585cd61a180e60f9372584c328a68e2cff3375",
+          "size": 22560,
+          "variant": "releaseVariantReleaseRuntimePublication"
+        }
+      },
+      "sha256": "248aa276fdba8116e656233cac3f3fd541444df2305de93e6813795fcd0ba26a"
+    },
+    {
       "coordinate": "androidx.emoji2:emoji2:1.2.0",
       "present": true,
       "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
@@ -7685,6 +7712,27 @@
       "sha256": "61c81ccc37c6eacf8729bce38a3b7f699ea818a7d9cb5d584bd94e7de4b3dbe1"
     },
     {
+      "coordinate": "androidx.lifecycle:lifecycle-common-java8:2.9.4",
+      "present": true,
+      "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+      "selected": {
+        "{\"attributes\":{\"com.android.build.api.attributes.BuildTypeAttr\":\"release\",\"org.gradle.category\":\"library\",\"org.gradle.usage\":\"java-runtime\",\"org.jetbrains.kotlin.platform.type\":\"androidJvm\"},\"category\":\"\"}": {
+          "attributes": {
+            "org.gradle.category": "library",
+            "org.gradle.dependency.bundling": "external",
+            "org.gradle.jvm.version": 8,
+            "org.gradle.libraryelements": "jar",
+            "org.gradle.usage": "java-runtime"
+          },
+          "file": "androidx/lifecycle/lifecycle-common-java8/2.9.4/lifecycle-common-java8-2.9.4.jar",
+          "sha256": "497dd84de9f2fd46324f25f9a3af032d3a23d087e87af515c4b19435f6d6a651",
+          "size": 4839,
+          "variant": "runtimeElements"
+        }
+      },
+      "sha256": "07bab59d012bc806f03debd192f93e312d72bca56b25178234a21a6812daf041"
+    },
+    {
       "coordinate": "androidx.lifecycle:lifecycle-common-jvm:2.9.0",
       "present": true,
       "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
@@ -7726,6 +7774,27 @@
       "sha256": "72369df9266203a42a7b38c4e49f67e6e7962f9e48e228627ed7ef466b051481"
     },
     {
+      "coordinate": "androidx.lifecycle:lifecycle-common-jvm:2.9.4",
+      "present": true,
+      "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+      "selected": {
+        "{\"attributes\":{\"com.android.build.api.attributes.BuildTypeAttr\":\"release\",\"org.gradle.category\":\"library\",\"org.gradle.usage\":\"java-runtime\",\"org.jetbrains.kotlin.platform.type\":\"androidJvm\"},\"category\":\"\"}": {
+          "attributes": {
+            "org.gradle.category": "library",
+            "org.gradle.jvm.environment": "standard-jvm",
+            "org.gradle.libraryelements": "jar",
+            "org.gradle.usage": "java-runtime",
+            "org.jetbrains.kotlin.platform.type": "jvm"
+          },
+          "file": "androidx/lifecycle/lifecycle-common-jvm/2.9.4/lifecycle-common-jvm-2.9.4.jar",
+          "sha256": "37d89b2101f074ac6c260917dabb185607645ee200aa3018c7c5bde70edcf184",
+          "size": 60804,
+          "variant": "jvmRuntimeElements-published"
+        }
+      },
+      "sha256": "1d1837f3942b33ea30aa2301fdcea2639408a0fd6fd4368c22478fa8153aebbf"
+    },
+    {
       "coordinate": "androidx.lifecycle:lifecycle-common:2.9.0",
       "present": true,
       "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
@@ -7765,6 +7834,26 @@
       "sha256": "4833f88e39a1bd264ed5ea18722023ebe51e74b19a0411246aa3d740e16e9081"
     },
     {
+      "coordinate": "androidx.lifecycle:lifecycle-common:2.9.4",
+      "present": true,
+      "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+      "selected": {
+        "{\"attributes\":{\"com.android.build.api.attributes.BuildTypeAttr\":\"release\",\"org.gradle.category\":\"library\",\"org.gradle.usage\":\"java-runtime\",\"org.jetbrains.kotlin.platform.type\":\"androidJvm\"},\"category\":\"\"}": {
+          "attributes": {
+            "org.gradle.category": "library",
+            "org.gradle.jvm.environment": "standard-jvm",
+            "org.gradle.libraryelements": "jar",
+            "org.gradle.usage": "java-runtime",
+            "org.jetbrains.kotlin.platform.type": "jvm"
+          },
+          "available_at": "androidx.lifecycle:lifecycle-common-jvm:2.9.4",
+          "module_sha256": "1d1837f3942b33ea30aa2301fdcea2639408a0fd6fd4368c22478fa8153aebbf",
+          "variant": "jvmRuntimeElements-published"
+        }
+      },
+      "sha256": "c578bd755ea46d7a77811309a3539538e2d7fb86a05fc2ad81c655ecf7dff7a4"
+    },
+    {
       "coordinate": "androidx.lifecycle:lifecycle-livedata-core-ktx:2.9.2",
       "present": true,
       "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
@@ -7783,6 +7872,26 @@
         }
       },
       "sha256": "640a62efb9df85f2de02d747f3a5ddfd00143b768bb01a6ccacb64695ff8f9fd"
+    },
+    {
+      "coordinate": "androidx.lifecycle:lifecycle-livedata-core-ktx:2.9.4",
+      "present": true,
+      "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+      "selected": {
+        "{\"attributes\":{\"com.android.build.api.attributes.BuildTypeAttr\":\"release\",\"org.gradle.category\":\"library\",\"org.gradle.usage\":\"java-runtime\",\"org.jetbrains.kotlin.platform.type\":\"androidJvm\"},\"category\":\"\"}": {
+          "attributes": {
+            "org.gradle.category": "library",
+            "org.gradle.dependency.bundling": "external",
+            "org.gradle.libraryelements": "aar",
+            "org.gradle.usage": "java-runtime"
+          },
+          "file": "androidx/lifecycle/lifecycle-livedata-core-ktx/2.9.4/lifecycle-livedata-core-ktx-2.9.4.aar",
+          "sha256": "f55b7a8d433e9b8163154ccaa42fa2be55c70cd1ede5eeea521a4b4b884dd4fe",
+          "size": 5832,
+          "variant": "releaseVariantReleaseRuntimePublication"
+        }
+      },
+      "sha256": "0a940e79e256cc7fbec69d8eb35362ac79599ab4b21ab4846aba64ba4960a192"
     },
     {
       "coordinate": "androidx.lifecycle:lifecycle-livedata-core:2.9.2",
@@ -7805,6 +7914,26 @@
       "sha256": "d945acad1c04d31a8461b20f8a9ba04a1ad4607c3414d3af2ab477a9d481dd00"
     },
     {
+      "coordinate": "androidx.lifecycle:lifecycle-livedata-core:2.9.4",
+      "present": true,
+      "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+      "selected": {
+        "{\"attributes\":{\"com.android.build.api.attributes.BuildTypeAttr\":\"release\",\"org.gradle.category\":\"library\",\"org.gradle.usage\":\"java-runtime\",\"org.jetbrains.kotlin.platform.type\":\"androidJvm\"},\"category\":\"\"}": {
+          "attributes": {
+            "org.gradle.category": "library",
+            "org.gradle.dependency.bundling": "external",
+            "org.gradle.libraryelements": "aar",
+            "org.gradle.usage": "java-runtime"
+          },
+          "file": "androidx/lifecycle/lifecycle-livedata-core/2.9.4/lifecycle-livedata-core-2.9.4.aar",
+          "sha256": "ea866f0c379d1f92837994010ab5ac0a5d5499dbab521efc71b3bc2b497d6ba4",
+          "size": 34182,
+          "variant": "releaseVariantReleaseRuntimePublication"
+        }
+      },
+      "sha256": "dee60656abb194da028d93b9bd652b4b164cdab35a000b475d63303c5d00994b"
+    },
+    {
       "coordinate": "androidx.lifecycle:lifecycle-livedata:2.9.2",
       "present": true,
       "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
@@ -7823,6 +7952,26 @@
         }
       },
       "sha256": "2975f3a75db5a555fed0abb7a3c6606e30be059784a870b254b32a62abd9be98"
+    },
+    {
+      "coordinate": "androidx.lifecycle:lifecycle-livedata:2.9.4",
+      "present": true,
+      "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+      "selected": {
+        "{\"attributes\":{\"com.android.build.api.attributes.BuildTypeAttr\":\"release\",\"org.gradle.category\":\"library\",\"org.gradle.usage\":\"java-runtime\",\"org.jetbrains.kotlin.platform.type\":\"androidJvm\"},\"category\":\"\"}": {
+          "attributes": {
+            "org.gradle.category": "library",
+            "org.gradle.dependency.bundling": "external",
+            "org.gradle.libraryelements": "aar",
+            "org.gradle.usage": "java-runtime"
+          },
+          "file": "androidx/lifecycle/lifecycle-livedata/2.9.4/lifecycle-livedata-2.9.4.aar",
+          "sha256": "f240c2c94a96d4a5eae5d379c2a8589d426a33b989d83ae9f0e01f69502c0181",
+          "size": 54996,
+          "variant": "releaseVariantReleaseRuntimePublication"
+        }
+      },
+      "sha256": "9a8153a07ae2edd8b7919a34ad9195847005eaed69fa3e5060636208a728c312"
     },
     {
       "coordinate": "androidx.lifecycle:lifecycle-process:2.9.0",
@@ -7865,6 +8014,26 @@
       "sha256": "b0b493ecdc35e2f99ef5fde534060c3d0a9eef4606a1cc4c78c63ea793637b45"
     },
     {
+      "coordinate": "androidx.lifecycle:lifecycle-process:2.9.4",
+      "present": true,
+      "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+      "selected": {
+        "{\"attributes\":{\"com.android.build.api.attributes.BuildTypeAttr\":\"release\",\"org.gradle.category\":\"library\",\"org.gradle.usage\":\"java-runtime\",\"org.jetbrains.kotlin.platform.type\":\"androidJvm\"},\"category\":\"\"}": {
+          "attributes": {
+            "org.gradle.category": "library",
+            "org.gradle.dependency.bundling": "external",
+            "org.gradle.libraryelements": "aar",
+            "org.gradle.usage": "java-runtime"
+          },
+          "file": "androidx/lifecycle/lifecycle-process/2.9.4/lifecycle-process-2.9.4.aar",
+          "sha256": "4784b8d083c211e076d9115bfa1737f7e0f62b553e801cf50caa4400e34a95d6",
+          "size": 19920,
+          "variant": "releaseVariantReleaseRuntimePublication"
+        }
+      },
+      "sha256": "f7cd5051bacb3f4b8ec7dc40ac6342a61eea1147592dda9f364a24cf882c7ddb"
+    },
+    {
       "coordinate": "androidx.lifecycle:lifecycle-runtime-android:2.9.0",
       "present": true,
       "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
@@ -7903,6 +8072,26 @@
         }
       },
       "sha256": "43a5859db25f12e20a4456b7491042545355fe238d7c36c7a9fbec40b2ba15d9"
+    },
+    {
+      "coordinate": "androidx.lifecycle:lifecycle-runtime-android:2.9.4",
+      "present": true,
+      "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+      "selected": {
+        "{\"attributes\":{\"com.android.build.api.attributes.BuildTypeAttr\":\"release\",\"org.gradle.category\":\"library\",\"org.gradle.usage\":\"java-runtime\",\"org.jetbrains.kotlin.platform.type\":\"androidJvm\"},\"category\":\"\"}": {
+          "attributes": {
+            "org.gradle.category": "library",
+            "org.gradle.jvm.environment": "android",
+            "org.gradle.usage": "java-runtime",
+            "org.jetbrains.kotlin.platform.type": "androidJvm"
+          },
+          "file": "androidx/lifecycle/lifecycle-runtime-android/2.9.4/lifecycle-runtime-android-2.9.4.aar",
+          "sha256": "86f16a1330eb23600ba90d0334b3e1db38d3a30c8b1efcd92ca21aa85afa8173",
+          "size": 82853,
+          "variant": "releaseRuntimeElements-published"
+        }
+      },
+      "sha256": "c7888e850c40fd059fb2c1ec5bf46e88313e9b5d5152133c385a1aafb8433f47"
     },
     {
       "coordinate": "androidx.lifecycle:lifecycle-runtime-compose-android:2.9.0",
@@ -8043,6 +8232,27 @@
       "sha256": "28f729748616381d49e909bda028561fa2d151131352e5d0e9864cf3cfb385f5"
     },
     {
+      "coordinate": "androidx.lifecycle:lifecycle-runtime-ktx-android:2.9.4",
+      "present": true,
+      "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+      "selected": {
+        "{\"attributes\":{\"com.android.build.api.attributes.BuildTypeAttr\":\"release\",\"org.gradle.category\":\"library\",\"org.gradle.usage\":\"java-runtime\",\"org.jetbrains.kotlin.platform.type\":\"androidJvm\"},\"category\":\"\"}": {
+          "attributes": {
+            "org.gradle.category": "library",
+            "org.gradle.jvm.environment": "android",
+            "org.gradle.libraryelements": "aar",
+            "org.gradle.usage": "java-runtime",
+            "org.jetbrains.kotlin.platform.type": "jvm"
+          },
+          "file": "androidx/lifecycle/lifecycle-runtime-ktx-android/2.9.4/lifecycle-runtime-ktx-android-2.9.4.aar",
+          "sha256": "970199c9ed1ac13d620aa8de7f8abbc28ce80653c3ce328d0ac2f15272b56e1b",
+          "size": 5765,
+          "variant": "androidRuntimeElements-published"
+        }
+      },
+      "sha256": "6a2070e9d9243bd3b5d5a108b9db5583bcc4c742b32efb45fe33f49429eb7193"
+    },
+    {
       "coordinate": "androidx.lifecycle:lifecycle-runtime-ktx:2.9.2",
       "present": true,
       "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
@@ -8061,6 +8271,26 @@
         }
       },
       "sha256": "fde76a7ceca66db49b1300faad7d2220760624059226909eabbfed1ef4cd78a4"
+    },
+    {
+      "coordinate": "androidx.lifecycle:lifecycle-runtime-ktx:2.9.4",
+      "present": true,
+      "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+      "selected": {
+        "{\"attributes\":{\"com.android.build.api.attributes.BuildTypeAttr\":\"release\",\"org.gradle.category\":\"library\",\"org.gradle.usage\":\"java-runtime\",\"org.jetbrains.kotlin.platform.type\":\"androidJvm\"},\"category\":\"\"}": {
+          "attributes": {
+            "org.gradle.category": "library",
+            "org.gradle.jvm.environment": "android",
+            "org.gradle.libraryelements": "aar",
+            "org.gradle.usage": "java-runtime",
+            "org.jetbrains.kotlin.platform.type": "jvm"
+          },
+          "available_at": "androidx.lifecycle:lifecycle-runtime-ktx-android:2.9.4",
+          "module_sha256": "6a2070e9d9243bd3b5d5a108b9db5583bcc4c742b32efb45fe33f49429eb7193",
+          "variant": "androidRuntimeElements-published"
+        }
+      },
+      "sha256": "05e5788e0005d3aa33e2d65a5dcb51bdab06094a254c135b820316d64931abc7"
     },
     {
       "coordinate": "androidx.lifecycle:lifecycle-runtime:2.9.0",
@@ -8101,6 +8331,25 @@
       "sha256": "4edd85fb1a176ca7e83b15b4765b5cee1a934aa317e41710fa0ac13341d7383a"
     },
     {
+      "coordinate": "androidx.lifecycle:lifecycle-runtime:2.9.4",
+      "present": true,
+      "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+      "selected": {
+        "{\"attributes\":{\"com.android.build.api.attributes.BuildTypeAttr\":\"release\",\"org.gradle.category\":\"library\",\"org.gradle.usage\":\"java-runtime\",\"org.jetbrains.kotlin.platform.type\":\"androidJvm\"},\"category\":\"\"}": {
+          "attributes": {
+            "org.gradle.category": "library",
+            "org.gradle.jvm.environment": "android",
+            "org.gradle.usage": "java-runtime",
+            "org.jetbrains.kotlin.platform.type": "androidJvm"
+          },
+          "available_at": "androidx.lifecycle:lifecycle-runtime-android:2.9.4",
+          "module_sha256": "c7888e850c40fd059fb2c1ec5bf46e88313e9b5d5152133c385a1aafb8433f47",
+          "variant": "releaseRuntimeElements-published"
+        }
+      },
+      "sha256": "dcbc5b5b50666e84258a74bfd8e514918c593a4ffcef0c0358562a02fbd80c58"
+    },
+    {
       "coordinate": "androidx.lifecycle:lifecycle-service:2.9.2",
       "present": true,
       "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
@@ -8119,6 +8368,26 @@
         }
       },
       "sha256": "60c0eaa001aa30f489146a266ed4d07b647b38d1447328b4d7e92b393887699d"
+    },
+    {
+      "coordinate": "androidx.lifecycle:lifecycle-service:2.9.4",
+      "present": true,
+      "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+      "selected": {
+        "{\"attributes\":{\"com.android.build.api.attributes.BuildTypeAttr\":\"release\",\"org.gradle.category\":\"library\",\"org.gradle.usage\":\"java-runtime\",\"org.jetbrains.kotlin.platform.type\":\"androidJvm\"},\"category\":\"\"}": {
+          "attributes": {
+            "org.gradle.category": "library",
+            "org.gradle.dependency.bundling": "external",
+            "org.gradle.libraryelements": "aar",
+            "org.gradle.usage": "java-runtime"
+          },
+          "file": "androidx/lifecycle/lifecycle-service/2.9.4/lifecycle-service-2.9.4.aar",
+          "sha256": "674155d592d5de18175ef0727442f7827a86cf8fe68d9927ba6a4140b69a5bc9",
+          "size": 9886,
+          "variant": "releaseVariantReleaseRuntimePublication"
+        }
+      },
+      "sha256": "ab2e164e9e69de0556fc746bc1f0c33c74e3a1d2edcffed4eb32f4c8218410a1"
     },
     {
       "coordinate": "androidx.lifecycle:lifecycle-viewmodel-android:2.9.0",
@@ -8161,6 +8430,26 @@
       "sha256": "d3b679a7f26a485561ed58573ff7ae0810fc616ee956f89ee48e49a50ccd8ddc"
     },
     {
+      "coordinate": "androidx.lifecycle:lifecycle-viewmodel-android:2.9.4",
+      "present": true,
+      "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+      "selected": {
+        "{\"attributes\":{\"com.android.build.api.attributes.BuildTypeAttr\":\"release\",\"org.gradle.category\":\"library\",\"org.gradle.usage\":\"java-runtime\",\"org.jetbrains.kotlin.platform.type\":\"androidJvm\"},\"category\":\"\"}": {
+          "attributes": {
+            "org.gradle.category": "library",
+            "org.gradle.jvm.environment": "android",
+            "org.gradle.usage": "java-runtime",
+            "org.jetbrains.kotlin.platform.type": "androidJvm"
+          },
+          "file": "androidx/lifecycle/lifecycle-viewmodel-android/2.9.4/lifecycle-viewmodel-android-2.9.4.aar",
+          "sha256": "4b236b2e504db5ca5d09334fef05aa8cdc31ee35a433c3aa4d0420efa9613332",
+          "size": 65737,
+          "variant": "releaseRuntimeElements-published"
+        }
+      },
+      "sha256": "b637acdd8aab5348974661830874a7456bac341f43a0b281827cc6b0fcfc73c1"
+    },
+    {
       "coordinate": "androidx.lifecycle:lifecycle-viewmodel-compose-android:2.9.0",
       "present": true,
       "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
@@ -8201,6 +8490,26 @@
       "sha256": "0ef6d99f989dd6cb2c5702a3452410f688ff0e9e5bdd5294880bd2d0db9ff2e1"
     },
     {
+      "coordinate": "androidx.lifecycle:lifecycle-viewmodel-compose-android:2.9.4",
+      "present": true,
+      "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+      "selected": {
+        "{\"attributes\":{\"com.android.build.api.attributes.BuildTypeAttr\":\"release\",\"org.gradle.category\":\"library\",\"org.gradle.usage\":\"java-runtime\",\"org.jetbrains.kotlin.platform.type\":\"androidJvm\"},\"category\":\"\"}": {
+          "attributes": {
+            "org.gradle.category": "library",
+            "org.gradle.jvm.environment": "android",
+            "org.gradle.usage": "java-runtime",
+            "org.jetbrains.kotlin.platform.type": "androidJvm"
+          },
+          "file": "androidx/lifecycle/lifecycle-viewmodel-compose-android/2.9.4/lifecycle-viewmodel-compose-android-2.9.4.aar",
+          "sha256": "f7825a08ca661de84044b6891293084bea8fbcc84aa08d8c13a3c558fc5956c9",
+          "size": 1000097,
+          "variant": "releaseRuntimeElements-published"
+        }
+      },
+      "sha256": "eb59e629365b1b0aa4a635de45e79b1650c618a3e55acdfd87b5e9f05a6b9d79"
+    },
+    {
       "coordinate": "androidx.lifecycle:lifecycle-viewmodel-compose:2.9.0",
       "present": true,
       "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
@@ -8239,6 +8548,25 @@
       "sha256": "adae2bf2b5966d9dd37eb7da69adb704cdca36d201e872f71b3f3b48ed0c2ff1"
     },
     {
+      "coordinate": "androidx.lifecycle:lifecycle-viewmodel-compose:2.9.4",
+      "present": true,
+      "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+      "selected": {
+        "{\"attributes\":{\"com.android.build.api.attributes.BuildTypeAttr\":\"release\",\"org.gradle.category\":\"library\",\"org.gradle.usage\":\"java-runtime\",\"org.jetbrains.kotlin.platform.type\":\"androidJvm\"},\"category\":\"\"}": {
+          "attributes": {
+            "org.gradle.category": "library",
+            "org.gradle.jvm.environment": "android",
+            "org.gradle.usage": "java-runtime",
+            "org.jetbrains.kotlin.platform.type": "androidJvm"
+          },
+          "available_at": "androidx.lifecycle:lifecycle-viewmodel-compose-android:2.9.4",
+          "module_sha256": "eb59e629365b1b0aa4a635de45e79b1650c618a3e55acdfd87b5e9f05a6b9d79",
+          "variant": "releaseRuntimeElements-published"
+        }
+      },
+      "sha256": "3e6e2db0382a050e610bfe024fc812710e9bc9f7fc569bf8fb31a8e7002e37f4"
+    },
+    {
       "coordinate": "androidx.lifecycle:lifecycle-viewmodel-ktx:2.9.2",
       "present": true,
       "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
@@ -8257,6 +8585,26 @@
         }
       },
       "sha256": "cb848bb672570563929a86ba6c836181f4a8a8842b138fa6768ebe012f5825e6"
+    },
+    {
+      "coordinate": "androidx.lifecycle:lifecycle-viewmodel-ktx:2.9.4",
+      "present": true,
+      "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+      "selected": {
+        "{\"attributes\":{\"com.android.build.api.attributes.BuildTypeAttr\":\"release\",\"org.gradle.category\":\"library\",\"org.gradle.usage\":\"java-runtime\",\"org.jetbrains.kotlin.platform.type\":\"androidJvm\"},\"category\":\"\"}": {
+          "attributes": {
+            "org.gradle.category": "library",
+            "org.gradle.dependency.bundling": "external",
+            "org.gradle.libraryelements": "aar",
+            "org.gradle.usage": "java-runtime"
+          },
+          "file": "androidx/lifecycle/lifecycle-viewmodel-ktx/2.9.4/lifecycle-viewmodel-ktx-2.9.4.aar",
+          "sha256": "b7d58bb86bb8e2ccc607d1f8570e714810f7cfb3feba37d375ff1646383435a1",
+          "size": 5810,
+          "variant": "releaseVariantReleaseRuntimePublication"
+        }
+      },
+      "sha256": "5631efeab797f79a1adba5df64b2f0cca54e08b428756df7630cb23b90098a67"
     },
     {
       "coordinate": "androidx.lifecycle:lifecycle-viewmodel-savedstate-android:2.9.2",
@@ -8279,6 +8627,26 @@
       "sha256": "3dd7fbbbb8db1aec86ea92f31c36d4ebfe51d8788ca6b66a6fda4419369dd0fe"
     },
     {
+      "coordinate": "androidx.lifecycle:lifecycle-viewmodel-savedstate-android:2.9.4",
+      "present": true,
+      "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+      "selected": {
+        "{\"attributes\":{\"com.android.build.api.attributes.BuildTypeAttr\":\"release\",\"org.gradle.category\":\"library\",\"org.gradle.usage\":\"java-runtime\",\"org.jetbrains.kotlin.platform.type\":\"androidJvm\"},\"category\":\"\"}": {
+          "attributes": {
+            "org.gradle.category": "library",
+            "org.gradle.jvm.environment": "android",
+            "org.gradle.usage": "java-runtime",
+            "org.jetbrains.kotlin.platform.type": "androidJvm"
+          },
+          "file": "androidx/lifecycle/lifecycle-viewmodel-savedstate-android/2.9.4/lifecycle-viewmodel-savedstate-android-2.9.4.aar",
+          "sha256": "079441c43fa3ff8ea7a02df3b12eec483c3e57583f832cfaff663750527c1421",
+          "size": 57514,
+          "variant": "releaseRuntimeElements-published"
+        }
+      },
+      "sha256": "bf64c4c3cf5ad5fe5d6fd0e07787ec68054cc226f9f670e05af5ef9da67c2593"
+    },
+    {
       "coordinate": "androidx.lifecycle:lifecycle-viewmodel-savedstate:2.9.2",
       "present": true,
       "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
@@ -8296,6 +8664,25 @@
         }
       },
       "sha256": "c1785d7133fcfe1169cf4b4f6f1804477c1da6ffd79ad560f4cedbadf16c1e8e"
+    },
+    {
+      "coordinate": "androidx.lifecycle:lifecycle-viewmodel-savedstate:2.9.4",
+      "present": true,
+      "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+      "selected": {
+        "{\"attributes\":{\"com.android.build.api.attributes.BuildTypeAttr\":\"release\",\"org.gradle.category\":\"library\",\"org.gradle.usage\":\"java-runtime\",\"org.jetbrains.kotlin.platform.type\":\"androidJvm\"},\"category\":\"\"}": {
+          "attributes": {
+            "org.gradle.category": "library",
+            "org.gradle.jvm.environment": "android",
+            "org.gradle.usage": "java-runtime",
+            "org.jetbrains.kotlin.platform.type": "androidJvm"
+          },
+          "available_at": "androidx.lifecycle:lifecycle-viewmodel-savedstate-android:2.9.4",
+          "module_sha256": "bf64c4c3cf5ad5fe5d6fd0e07787ec68054cc226f9f670e05af5ef9da67c2593",
+          "variant": "releaseRuntimeElements-published"
+        }
+      },
+      "sha256": "4389cca0a9a801a71effaeb88f89f0a03d99c22be093c539a9c0f9c396295416"
     },
     {
       "coordinate": "androidx.lifecycle:lifecycle-viewmodel:2.9.0",
@@ -8334,6 +8721,25 @@
         }
       },
       "sha256": "b814fc0293df1ea37e19f206ad183703ff9bb254dd6daaef5e5e7d1f857fe18c"
+    },
+    {
+      "coordinate": "androidx.lifecycle:lifecycle-viewmodel:2.9.4",
+      "present": true,
+      "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+      "selected": {
+        "{\"attributes\":{\"com.android.build.api.attributes.BuildTypeAttr\":\"release\",\"org.gradle.category\":\"library\",\"org.gradle.usage\":\"java-runtime\",\"org.jetbrains.kotlin.platform.type\":\"androidJvm\"},\"category\":\"\"}": {
+          "attributes": {
+            "org.gradle.category": "library",
+            "org.gradle.jvm.environment": "android",
+            "org.gradle.usage": "java-runtime",
+            "org.jetbrains.kotlin.platform.type": "androidJvm"
+          },
+          "available_at": "androidx.lifecycle:lifecycle-viewmodel-android:2.9.4",
+          "module_sha256": "b637acdd8aab5348974661830874a7456bac341f43a0b281827cc6b0fcfc73c1",
+          "variant": "releaseRuntimeElements-published"
+        }
+      },
+      "sha256": "964d69d6b877296e8b79a77bb826ef5fb186aecaa7a1a7ff776fb2250c993006"
     },
     {
       "coordinate": "androidx.loader:loader:1.0.0",
@@ -9660,6 +10066,17 @@
       "selected": {}
     },
     {
+      "coordinate": "com.google.errorprone:error_prone_annotations:2.41.0",
+      "present": false,
+      "repositories": [
+        "https://jitpack.io",
+        "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+        "https://dl.google.com/dl/android/maven2",
+        "https://repo.maven.apache.org/maven2"
+      ],
+      "selected": {}
+    },
+    {
       "coordinate": "com.google.errorprone:error_prone_parent:2.27.0",
       "present": false,
       "repositories": [
@@ -9672,6 +10089,17 @@
     },
     {
       "coordinate": "com.google.errorprone:error_prone_parent:2.28.0",
+      "present": false,
+      "repositories": [
+        "https://jitpack.io",
+        "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+        "https://dl.google.com/dl/android/maven2",
+        "https://repo.maven.apache.org/maven2"
+      ],
+      "selected": {}
+    },
+    {
+      "coordinate": "com.google.errorprone:error_prone_parent:2.41.0",
       "present": false,
       "repositories": [
         "https://jitpack.io",
@@ -10962,6 +11390,27 @@
       "sha256": "e49b8b721ee57da5c6f92d1a8afcc3bc272e25b9431dc256c12aeb6b0321bab1"
     },
     {
+      "coordinate": "org.jetbrains.androidx.lifecycle:lifecycle-common:2.9.5",
+      "present": true,
+      "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+      "selected": {
+        "{\"attributes\":{\"com.android.build.api.attributes.BuildTypeAttr\":\"release\",\"org.gradle.category\":\"library\",\"org.gradle.usage\":\"java-runtime\",\"org.jetbrains.kotlin.platform.type\":\"androidJvm\"},\"category\":\"\"}": {
+          "attributes": {
+            "org.gradle.category": "library",
+            "org.gradle.jvm.environment": "standard-jvm",
+            "org.gradle.libraryelements": "jar",
+            "org.gradle.usage": "java-runtime",
+            "org.jetbrains.kotlin.platform.type": "jvm"
+          },
+          "file": "",
+          "sha256": "",
+          "size": null,
+          "variant": "jvmRuntimeElements-published"
+        }
+      },
+      "sha256": "1525fbe1eec1ecab1ac8973c99371694df03a3a8147836f998b96fd0588a93ff"
+    },
+    {
       "coordinate": "org.jetbrains.androidx.lifecycle:lifecycle-runtime-compose:2.8.3",
       "present": true,
       "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
@@ -11018,6 +11467,26 @@
         }
       },
       "sha256": "d060eb82512f1dd0846dc25a6e3be8479cbbb88ed76ee5b828e95dcd35c7e91f"
+    },
+    {
+      "coordinate": "org.jetbrains.androidx.lifecycle:lifecycle-runtime:2.9.5",
+      "present": true,
+      "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+      "selected": {
+        "{\"attributes\":{\"com.android.build.api.attributes.BuildTypeAttr\":\"release\",\"org.gradle.category\":\"library\",\"org.gradle.usage\":\"java-runtime\",\"org.jetbrains.kotlin.platform.type\":\"androidJvm\"},\"category\":\"\"}": {
+          "attributes": {
+            "org.gradle.category": "library",
+            "org.gradle.jvm.environment": "android",
+            "org.gradle.usage": "java-runtime",
+            "org.jetbrains.kotlin.platform.type": "androidJvm"
+          },
+          "file": "",
+          "sha256": "",
+          "size": null,
+          "variant": "releaseRuntimeElements-published"
+        }
+      },
+      "sha256": "d4db6e5057e6afa0156e49b5f15dcd248bb488afcdf772bc7f804c12348381be"
     },
     {
       "coordinate": "org.jetbrains.androidx.lifecycle:lifecycle-viewmodel:2.8.3",
@@ -11155,6 +11624,27 @@
         }
       },
       "sha256": "a9495e4dad889545536199d2e93ec352f65993050a54f74f46232fd9fdf298ab"
+    },
+    {
+      "coordinate": "org.jetbrains.compose.annotation-internal:annotation:1.8.0",
+      "present": true,
+      "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+      "selected": {
+        "{\"attributes\":{\"com.android.build.api.attributes.BuildTypeAttr\":\"release\",\"org.gradle.category\":\"library\",\"org.gradle.usage\":\"java-runtime\",\"org.jetbrains.kotlin.platform.type\":\"androidJvm\"},\"category\":\"\"}": {
+          "attributes": {
+            "org.gradle.category": "library",
+            "org.gradle.jvm.environment": "standard-jvm",
+            "org.gradle.libraryelements": "jar",
+            "org.gradle.usage": "java-runtime",
+            "org.jetbrains.kotlin.platform.type": "jvm"
+          },
+          "file": "",
+          "sha256": "",
+          "size": null,
+          "variant": "jvmRuntimeElements-published"
+        }
+      },
+      "sha256": "255c95787f04eda59a8078eb0b36ee0ffbf14c139ca83f702d27e457cb41a776"
     },
     {
       "coordinate": "org.jetbrains.compose.collection-internal:collection:1.7.0",
@@ -11468,6 +11958,23 @@
         }
       },
       "sha256": "3ffdb451aa2d314fe7263782d37eabddcf8b941bcb940fe3192ac01a62b57f7b"
+    },
+    {
+      "coordinate": "org.jetbrains.kotlin:kotlin-stdlib-common:2.3.21",
+      "present": true,
+      "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+      "selected": {
+        "{\"attributes\":{\"com.android.build.api.attributes.BuildTypeAttr\":\"release\",\"org.gradle.category\":\"library\",\"org.gradle.usage\":\"java-runtime\",\"org.jetbrains.kotlin.platform.type\":\"androidJvm\"},\"category\":\"\"}": {
+          "attributes": {
+            "org.gradle.category": "library"
+          },
+          "file": "",
+          "sha256": "",
+          "size": null,
+          "variant": "stdlibCommonElements"
+        }
+      },
+      "sha256": "6ad2f57891a54d96a6922112f758df957ce1ab8a3d5a57215cb74fa3e105e255"
     },
     {
       "coordinate": "org.jetbrains.kotlin:kotlin-stdlib-jdk7:1.9.24",
@@ -12929,6 +13436,11 @@
       "sha256": "db59052e89d13b79464b04bd1f874d797f1d97d83f4937f669a53e1f68a80237"
     },
     {
+      "coordinate": "androidx.emoji2:emoji2-views-helper:1.4.0",
+      "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+      "sha256": "e9b7f90b4d7c4a94bb56f76ee7e2bbe78dbaa3b18deb46858b8693fcee2d714b"
+    },
+    {
       "coordinate": "androidx.emoji2:emoji2:1.2.0",
       "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
       "sha256": "faf5955d2c9b09bba92e51569f2b928419ded05b5c9649c0453c925c7da62360"
@@ -12999,6 +13511,11 @@
       "sha256": "512bc9d7d9878f686b817f3376cfc2a0df69b421358ec57f1eb1613dc059434e"
     },
     {
+      "coordinate": "androidx.lifecycle:lifecycle-common-java8:2.9.4",
+      "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+      "sha256": "f7a0077f2b20312c30ea74c9fe77626fbe2ad09bb48922851cde20bcd1a33266"
+    },
+    {
       "coordinate": "androidx.lifecycle:lifecycle-common-jvm:2.9.0",
       "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
       "sha256": "54beadc62da90fbe038dc30ead0605522b3697b61d91f76e4969b60202483cc1"
@@ -13007,6 +13524,11 @@
       "coordinate": "androidx.lifecycle:lifecycle-common-jvm:2.9.2",
       "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
       "sha256": "8d0dcab36497c34ab4f46dc79be7025ac40359d0d42bf48bd69a9a6ba1734272"
+    },
+    {
+      "coordinate": "androidx.lifecycle:lifecycle-common-jvm:2.9.4",
+      "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+      "sha256": "31735e9953aaeeab4e07fcffa4c6ab3519f90b331c4b1da8173df911607d3906"
     },
     {
       "coordinate": "androidx.lifecycle:lifecycle-common:2.9.0",
@@ -13019,9 +13541,19 @@
       "sha256": "6cb922cb115ce8f61e7df8d1925e2d1d30ef3cfd08d86ed397aeaa737d95f92f"
     },
     {
+      "coordinate": "androidx.lifecycle:lifecycle-common:2.9.4",
+      "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+      "sha256": "0e3a0c8798d26f49238550a3dc4d6bd465d49b82bcb759ca3c463a31600e721c"
+    },
+    {
       "coordinate": "androidx.lifecycle:lifecycle-livedata-core-ktx:2.9.2",
       "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
       "sha256": "d1d1cf0ca68b4ddf5267f5bce0d4a399dae4c3c36c5b3b1cab650faea9a5a18e"
+    },
+    {
+      "coordinate": "androidx.lifecycle:lifecycle-livedata-core-ktx:2.9.4",
+      "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+      "sha256": "ca2073ac46d364107fdf4d832c5b729e610cdc7d12e736d9151b5a5119be80b9"
     },
     {
       "coordinate": "androidx.lifecycle:lifecycle-livedata-core:2.9.2",
@@ -13029,9 +13561,19 @@
       "sha256": "e1c299fdf5a39dba555fa6778519cc9d0017aec19fc1560a8cab02ab3ae612c5"
     },
     {
+      "coordinate": "androidx.lifecycle:lifecycle-livedata-core:2.9.4",
+      "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+      "sha256": "cec1161148e3f6c4b7d513aa989729e84a8ee9471f0c47c03478b3fb3c49ea21"
+    },
+    {
       "coordinate": "androidx.lifecycle:lifecycle-livedata:2.9.2",
       "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
       "sha256": "06bfc01f705f4b0f9a3b10d45d2303f3f57efa034edfbb911bab800892bad8fb"
+    },
+    {
+      "coordinate": "androidx.lifecycle:lifecycle-livedata:2.9.4",
+      "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+      "sha256": "24f8b944549912ab683aa70e61d32b5e1aa83c2f1f9d42f09e8eda3237760ab1"
     },
     {
       "coordinate": "androidx.lifecycle:lifecycle-process:2.9.0",
@@ -13044,6 +13586,11 @@
       "sha256": "434cb905ea9c1d7928c872a85dd7647e887459f758a3e98f2281315eef1fd329"
     },
     {
+      "coordinate": "androidx.lifecycle:lifecycle-process:2.9.4",
+      "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+      "sha256": "5eac5a0a27138477f40f0aa0e749cd07fbf5580d4a9adc6d2d59db64cac49b10"
+    },
+    {
       "coordinate": "androidx.lifecycle:lifecycle-runtime-android:2.9.0",
       "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
       "sha256": "5db05802cf540514dcc2ea581a4f67f996546cba568d9bb14bf273b29cd0233c"
@@ -13052,6 +13599,11 @@
       "coordinate": "androidx.lifecycle:lifecycle-runtime-android:2.9.2",
       "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
       "sha256": "223a0ab21c62e9210143349914859b87ed77d59bb40bd939ff005fffc5d36123"
+    },
+    {
+      "coordinate": "androidx.lifecycle:lifecycle-runtime-android:2.9.4",
+      "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+      "sha256": "271e54009fdf3a2cd5ab414e8a09e6af4251b63d484a42c530ab868974a5ea1f"
     },
     {
       "coordinate": "androidx.lifecycle:lifecycle-runtime-compose-android:2.9.0",
@@ -13089,9 +13641,19 @@
       "sha256": "8933e518b55ea81c16bb1f5f627aa7172e55a4246681f58cd94ef1d7f9f557b6"
     },
     {
+      "coordinate": "androidx.lifecycle:lifecycle-runtime-ktx-android:2.9.4",
+      "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+      "sha256": "78aace79fbced8eb8c17e0b02b2d55be9906fbdda053e6a617ee6e595fcace14"
+    },
+    {
       "coordinate": "androidx.lifecycle:lifecycle-runtime-ktx:2.9.2",
       "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
       "sha256": "77f8b950584c2e200ad6150d46b2caf02aaeec266ebf5ef65e7ce5d1a6be1507"
+    },
+    {
+      "coordinate": "androidx.lifecycle:lifecycle-runtime-ktx:2.9.4",
+      "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+      "sha256": "0af68ccd282a3f98d832f391b6655098d476f19d91f40f909d3c695814a11cab"
     },
     {
       "coordinate": "androidx.lifecycle:lifecycle-runtime:2.9.0",
@@ -13104,9 +13666,19 @@
       "sha256": "0bb586c7e6abc3df30d179ea9fbdae867444c279a817a2101c0cc943f92cefdc"
     },
     {
+      "coordinate": "androidx.lifecycle:lifecycle-runtime:2.9.4",
+      "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+      "sha256": "d617a519ddb36a308213f5b9af99163b0a3a3739ce0381b6c8d0fa6814613a08"
+    },
+    {
       "coordinate": "androidx.lifecycle:lifecycle-service:2.9.2",
       "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
       "sha256": "d4656ad648995155305bf91bf73ca947723787d02b9c9e8b10b810871c370165"
+    },
+    {
+      "coordinate": "androidx.lifecycle:lifecycle-service:2.9.4",
+      "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+      "sha256": "94e595483076d88e6acee7cd1ba1e165d9b6aa9ff0dd54db8119d81f93342f6a"
     },
     {
       "coordinate": "androidx.lifecycle:lifecycle-viewmodel-android:2.9.0",
@@ -13119,6 +13691,11 @@
       "sha256": "d5de841c6188b1bee81010ddeea8b667fd458620a06d591adf4092fcea5bbdb8"
     },
     {
+      "coordinate": "androidx.lifecycle:lifecycle-viewmodel-android:2.9.4",
+      "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+      "sha256": "9660b5a2d80ffe0f0e5b4f993b581d15972a8c14aae51784b6097bc97be0379e"
+    },
+    {
       "coordinate": "androidx.lifecycle:lifecycle-viewmodel-compose-android:2.9.0",
       "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
       "sha256": "f4b04cb11e1a921c09ea6739d4a80ce1529898434770772844c67d999d8b5dfc"
@@ -13127,6 +13704,11 @@
       "coordinate": "androidx.lifecycle:lifecycle-viewmodel-compose-android:2.9.2",
       "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
       "sha256": "a2bea5d7e5f9153d3498737c12eaa709dcc7d1064525571a0c2826803402a2bd"
+    },
+    {
+      "coordinate": "androidx.lifecycle:lifecycle-viewmodel-compose-android:2.9.4",
+      "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+      "sha256": "b3640e3af379113aa2b4bff9403be9102ae989e8c87dae04711679bf0e8d7568"
     },
     {
       "coordinate": "androidx.lifecycle:lifecycle-viewmodel-compose:2.9.0",
@@ -13139,9 +13721,19 @@
       "sha256": "51f031993ec10b6def0b9dba72ae038910575de6e2764e3585044d7ce0301d3d"
     },
     {
+      "coordinate": "androidx.lifecycle:lifecycle-viewmodel-compose:2.9.4",
+      "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+      "sha256": "88903aa2f881fc75beb1f05480edb0d759d6d0b1bacb5f788e0f13161305dc79"
+    },
+    {
       "coordinate": "androidx.lifecycle:lifecycle-viewmodel-ktx:2.9.2",
       "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
       "sha256": "915cd843dd10bd3d5a3e0acd510f7db5937ff14f681dbe86ade3e304e4683065"
+    },
+    {
+      "coordinate": "androidx.lifecycle:lifecycle-viewmodel-ktx:2.9.4",
+      "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+      "sha256": "0ccd0e9d361ad69b6a7253ab4ed2124a3bd4fbf9b338e36c1431b3c5ee7bc794"
     },
     {
       "coordinate": "androidx.lifecycle:lifecycle-viewmodel-savedstate-android:2.9.2",
@@ -13149,9 +13741,19 @@
       "sha256": "105ca80124dea942afc355bcba841d311b0ce00cad64b87ce65729f7c2480c4f"
     },
     {
+      "coordinate": "androidx.lifecycle:lifecycle-viewmodel-savedstate-android:2.9.4",
+      "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+      "sha256": "34ab8491e6b631123ce5f7f0ae06dfa238c211dcf3e71033ed61656f9d47718c"
+    },
+    {
       "coordinate": "androidx.lifecycle:lifecycle-viewmodel-savedstate:2.9.2",
       "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
       "sha256": "f27a3a48f26351bd2de2912aee3f736ab26e7c37d78f87f3f55475f2988720a7"
+    },
+    {
+      "coordinate": "androidx.lifecycle:lifecycle-viewmodel-savedstate:2.9.4",
+      "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+      "sha256": "6912b55c745c579ec6fcbeb0065d5a17d8b5f06dd0a58788037d41e40db50202"
     },
     {
       "coordinate": "androidx.lifecycle:lifecycle-viewmodel:2.9.0",
@@ -13162,6 +13764,11 @@
       "coordinate": "androidx.lifecycle:lifecycle-viewmodel:2.9.2",
       "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
       "sha256": "aac150544109b5642839ea39bb63fb7b907a8d22b7c17116983ed8a5a234ba7c"
+    },
+    {
+      "coordinate": "androidx.lifecycle:lifecycle-viewmodel:2.9.4",
+      "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+      "sha256": "054db6f92d9230103b3aca8b0dabcc0d63de26e440ff98eb5b19a2555d3eb037"
     },
     {
       "coordinate": "androidx.loader:loader:1.0.0",
@@ -13569,6 +14176,11 @@
       "sha256": "0ce909f13a568148476e5ee200f380f98c75ba08971aaf15db295eb77598ef3a"
     },
     {
+      "coordinate": "com.google.errorprone:error_prone_annotations:2.41.0",
+      "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+      "sha256": "a151df1e2e0b48618d8b06a180748a29b3abb39b1b2396f6a1c879a727488c6e"
+    },
+    {
       "coordinate": "com.google.errorprone:error_prone_parent:2.27.0",
       "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
       "sha256": "fa81829d049559df6927f9c9a6fd6bbd09f8b50e6d4736ae72c8300b6c3d7654"
@@ -13577,6 +14189,11 @@
       "coordinate": "com.google.errorprone:error_prone_parent:2.28.0",
       "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
       "sha256": "accefdbb5416cef5fcd2ddc37db4f1fcb34a2193cc1a55dfe5970a131b3e7683"
+    },
+    {
+      "coordinate": "com.google.errorprone:error_prone_parent:2.41.0",
+      "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+      "sha256": "c538388d760a5c1c98dcf06f6ed3cfe5f11a651827db5cbd2ed8288c795cad42"
     },
     {
       "coordinate": "com.google.errorprone:javac-shaded:9-dev-r4023-3",
@@ -14009,6 +14626,11 @@
       "sha256": "e7616ac7395a53bbf7e949ce852ed1af4073939f8dc21c58f4eff599e01690c6"
     },
     {
+      "coordinate": "org.jetbrains.androidx.lifecycle:lifecycle-common:2.9.5",
+      "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+      "sha256": "104cc8808bcc835376820c9dd4687928d04580fa1590b0d31eaa910d14c4282c"
+    },
+    {
       "coordinate": "org.jetbrains.androidx.lifecycle:lifecycle-runtime-compose:2.8.3",
       "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
       "sha256": "eab07365ead406efd60251f9d236897d29053a39d06773af91d8c074c1930496"
@@ -14022,6 +14644,11 @@
       "coordinate": "org.jetbrains.androidx.lifecycle:lifecycle-runtime:2.8.3",
       "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
       "sha256": "69fce149dc92d86b30564e1901d6433505a2ffd013203c448fb14d4140502651"
+    },
+    {
+      "coordinate": "org.jetbrains.androidx.lifecycle:lifecycle-runtime:2.9.5",
+      "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+      "sha256": "440da125c7681c6e2d6e298a30a290d7cc5f408a34a4923cdc2e8c328e4be490"
     },
     {
       "coordinate": "org.jetbrains.androidx.lifecycle:lifecycle-viewmodel:2.8.3",
@@ -14057,6 +14684,11 @@
       "coordinate": "org.jetbrains.compose.annotation-internal:annotation:1.7.0",
       "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
       "sha256": "d2815531edf8a25e0612c62cbb06793d31de911740ca2f11dcbce097a9f55984"
+    },
+    {
+      "coordinate": "org.jetbrains.compose.annotation-internal:annotation:1.8.0",
+      "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+      "sha256": "81f0bcf26656262b6a7d52a9f707f48892022fcf0ee3cf585bb5c2c7e1c9e50b"
     },
     {
       "coordinate": "org.jetbrains.compose.collection-internal:collection:1.7.0",
@@ -14147,6 +14779,11 @@
       "coordinate": "org.jetbrains.kotlin:kotlin-stdlib-common:2.2.21",
       "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
       "sha256": "618dc3acc77345acadc30c0deef8a5a0e603f8eef3af42e576f058a1754c2c7c"
+    },
+    {
+      "coordinate": "org.jetbrains.kotlin:kotlin-stdlib-common:2.3.21",
+      "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+      "sha256": "de4cff379db628537daf6d1a61f02a20bf185480f120cab4214fee3dc333a3e8"
     },
     {
       "coordinate": "org.jetbrains.kotlin:kotlin-stdlib-jdk7:1.9.24",

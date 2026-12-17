@@ -81,8 +81,12 @@
       "name": "terminal-emulator",
       "namespace": "com.termux.terminal",
       "kind": "android-library",
-      "source_roots": ["terminal-emulator/src/main/java"],
-      "java_source_roots": ["terminal-emulator/src/main/java"],
+      "source_roots": [
+        "terminal-emulator/src/main/java"
+      ],
+      "java_source_roots": [
+        "terminal-emulator/src/main/java"
+      ],
       "resource_roots": [],
       "manifest": "terminal-emulator/src/main/AndroidManifest.xml",
       "dependencies": [],
@@ -94,11 +98,19 @@
       "name": "terminal-view",
       "namespace": "com.termux.view",
       "kind": "android-library",
-      "source_roots": ["terminal-view/src/main/java"],
-      "java_source_roots": ["terminal-view/src/main/java"],
-      "resource_roots": ["terminal-view/src/main/res"],
+      "source_roots": [
+        "terminal-view/src/main/java"
+      ],
+      "java_source_roots": [
+        "terminal-view/src/main/java"
+      ],
+      "resource_roots": [
+        "terminal-view/src/main/res"
+      ],
       "manifest": "terminal-view/src/main/AndroidManifest.xml",
-      "dependencies": ["terminal-emulator"],
+      "dependencies": [
+        "terminal-emulator"
+      ],
       "jvm_target": "17",
       "resource_compilation": true,
       "bytecode_transform": "none"
@@ -107,20 +119,47 @@
       "name": "app",
       "namespace": "com.aicode",
       "kind": "android-application",
-      "source_roots": ["app/src/main/java"],
-      "java_source_roots": ["app/src/main/java"],
-      "resource_roots": ["app/src/main/res", "app/src/beta/res"],
+      "source_roots": [
+        "app/src/main/java"
+      ],
+      "java_source_roots": [
+        "app/src/main/java"
+      ],
+      "resource_roots": [
+        "app/src/main/res",
+        "app/src/beta/res"
+      ],
       "manifest": "app/src/main/AndroidManifest.xml",
-      "dependencies": ["terminal-view", "terminal-emulator"],
+      "dependencies": [
+        "terminal-view",
+        "terminal-emulator"
+      ],
       "jvm_target": "17",
       "compose": true,
       "serialization": true,
-      "ksp_processors": ["androidx.room:room-compiler:2.7.1", "com.google.dagger:hilt-compiler:2.56.1"],
-      "ksp_options": {"room.schemaLocation": "app/schemas"},
+      "ksp_processors": [
+        "androidx.room:room-compiler:2.7.1",
+        "com.google.dagger:hilt-compiler:2.56.1"
+      ],
+      "ksp_options": {
+        "room.schemaLocation": "app/schemas"
+      },
       "room_schema_root": "app/schemas",
-      "java_resource_roots": ["app/src/main/java"],
-      "r8": {"enabled": true, "version": "8.13.19", "rules": ["app/proguard-rules.pro"], "mapping_required": true},
-      "desugaring": {"enabled": true, "configuration": "com.android.tools:desugar_jdk_libs:2.1.5"}
+      "java_resource_roots": [
+        "app/src/main/java"
+      ],
+      "r8": {
+        "enabled": true,
+        "version": "8.13.19",
+        "rules": [
+          "app/proguard-rules.pro"
+        ],
+        "mapping_required": true
+      },
+      "desugaring": {
+        "enabled": true,
+        "configuration": "com.android.tools:desugar_jdk_libs:2.1.5"
+      }
     }
   ],
   "hilt": {
@@ -131,7 +170,11 @@
     "processor_round": "ksp-then-javac",
     "asm_transform": true,
     "asm_validated": true,
-    "processors": ["com.google.dagger:hilt-compiler:2.56.1", "com.google.dagger:dagger-compiler:2.56.1", "androidx.room:room-compiler:2.7.1"],
+    "processors": [
+      "com.google.dagger:hilt-compiler:2.56.1",
+      "com.google.dagger:dagger-compiler:2.56.1",
+      "androidx.room:room-compiler:2.7.1"
+    ],
     "processor_options": {
       "dagger.fastInit": "enabled",
       "dagger.hilt.android.internal.disableAndroidSuperclassValidation": "true",
@@ -145,7 +188,9 @@
     "validated": true,
     "mapping_required": true,
     "resource_shrinking": true,
-    "rules": ["app/proguard-rules.pro"]
+    "rules": [
+      "app/proguard-rules.pro"
+    ]
   },
   "dex": {
     "mode": "d8",
@@ -223,28 +268,48 @@
   },
   "testing": {
     "packaged_in_release_artifact": false,
-    "unit_test_sources": ["app/src/test/java"],
+    "unit_test_sources": [
+      "app/src/test/java"
+    ],
     "test_dependencies": [
-      "junit:junit:4.13.2", "androidx.room:room-testing:2.7.1", "org.robolectric:robolectric:4.15.1",
-      "androidx.test:core-ktx:1.6.1", "androidx.test.ext:junit:1.1.5",
-      "org.jetbrains.kotlinx:kotlinx-coroutines-test:1.10.2", "io.mockk:mockk:1.14.11"
+      "junit:junit:4.13.2",
+      "androidx.room:room-testing:2.7.1",
+      "org.robolectric:robolectric:4.15.1",
+      "androidx.test:core-ktx:1.6.1",
+      "androidx.test.ext:junit:1.1.5",
+      "org.jetbrains.kotlinx:kotlinx-coroutines-test:1.10.2",
+      "io.mockk:mockk:1.14.11"
     ],
     "migration_script": "scripts/check_migrations.py",
     "migration_assets": "app/src/main/assets/migrations"
   },
   "package_inputs": {
-    "asset_roots": ["app/src/main/assets", "app/src/_armAssets"],
+    "asset_roots": [
+      "app/src/main/assets",
+      "app/src/_armAssets"
+    ],
     "documentation_root": "docs-site/docs",
     "documentation_output": "assets/docs",
-    "jni_roots": ["app/src/_armJniLibs/arm64-v8a"],
+    "jni_roots": [
+      "app/src/_armJniLibs/arm64-v8a"
+    ],
     "native_libraries_are_opaque_inputs": true,
     "use_legacy_native_packaging": true,
     "strip_native_libraries": false,
     "resource_excludes": [
-      "META-INF/AL2.0", "META-INF/LGPL2.1", "META-INF/DEPENDENCIES", "META-INF/LICENSE",
-      "META-INF/LICENSE.txt", "META-INF/license.txt", "META-INF/NOTICE", "META-INF/NOTICE.txt",
-      "META-INF/notice.txt", "META-INF/INDEX.LIST", "sshj.properties",
-      "kotlin-tooling-metadata.json", "DebugProbesKt.bin",
+      "META-INF/AL2.0",
+      "META-INF/LGPL2.1",
+      "META-INF/DEPENDENCIES",
+      "META-INF/LICENSE",
+      "META-INF/LICENSE.txt",
+      "META-INF/license.txt",
+      "META-INF/NOTICE",
+      "META-INF/NOTICE.txt",
+      "META-INF/notice.txt",
+      "META-INF/INDEX.LIST",
+      "sshj.properties",
+      "kotlin-tooling-metadata.json",
+      "DebugProbesKt.bin",
       "META-INF/versions/9/OSGI-INF/MANIFEST.MF"
     ]
   },
@@ -273,20 +338,20 @@
   "dependency_lock": {
     "path": "aicode_beta_deps.lock.json",
     "format": 2,
-    "sha256": "72e2f45cb87d25a5142b888b787188780c651643e789503fbb4551e14b92481b",
+    "sha256": "bdec7b093bf5a38357dadbe21368753e528db13ddadcf2e229f87923aa464af8",
     "validated": true,
     "offline_replay_verified": true,
     "roots": 60,
     "gradle_declared_roots": 51,
     "gradle_root_diff": 0,
-    "poms": 408,
-    "modules": 408,
-    "module_present": 267,
-    "module_absent": 141,
+    "poms": 434,
+    "modules": 434,
+    "module_present": 291,
+    "module_absent": 143,
     "artifacts": 207,
     "jars": 108,
     "aars": 99,
-    "available_at_selections": 73,
+    "available_at_selections": 79,
     "unresolved": []
   }
 }
