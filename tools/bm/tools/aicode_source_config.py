@@ -220,6 +220,7 @@ def validate_source_inputs(root: str | Path, config: dict) -> dict[str, object]:
         "scripts/check_migrations.py",
         "app/proguard-rules.pro",
         "gradle/wrapper/gradle-wrapper.properties",
+        "tools/bm/tools/BmManifestMerger.java",
     ]
     paths = []
     for relative in expected_files:
