@@ -37,6 +37,24 @@ class LockedDependencies:
                 if artifact.coordinate.type == "aar" and artifact.aar_root is not None]
 
     @property
+    def consumer_proguard_rules(self) -> list[Path]:
+        paths = []
+        seen = set()
+        for artifact in self.runtime.artifacts:
+            if artifact.coordinate.type != "aar":
+                continue
+            for raw in getattr(artifact, "metadata_paths", ()):
+                path = Path(raw)
+                if path.name not in {"proguard.txt", "consumer-rules.pro"}:
+                    continue
+                resolved = path.resolve()
+                if resolved in seen:
+                    continue
+                seen.add(resolved)
+                paths.append(resolved)
+        return paths
+
+    @property
     def processor_classpath(self) -> list[Path]:
         return [artifact.path for artifact in self.processor.artifacts]
 

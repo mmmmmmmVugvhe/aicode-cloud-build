@@ -122,6 +122,15 @@ def _tree_manifest(root: Path) -> dict[str, str]:
     return result
 
 
+def _kotlin_backend_threads() -> str:
+    override = os.environ.get("BM_COMPILER_THREADS")
+    if override is not None:
+        if not override.isdigit() or int(override) < 1:
+            raise SourceCompileError("BM_COMPILER_THREADS must be a positive integer")
+        return override
+    return str(max(1, min(8, os.cpu_count() or 1)))
+
+
 def _invoke_kotlin(command: Sequence[str], args: Sequence[str], *, cwd: Path,
                    daemon_workdir: Path, use_daemon: bool) -> tuple[int, str, str]:
     entries = list(map(str, command))
@@ -256,9 +265,11 @@ def compile_android_module(*, name: str, kotlin_roots: Sequence[str | Path],
 
     kotlin_manifest = _file_manifest(kotlin_sources)
     java_manifest = _file_manifest([*java_sources, *generated_java_sources])
+    backend_threads = _kotlin_backend_threads() if kotlin_sources else ""
     environment_options = {
         "module": name,
         "jvm_target": jvm_target,
+        "backend_threads": backend_threads,
         "plugins": plugins,
         "compiler_inputs": [str(path) for path in compiler_paths],
         "compiler_binaries": [str(path) for path in compiler_binaries],
@@ -297,6 +308,7 @@ def compile_android_module(*, name: str, kotlin_roots: Sequence[str | Path],
                 "-classpath", os.pathsep.join(map(str, [*dependencies, staging])),
                 "-d", str(staging),
                 "-jvm-target", jvm_target,
+                "-Xbackend-threads=" + backend_threads,
                 "-no-stdlib", "-no-reflect",
                 *plugins,
             ]

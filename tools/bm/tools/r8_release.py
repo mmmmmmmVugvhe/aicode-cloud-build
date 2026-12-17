@@ -92,13 +92,14 @@ class Toolchain:
 
 
 class ReleaseRequest:
-    def __init__(self, *, program_inputs, output_dir, rules=(), config_path=DEFAULT_CONFIG,
+    def __init__(self, *, program_inputs, output_dir, rules=(), extra_rules=(), config_path=DEFAULT_CONFIG,
                  project_root=DEFAULT_PROJECT_ROOT, android_jar=None, jdk_home=None, r8_jar=None,
                  d8_jar=None, desugar_library_jar=None, desugar_configuration_jar=None,
                  resources_apk=None, force: bool = False, failure_dir=None):
         self.program_inputs = tuple(program_inputs)
         self.output_dir = Path(output_dir)
         self.rules = tuple(rules)
+        self.extra_rules = tuple(extra_rules)
         self.config_path = Path(config_path)
         self.project_root = Path(project_root)
         self.android_jar = android_jar
@@ -309,6 +310,15 @@ def probe_tool_versions(toolchain: Toolchain) -> dict:
         "desugar_jdk_libs_version": "2.1.5",
         "desugar_json_sha256": hashlib.sha256(payload).hexdigest(),
     }
+
+
+def _compiler_thread_count() -> str:
+    override = os.environ.get("BM_COMPILER_THREADS")
+    if override is not None:
+        if not override.isdigit() or int(override) < 1:
+            raise ReleaseError("BM_COMPILER_THREADS must be a positive integer", stage="config")
+        return override
+    return str(max(1, min(8, os.cpu_count() or 1)))
 
 
 def resolve_rules(config: dict, project_root=DEFAULT_PROJECT_ROOT, rules=None) -> list[Path]:
@@ -842,6 +852,10 @@ def release(request: ReleaseRequest) -> dict:
                                    desugar_configuration_jar=request.desugar_configuration_jar)
         config = toolchain.config
         rules = resolve_rules(config, request.project_root, request.rules)
+        for raw in request.extra_rules:
+            path = _require_regular_file(Path(raw), "ProGuard rules")
+            if path not in rules:
+                rules.append(path)
         program_inputs = validate_program_inputs(request.program_inputs)
         resources_info = None
         if request.resources_apk is not None:
@@ -951,9 +965,10 @@ def release(request: ReleaseRequest) -> dict:
         r8_out = work / "r8-classes"
         r8_out.mkdir()
         mapping_work = work / "mapping.txt"
+        threads = _compiler_thread_count()
         r8_argv = [
             str(toolchain.java), "-cp", str(toolchain.r8_jar), "com.android.tools.r8.R8",
-            "--release", "--classfile",
+            "--release", "--classfile", "--thread-count", threads,
             "--lib", str(toolchain.android_jar),
             "--lib", str(toolchain.jdk_home),
             "--pg-conf", str(rules_file),
@@ -991,7 +1006,7 @@ def release(request: ReleaseRequest) -> dict:
         dex_work.mkdir()
         d8_argv = [
             str(toolchain.java), "-cp", str(toolchain.d8_jar), "com.android.tools.r8.D8",
-            "--release", "--min-api", str(config["min_sdk"]),
+            "--release", "--thread-count", threads, "--min-api", str(config["min_sdk"]),
             "--lib", str(toolchain.android_jar),
             "--classpath", str(toolchain.desugar_library_jar),
             "--desugared-lib", str(work / "desugar.json"),
@@ -1003,7 +1018,7 @@ def release(request: ReleaseRequest) -> dict:
         desugar_dex_work.mkdir()
         l8_argv = [
             str(toolchain.java), "-cp", str(toolchain.r8_jar), "com.android.tools.r8.L8",
-            "--release", "--min-api", str(config["min_sdk"]),
+            "--release", "--thread-count", threads, "--min-api", str(config["min_sdk"]),
             "--lib", str(toolchain.android_jar),
             "--desugared-lib", str(work / "desugar.json"),
             "--output", str(desugar_dex_work), str(toolchain.desugar_library_jar),
