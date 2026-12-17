@@ -166,6 +166,9 @@ def _local_data_offset(data, e):
 
 # ─────────────────────────── 对齐 ───────────────────────────
 
+PAGE_ALIGNMENT = 16 * 1024
+
+
 def align_zip(src, dst=None, alignment=4):
     """重写 zip 使每个条目数据区 4 字节对齐。
 
@@ -173,8 +176,7 @@ def align_zip(src, dst=None, alignment=4):
     （extra 的格式是 [id:2][len:2][data]，这里用 id=0 的占位块凑长度）。
     中央目录整体后移，最后重写 EOCD。
 
-    与 `zipalign -p 4` 的差异：`-p` 还会把未压缩的 .so 按 4096 对齐（页对齐，
-    为了运行时能直接 mmap）。这里同样照做，否则大 so 的加载会退化。
+    与 `zipalign -P 16 4` 对齐：未压缩的 .so 按 16 KiB 页对齐，其余条目 4 字节对齐。
     """
     src = Path(src)
     dst = Path(dst or src)
@@ -186,8 +188,7 @@ def align_zip(src, dst=None, alignment=4):
         hdr = bytearray(data[e.local_off:doff])
         payload = data[doff:doff + e.csize]
 
-        # 未压缩的 .so 要页对齐（zipalign -p 的行为）
-        want = 4096 if (e.name.endswith(".so") and e.method == 0) else alignment
+        want = PAGE_ALIGNMENT if (e.name.endswith(".so") and e.method == 0) else alignment
 
         nlen, elen = struct.unpack_from("<HH", hdr, 26)
         base_extra = bytes(hdr[30 + nlen:30 + nlen + elen])

@@ -14,6 +14,11 @@ on:
         description: versionName
         required: true
         default: '1.3.86'
+      skip_unit_tests:
+        description: Skip Android unit tests for BM tooling-only iterations
+        required: false
+        default: false
+        type: boolean
       build_mode:
         description: BM build mode
         required: true
@@ -63,6 +68,7 @@ jobs:
           required = [
               'bm.py', 'bm_daemon.java', 'phone_limits.py', 'dependencies.py',
               'bmsign.py', 'verify_sig.py', 'aicode_beta_sources.json',
+              'tools/BmManifestMerger.java',
           ]
           required += [path.name for path in root.glob('*.lock.json')]
           missing = [name for name in required if not (root / name).is_file()]
@@ -106,10 +112,10 @@ jobs:
           set +o pipefail
           yes | "$sdkmanager" --licenses >/dev/null
           set -o pipefail
-          "$sdkmanager" 'platforms;android-36' 'build-tools;35.0.0' 'platform-tools' 'emulator' \
-            'system-images;android-35;google_apis;arm64-v8a'
+          "$sdkmanager" 'platforms;android-36' 'build-tools;35.0.0' 'platform-tools'
 
       - name: Set up Gradle for independent tests
+        if: ${{ !inputs.skip_unit_tests }}
         uses: gradle/actions/setup-gradle@v4
 
       - name: Restore BM dependency cache
@@ -142,6 +148,7 @@ jobs:
         run: python3 scripts/check_migrations.py
 
       - name: Run independent unit tests
+        if: ${{ !inputs.skip_unit_tests }}
         shell: bash
         env:
           JAVA_TOOL_OPTIONS: >-
