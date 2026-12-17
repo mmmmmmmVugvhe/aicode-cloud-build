@@ -15,6 +15,7 @@ on:
     branches:
       - 'cloud/**'
       - '!cloud/beta/**'
+      - '!cloud/bm/**'
 
 permissions:
   contents: read

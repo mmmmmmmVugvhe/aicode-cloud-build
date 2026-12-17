@@ -88,8 +88,12 @@ jobs:
       - name: Install BM Python dependency
         run: python3 -m pip install --requirement tools/bm/cloud-requirements.txt
 
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
+      - name: Validate preinstalled Android SDK
+        shell: bash
+        run: |
+          set -euo pipefail
+          : "${ANDROID_HOME:?ANDROID_HOME is required}"
+          sdkmanager --version
 
       - name: Install Android build inputs
         shell: bash
