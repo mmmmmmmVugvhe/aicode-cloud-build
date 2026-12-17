@@ -3,6 +3,7 @@
 from collections import deque
 from dataclasses import dataclass
 import hashlib
+import http.client
 import json
 import os
 from pathlib import Path, PurePosixPath
@@ -890,15 +891,18 @@ class Resolver:
                 raise _NetworkFailure(str(exc)) from exc
         url = repository.rstrip("/") + "/" + urllib.parse.quote(relative_path, safe="/-._")
         request = urllib.request.Request(url, headers={"User-Agent": "BM-Maven-Resolver/1"})
-        try:
-            with urllib.request.urlopen(request, timeout=self.timeout) as response:
-                return response.read()
-        except urllib.error.HTTPError as exc:
-            if exc.code in (404, 410):
-                raise _NotFound() from exc
-            raise _NetworkFailure(f"HTTP {exc.code}") from exc
-        except (urllib.error.URLError, TimeoutError, OSError) as exc:
-            raise _NetworkFailure(str(exc)) from exc
+        for attempt in range(3):
+            try:
+                with urllib.request.urlopen(request, timeout=self.timeout) as response:
+                    return response.read()
+            except urllib.error.HTTPError as exc:
+                if exc.code in (404, 410):
+                    raise _NotFound() from exc
+                if attempt == 2:
+                    raise _NetworkFailure(f"HTTP {exc.code}") from exc
+            except (http.client.HTTPException, urllib.error.URLError, TimeoutError, OSError) as exc:
+                if attempt == 2:
+                    raise _NetworkFailure(str(exc)) from exc
 
     def _cache_path(self, repository, relative_path):
         repository_id = hashlib.sha256(repository.encode("utf-8")).hexdigest()
