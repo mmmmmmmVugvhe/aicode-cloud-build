@@ -8,6 +8,8 @@ import com.aicode.feature.agent.domain.model.AgentMessage
 import com.aicode.feature.agent.domain.prompt.SystemPromptProvider
 import com.aicode.feature.agent.domain.provider.AIProvider
 import com.aicode.feature.agent.domain.provider.AIResponse
+import com.aicode.feature.agent.domain.provider.AIStreamChunk
+import kotlinx.coroutines.flow.flowOf
 import com.aicode.feature.agent.domain.session.MessagePersistenceUseCase
 import com.aicode.feature.agent.domain.tool.ToolCall
 import com.aicode.feature.settings.data.remote.ModelMetadataService
@@ -17,6 +19,7 @@ import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
+import io.mockk.verify
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.*
@@ -39,7 +42,9 @@ class ContextCompactorTest {
         coEvery { metadata.resolve(any(), any(), any()) } returns ModelMetadata(id = "summary", contextTokens = context)
         coEvery { settings.compactionThresholdPercent() } returns 90
         every { prompts.resolvePrompt(any()) } returns "{{INSTRUCTION}}"
-        coEvery { provider.complete(any(), any(), any(), any()) } returns AIResponse("Concise handoff", stopReason = "stop")
+        every { provider.completeStream(any(), any(), any(), any(), any()) } answers {
+            flowOf(AIStreamChunk.Final(AIResponse("Concise handoff", stopReason = "stop")))
+        }
     }
 
     private fun history(size: Int = 20_000): List<AgentMessage> = listOf(
@@ -172,19 +177,88 @@ class ContextCompactorTest {
     }
 
     @Test
-    fun multipleBlocksFusePreviousSummaryAndRetainLatestGoal() = runTest {
+    fun multipleBlocksSummarizeConcurrentlyThenMergeOnce() = runTest {
         prepare()
-        val requests = mutableListOf<List<AgentMessage>>()
-        coEvery { provider.complete(any(), capture(requests), any(), any()) } returns AIResponse("Concise handoff", stopReason = "stop")
+        val requests = java.util.Collections.synchronizedList(mutableListOf<List<AgentMessage>>())
+        every { provider.completeStream(any(), capture(requests), any(), any(), any()) } answers {
+            flowOf(AIStreamChunk.Final(AIResponse("Concise handoff", stopReason = "stop")))
+        }
         val original = history()
         val result = compactor.compactIfNeeded(original, provider, force = true)
         assertTrue(result.compacted)
-        assertTrue(requests.size > 1)
-        assertTrue((requests[1].single() as AgentMessage.UserMessage).content.contains("<previous-summary>\nConcise handoff"))
+        assertTrue(requests.size > 2)
+        val merge = (requests.last().single() as AgentMessage.UserMessage).content
+        assertTrue(merge.contains("<block-summary index=\"1\">"))
+        assertTrue(merge.contains("Never drop file paths"))
         assertTrue(requests.flatten().all { it is AgentMessage.UserMessage })
         assertSame(original.last(), result.messages.last())
         coVerify { provider.maxOutputTokens = 8_000 }
         coVerify(exactly = requests.size) { records.insert(any()) }
+        coVerify(exactly = 0) { provider.complete(any(), any(), any(), any()) }
+    }
+
+    @Test
+    fun summaryRequestsUseStreamingTransport() = runTest {
+        prepare()
+        val result = compactor.compactIfNeeded(history(), provider, force = true)
+        assertTrue(result.compacted)
+        verify(atLeast = 1) { provider.completeStream(any(), any(), any(), any(), any()) }
+        coVerify(exactly = 0) { provider.complete(any(), any(), any(), any()) }
+    }
+
+    @Test
+    fun truncatedSummarySplitsBlockInsteadOfFailingWholeCompaction() = runTest {
+        prepare()
+        val calls = java.util.concurrent.atomic.AtomicInteger()
+        every { provider.completeStream(any(), any(), any(), any(), any()) } answers {
+            val n = calls.incrementAndGet()
+            if (n == 1) flowOf(AIStreamChunk.Final(AIResponse("partial", stopReason = "length")))
+            else flowOf(AIStreamChunk.Final(AIResponse("segment $n", stopReason = "stop")))
+        }
+        val result = compactor.compactIfNeeded(history(), provider, force = true)
+        assertTrue(result.compacted)
+        assertTrue(calls.get() >= 3)
+        val summary = result.messages.filterIsInstance<AgentMessage.AssistantMessage>().first().content
+        assertTrue(summary.contains("segment"))
+        assertFalse(summary.contains("partial"))
+    }
+
+    @Test
+    fun mergeFailureFallsBackToConcatenatingEveryBlockSummary() = runTest {
+        prepare()
+        every { provider.completeStream(any(), any(), any(), any(), any()) } answers {
+            val text = (secondArg<List<AgentMessage>>().single() as AgentMessage.UserMessage).content
+            if (text.contains("<block-summary index=")) {
+                flowOf(AIStreamChunk.Final(AIResponse("broken", stopReason = "length")))
+            } else {
+                flowOf(AIStreamChunk.Final(AIResponse("block fact", stopReason = "stop")))
+            }
+        }
+        val result = compactor.compactIfNeeded(history(), provider, force = true)
+        assertTrue(result.compacted)
+        val summary = result.messages.filterIsInstance<AgentMessage.AssistantMessage>().first().content
+        assertTrue(summary.contains("[\u5386\u53f2\u5757 1]"))
+        assertTrue(summary.contains("block fact"))
+        assertFalse(summary.contains("broken"))
+    }
+
+    @Test
+    fun codeExtractedFactsSurviveModelSummary() = runTest {
+        prepare()
+        val original = listOf(
+            AgentMessage.UserMessage(id = "old", content = "\u4fee\u6539 ~/workspace/demo/Main.kt \u65f6\u62a5 NullPointerException\uff0c\u53c2\u8003 https://example.com/doc " + "\u6c49".repeat(20_000)),
+            AgentMessage.AssistantMessage(id = "a", content = "", toolCalls = listOf(
+                ToolCall("c", "Bash", mapOf("command" to kotlinx.serialization.json.JsonPrimitive("./gradlew test --tests Demo"))))),
+            AgentMessage.ToolResultMessage(id = "c", toolName = "Bash", result = "HTTP 502 failed"),
+            AgentMessage.UserMessage(id = "goal", content = "continue")
+        )
+        val result = compactor.compactIfNeeded(original, provider, force = true)
+        assertTrue(result.compacted)
+        val summary = result.messages.filterIsInstance<AgentMessage.AssistantMessage>().first().content
+        assertTrue(summary.contains("Main.kt"))
+        assertTrue(summary.contains("./gradlew test --tests Demo"))
+        assertTrue(summary.contains("NullPointerException"))
+        assertTrue(summary.contains("https://example.com/doc"))
     }
 
     @Test
@@ -192,7 +266,7 @@ class ContextCompactorTest {
         prepare()
         val original = history(100)
         assertFalse(compactor.compactIfNeeded(original, provider).compacted)
-        coVerify(exactly = 0) { provider.complete(any(), any(), any(), any()) }
+        verify(exactly = 0) { provider.completeStream(any(), any(), any(), any(), any()) }
         val events = mutableListOf<AgentEvent>()
         compactor.compactIfNeeded(original, provider, currentInputTokens = 99_999, onEvent = { events.add(it) })
         assertTrue(events.any { it is AgentEvent.CompactionStarted })
@@ -208,21 +282,31 @@ class ContextCompactorTest {
             currentInputTokens = 25_000, onEvent = { events.add(it) })
         assertFalse(result.compacted)
         assertTrue(events.none { it is AgentEvent.CompactionStarted })
-        coVerify(exactly = 0) { provider.complete(any(), any(), any(), any()) }
+        verify(exactly = 0) { provider.completeStream(any(), any(), any(), any(), any()) }
     }
 
     @Test
     fun invalidResponsesDoNotCommitAndCountFailedCalls() = runTest {
         prepare()
         for (response in listOf(AIResponse(""), AIResponse("partial", stopReason = "length"), AIResponse("blocked", stopReason = "refusal"))) {
-            coEvery { provider.complete(any(), any(), any(), any()) } returns response
+            every { provider.completeStream(any(), any(), any(), any(), any()) } answers { flowOf(AIStreamChunk.Final(response)) }
             val original = history()
             val result = compactor.compactIfNeeded(original, provider, force = true)
             assertFalse(result.compacted)
             assertSame(original, result.messages)
         }
-        coVerify(exactly = 3) { records.insert(match { it.status == "error" }) }
+        // length 响应会先就地切块重试，最终仍失败才判失败，所以失败记录多于 3 条。
+        coVerify(atLeast = 3) { records.insert(match { it.status == "error" }) }
         coVerify(exactly = 0) { dao.commitCompaction(any(), any(), any(), any(), expectedHistory = any()) }
+    }
+
+    @Test
+    fun outputLimitIsRaisedToReduceTruncationAndRestored() = runTest {
+        prepare()
+        val result = compactor.compactIfNeeded(history(), provider, force = true)
+        assertTrue(result.compacted)
+        coVerify { provider.maxOutputTokens = 8_000 }
+        verify { provider.maxNetworkRetries = any() }
     }
 
     @Test
@@ -232,7 +316,7 @@ class ContextCompactorTest {
         val result = compactor.compactIfNeeded(original, provider, force = true)
         assertFalse(result.compacted)
         assertSame(original, result.messages)
-        coVerify(atMost = 32) { provider.complete(any(), any(), any(), any()) }
+        verify(atMost = 32) { provider.completeStream(any(), any(), any(), any(), any()) }
         coVerify(exactly = 0) { dao.commitCompaction(any(), any(), any(), any(), expectedHistory = any()) }
     }
 
@@ -242,7 +326,7 @@ class ContextCompactorTest {
         coEvery { dao.getCompactionCandidates("session") } returns emptyList()
         val original = history()
         assertSame(original, compactor.compactIfNeeded(original, provider, sessionId = "session", force = true).messages)
-        coVerify(exactly = 0) { provider.complete(any(), any(), any(), any()) }
+        verify(exactly = 0) { provider.completeStream(any(), any(), any(), any(), any()) }
     }
 
     @Test
@@ -279,7 +363,7 @@ class ContextCompactorTest {
         val result = compactor.compactIfNeeded(original, provider, force = true)
         assertFalse(result.compacted)
         assertSame(original, result.messages)
-        coVerify(exactly = 0) { provider.complete(any(), any(), any(), any()) }
+        verify(exactly = 0) { provider.completeStream(any(), any(), any(), any(), any()) }
     }
 
     @Test
@@ -315,7 +399,7 @@ class ContextCompactorTest {
     @Test
     fun cancellationPropagatesAndRecordsFailure() = runTest {
         prepare()
-        coEvery { provider.complete(any(), any(), any(), any()) } throws CancellationException("cancelled")
+        every { provider.completeStream(any(), any(), any(), any(), any()) } throws CancellationException("cancelled")
         try {
             compactor.compactIfNeeded(history(), provider, force = true)
             fail("Cancellation must propagate")
