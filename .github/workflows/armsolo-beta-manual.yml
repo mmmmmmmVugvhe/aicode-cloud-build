@@ -22,14 +22,55 @@ concurrency:
   group: armsolo-beta-${{ github.ref }}
   cancel-in-progress: false
 
+env:
+  VERSION_CODE: ${{ inputs.version_code || '1386' }}
+  VERSION_NAME: ${{ inputs.version_name || '1.3.86' }}
+
 jobs:
+  # 单测与打包各占一台 runner 并行：两个变体的 Kotlin 编译在同一台 2 vCPU 机器上并行会
+  # 互相争抢 CPU 与堆（实测编译段被拖到 25 分钟、总时长 46 分钟），分开后各自独占整机。
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Check migration versions
+        run: python3 scripts/check_migrations.py
+
+      - name: Run unit tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          bash gradlew :app:testArmsoloDebugUnitTest --stacktrace --max-workers=2 \
+            "-PAICODE_VERSION_CODE=$VERSION_CODE" "-PAICODE_VERSION_NAME=$VERSION_NAME" \
+            '-Dorg.gradle.jvmargs=-Xmx4096m -XX:MaxMetaspaceSize=1024m -XX:+UseParallelGC'
+
+      - name: Upload test reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: armsolo-beta-tests-${{ env.VERSION_NAME }}-${{ github.run_id }}
+          path: |
+            app/build/test-results/testArmsoloDebugUnitTest/
+            app/build/reports/tests/testArmsoloDebugUnitTest/
+          if-no-files-found: ignore
+
   build:
     runs-on: ubuntu-latest
-    timeout-minutes: 90
-    env:
-      VERSION_CODE: ${{ inputs.version_code || '1386' }}
-      VERSION_NAME: ${{ inputs.version_name || '1.3.86' }}
-
+    timeout-minutes: 60
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -72,18 +113,14 @@ jobs:
           printf 'storeFile=%s\nstorePassword=%s\nkeyAlias=%s\nkeyPassword=%s\n' \
             aicode.jks "$KEYSTORE_PASSWORD" "$KEY_ALIAS" "$KEY_PASSWORD" > app/keystore.properties
 
-      - name: Check migration versions
-        run: python3 scripts/check_migrations.py
-
-      # 单测与打包合并为一次 Gradle 调用：复用守护进程、配置解析与已编译产物，
-      # 不再为 assemble 单独启动一次构建；测试失败同样不会出包。
-      - name: Run unit tests and build APK
+      # 这台机器只编译与打包，没有测试 fork 争内存，给 Kotlin/R8 更大的堆。
+      - name: Build armsolo beta APK
         shell: bash
         run: |
           set -euo pipefail
-          bash gradlew :app:testArmsoloDebugUnitTest :app:assembleArmsoloBeta --stacktrace --max-workers=2 \
+          bash gradlew :app:assembleArmsoloBeta --stacktrace --max-workers=2 \
             "-PAICODE_VERSION_CODE=$VERSION_CODE" "-PAICODE_VERSION_NAME=$VERSION_NAME" \
-            '-Dorg.gradle.jvmargs=-Xmx4096m -XX:MaxMetaspaceSize=1024m -XX:+UseParallelGC'
+            '-Dorg.gradle.jvmargs=-Xmx6144m -XX:MaxMetaspaceSize=1024m -XX:+UseParallelGC'
 
       - name: Verify and collect APK
         shell: bash
@@ -118,16 +155,6 @@ jobs:
             gzip -c app/build/outputs/mapping/armsoloBeta/mapping.txt > dist/mapping.txt.gz
           fi
           (cd dist && sha256sum *.apk > SHA256SUMS)
-
-      - name: Upload test reports
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: armsolo-beta-tests-${{ env.VERSION_NAME }}-${{ github.run_id }}
-          path: |
-            app/build/test-results/testArmsoloDebugUnitTest/
-            app/build/reports/tests/testArmsoloDebugUnitTest/
-          if-no-files-found: ignore
 
       - name: Upload Beta APK artifact
         uses: actions/upload-artifact@v4
