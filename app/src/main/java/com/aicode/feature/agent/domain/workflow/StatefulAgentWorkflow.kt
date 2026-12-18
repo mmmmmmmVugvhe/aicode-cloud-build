@@ -299,6 +299,8 @@ class StatefulAgentWorkflow @Inject constructor(
         val provider = createStandaloneProvider(config, sessionId)
         val history = messagePersistenceUseCase.buildHistory(sessionId, "__manual_compress__")
         if (history.size <= 2) return false
+        // 手动压缩读的是 Room 历史，先等队列里残留的写入完成，再决定从哪条开始压缩。
+        messagePersistenceUseCase.awaitQueued()
         val compactionProvider = resolveCompactionFallbackProvider(sessionId) ?: provider
         // 摘要仍用专用压缩模型（尊重用户选择），但保留最近消息的窗口预算按主聊天模型算，
         // 与自动压缩一致——否则小窗口的压缩模型会让手动压缩保留的最近上下文偏少。
@@ -593,6 +595,9 @@ class StatefulAgentWorkflow @Inject constructor(
         )
         // 压缩失败后本轮（本次用户请求内）不再重复尝试压缩，避免每次 LLM 调用都白试一次。
         var compactionAttemptFailed = false
+        // 压缩专用 provider 按 run 缓存：设置项与 provider 实例都不必每次模型调用重读重建。
+        var cachedCompactionProvider: AIProvider? = null
+        var compactionProviderResolved = false
         val metadata = modelMetadataService.resolve(aiProvider.providerId, when (aiProvider) {
             is AnthropicAdapter -> ProviderType.ANTHROPIC
             is GeminiAdapter -> ProviderType.GEMINI
@@ -638,6 +643,14 @@ class StatefulAgentWorkflow @Inject constructor(
                             context = currentContext,
                             tools = currentTools,
                             provider = aiProvider,
+                            supportsVision = metadata.supportsVision,
+                            resolveCompactionProvider = {
+                                if (!compactionProviderResolved) {
+                                    cachedCompactionProvider = resolveCompactionFallbackProvider(currentContext.sessionId)
+                                    compactionProviderResolved = true
+                                }
+                                cachedCompactionProvider ?: aiProvider
+                            },
                             systemPrompt = systemPrompt,
                             inputBudget = inputBudget,
                             baselineEstimate = baselineEstimate,
@@ -816,6 +829,8 @@ class StatefulAgentWorkflow @Inject constructor(
         context: AgentContext,
         tools: List<AgentTool>,
         provider: AIProvider,
+        supportsVision: Boolean,
+        resolveCompactionProvider: suspend () -> AIProvider,
         systemPrompt: String,
         inputBudget: Int,
         baselineEstimate: Int,
@@ -828,7 +843,7 @@ class StatefulAgentWorkflow @Inject constructor(
         hookAgentName: String?,
         sendEvent: suspend (AgentEvent) -> Unit
     ): LlmCallResult {
-        val compactionProvider = resolveCompactionFallbackProvider(context.sessionId) ?: provider
+        val compactionProvider = resolveCompactionProvider()
         val roomSessionId = when (val turn = context.turn) {
             null -> context.sessionId
             else -> (turn.sessionRef as? SessionRef.Room)?.opaqueId
@@ -839,11 +854,16 @@ class StatefulAgentWorkflow @Inject constructor(
         var didCompactionAttemptFail = compactionAttemptFailed
         var didAttemptOverflowRecovery = overflowRecoveryAttempted
         var compactedMessages = currentState.messages
+        var preCompactionEstimate: Int? = null
+        var didCompact = false
 
         if (!didCompactionAttemptFail) {
+            // 压缩要读 Room 历史；工具循环已不逐条等待落库，在这里统一等一次队列。
+            messagePersistenceUseCase.awaitQueued()
             val estimate = kotlinx.coroutines.withContext(Dispatchers.Default) {
                 ContextTokenEstimator.estimate(systemPrompt, currentState.messages, tools)
             }
+            preCompactionEstimate = estimate
             val predictedInput = ContextTokenEstimator.calibrated(
                 estimate,
                 currentBaselineEstimate,
@@ -865,6 +885,7 @@ class StatefulAgentWorkflow @Inject constructor(
             )
             compactedMessages = compaction.messages
             if (compaction.compacted) {
+                didCompact = true
                 currentState = currentState.copy(messages = compaction.messages)
                 currentBaselineUsage = 0
                 currentBaselineEstimate = 0
@@ -879,9 +900,12 @@ class StatefulAgentWorkflow @Inject constructor(
             }
         }
 
-        val requestEstimate = kotlinx.coroutines.withContext(Dispatchers.Default) {
-            ContextTokenEstimator.estimate(systemPrompt, compactedMessages, tools)
-        }
+        // 未发生压缩时请求消息与压缩判断时逐字相同，直接复用那次估算；
+        // 只有真压缩过、或此前失败未估算时才重扫全量历史与工具 schema。
+        val requestEstimate = preCompactionEstimate?.takeUnless { didCompact }
+            ?: kotlinx.coroutines.withContext(Dispatchers.Default) {
+                ContextTokenEstimator.estimate(systemPrompt, compactedMessages, tools)
+            }
         val predictedInput = ContextTokenEstimator.calibrated(
             requestEstimate,
             currentBaselineEstimate,
@@ -923,7 +947,6 @@ class StatefulAgentWorkflow @Inject constructor(
         var nextAction: AgentAction? = null
 
         try {
-            val supportsVision = activeModelSupportsVision(context)
             val messagesToSend = sanitizeImagesForModel(compactedMessages, supportsVision)
             provider.completeStream(
                 systemPrompt = systemPrompt,
@@ -989,7 +1012,8 @@ class StatefulAgentWorkflow @Inject constructor(
                 }
 
                 if (aiResponse.content.isNotBlank() || aiResponse.toolCalls.isNotEmpty() || attachments.isNotEmpty()) {
-                    val persisted = kotlinx.coroutines.CompletableDeferred<Unit>()
+                    // 不再为每条助手消息等 Room 落库：enqueue 本身保序，等待只把工具循环串行化。
+                    // 需要读已持久化历史的地方（压缩）自行 awaitQueued。
                     val callElapsedMs = (SystemClock.elapsedRealtime() - callStartElapsed).toInt()
                     sendEvent(
                         AgentEvent.AssistantText(
@@ -1003,12 +1027,10 @@ class StatefulAgentWorkflow @Inject constructor(
                             thinkingBlocksJson = aiResponse.thinkingBlocksJson ?: "",
                             attachments = attachments,
                             messageId = responseMessageId,
-                            persisted = persisted,
                             ttfbMillis = stream.ttfbElapsed?.toInt(),
                             durationMillis = callElapsedMs
                         )
                     )
-                    persisted.await()
                 }
                 nextAction = AgentAction.LlmResponse(
                     if (persistedImages.isNotEmpty()) responseWithReasoning.copy(images = persistedImages)
@@ -1295,18 +1317,15 @@ class StatefulAgentWorkflow @Inject constructor(
         }
 
         batchResults.forEach { result ->
-            val persisted = kotlinx.coroutines.CompletableDeferred<Unit>()
             sendEvent(
                 AgentEvent.ToolCallFinished(
                     result.id,
                     result.toolName,
                     result.result,
                     result.isError,
-                    attachments = result.attachments,
-                    persisted = persisted
+                    attachments = result.attachments
                 )
             )
-            persisted.await()
         }
         if (notifySessionId != null && notifications.isNotEmpty()) {
             agentNotificationCenter.ack(notifySessionId, notifications.map { it.seq })
@@ -1482,19 +1501,6 @@ class StatefulAgentWorkflow @Inject constructor(
         }
         val processed = toolOutputStore.process(toolCall.name, toolCall.id, result)
         ToolRunResult(processed.toTransportString(), processed is ToolResult.Error)
-    }
-
-    private suspend fun activeModelSupportsVision(context: AgentContext): Boolean {
-        val turn = context.turn
-        val config = if (turn?.providerId.isNullOrBlank()) {
-            resolveProviderConfig(context.sessionId)
-        } else {
-            findProviderConfig(turn.providerId!!)?.copy(
-                selectedModel = turn.model?.takeIf { it.isNotBlank() } ?: turn.model.orEmpty()
-            )
-        } ?: return false
-        val metadata = modelMetadataService.resolve(config.id, config.type, config.effectiveModel)
-        return metadata.supportsVision
     }
 
     /**
