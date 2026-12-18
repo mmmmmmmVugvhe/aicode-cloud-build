@@ -93,6 +93,13 @@
 # ---- Compose ----
 -dontwarn androidx.compose.**
 
+# ---- Vico 图表 ----
+# R8 8.13.19 会把 BaseCartesianLayer 的 Kotlin 泛型桥接方法
+# updateHorizontalLayerMargins(..., Object) 去虚化成对自身的调用，
+# 渲染 Token 趋势图时 StackOverflowError。整包保留 Vico，禁止 class merging/去虚化。
+-keep class com.patrykandpatrick.vico.** { *; }
+-dontwarn com.patrykandpatrick.vico.**
+
 # ---- Shizuku（UserService 以 adb shell 身份执行命令）----
 # UserService 实现类由 Shizuku 在 shell 进程中按类名反射加载，类名与构造器不可被混淆/裁剪。
 -keep class com.aicode.feature.agent.domain.shizuku.ShizukuShellService { *; }
