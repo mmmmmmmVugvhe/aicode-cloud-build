@@ -409,6 +409,11 @@ class ContextCompactor @Inject constructor(
             val result = final ?: throw IllegalStateException("Summary stream ended without a final response")
             val filled = if (result.content.isBlank() && deltas.isNotEmpty()) result.copy(content = deltas.toString()) else result
             response = filled
+            // 空正文、被中止或返回工具调用的摘要属于无效响应，在这里抛出，落库才会记成失败。
+            // 截断不在这里抛：交给 summarizeChunk 切块自愈，那一类记录保留 success + stopReason=length。
+            check(filled.content.isNotBlank() && !filled.isAborted && filled.toolCalls.isEmpty()) {
+                "Incomplete summary response: ${filled.stopReason ?: "empty or tool response"}"
+            }
             return filled
         } catch (e: Exception) {
             error = e.message ?: e.javaClass.simpleName

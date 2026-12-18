@@ -250,6 +250,8 @@ class ContextCompactorTest {
             AgentMessage.AssistantMessage(id = "a", content = "", toolCalls = listOf(
                 ToolCall("c", "Bash", mapOf("command" to kotlinx.serialization.json.JsonPrimitive("./gradlew test --tests Demo"))))),
             AgentMessage.ToolResultMessage(id = "c", toolName = "Bash", result = "HTTP 502 failed"),
+            // 工具调用对儿必须落在被压缩的 head 里：尾部原文完整保留，不进摘要附录。
+            AgentMessage.UserMessage(id = "later", content = "\u6c49".repeat(20_000)),
             AgentMessage.UserMessage(id = "goal", content = "continue")
         )
         val result = compactor.compactIfNeeded(original, provider, force = true)
@@ -295,8 +297,10 @@ class ContextCompactorTest {
             assertFalse(result.compacted)
             assertSame(original, result.messages)
         }
-        // length 响应会先就地切块重试，最终仍失败才判失败，所以失败记录多于 3 条。
-        coVerify(atLeast = 3) { records.insert(match { it.status == "error" }) }
+        // 空响应与 refusal 在 summarize 内抛出，各记 1 条 error；length 走切块自愈，
+        // 记录保留 success + stopReason=length，最终仍失败但不写成 error。
+        coVerify(exactly = 2) { records.insert(match { it.status == "error" }) }
+        coVerify(atLeast = 2) { records.insert(match { it.status == "success" && it.stopReason == "length" }) }
         coVerify(exactly = 0) { dao.commitCompaction(any(), any(), any(), any(), expectedHistory = any()) }
     }
 
@@ -316,7 +320,8 @@ class ContextCompactorTest {
         val result = compactor.compactIfNeeded(original, provider, force = true)
         assertFalse(result.compacted)
         assertSame(original, result.messages)
-        verify(atMost = 32) { provider.completeStream(any(), any(), any(), any(), any()) }
+        // 新实现先把全部块切完再调模型：第 33 块在切块阶段就超限，一次模型调用都不会发生。
+        verify(exactly = 0) { provider.completeStream(any(), any(), any(), any(), any()) }
         coVerify(exactly = 0) { dao.commitCompaction(any(), any(), any(), any(), expectedHistory = any()) }
     }
 
@@ -404,7 +409,8 @@ class ContextCompactorTest {
             compactor.compactIfNeeded(history(), provider, force = true)
             fail("Cancellation must propagate")
         } catch (_: CancellationException) {
-            coVerify(exactly = 1) { records.insert(match { it.status == "error" }) }
+            // 多块并发时每块各自记一次失败，取消仍然向外传播。
+            coVerify(atLeast = 1) { records.insert(match { it.status == "error" }) }
             coVerify { provider.maxOutputTokens = 8_000 }
         }
     }
