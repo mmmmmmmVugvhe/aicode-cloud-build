@@ -981,7 +981,7 @@ class StatefulAgentWorkflow @Inject constructor(
                 effectiveOutputTokens = aiResponse.outputTokens.takeIf { it > 0 } ?: ContextTokenEstimator.estimate(
                     AgentMessage.AssistantMessage(
                         content = aiResponse.content,
-                        reasoning = stream.reasoning.toString().ifEmpty { aiResponse.reasoning },
+                        reasoning = stream.reasoning.toString().ifEmpty { aiResponse.reasoning.orEmpty() },
                         toolCalls = aiResponse.toolCalls
                     )
                 )
