@@ -941,6 +941,8 @@ class StatefulAgentWorkflow @Inject constructor(
         val callStartWall = System.currentTimeMillis()
         var callError: String? = null
         var callCompleted = false
+        var effectiveInputTokens = 0
+        var effectiveOutputTokens = 0
         var hookToolCalls = 0
         val responseMessageId = UUID.randomUUID().toString()
         val stream = StreamAccumulator(callStartElapsed, responseMessageId, emit = sendEvent)
@@ -971,6 +973,18 @@ class StatefulAgentWorkflow @Inject constructor(
                 nextAction = AgentAction.LlmError(callError, EMPTY_MODEL_RESPONSE)
             } else {
                 callCompleted = true
+            }
+
+            if (callCompleted) {
+                // 上游不回 usage 时用本地估算兜底，失败或取消仍记 0。
+                effectiveInputTokens = aiResponse.inputTokens.takeIf { it > 0 } ?: requestEstimate
+                effectiveOutputTokens = aiResponse.outputTokens.takeIf { it > 0 } ?: ContextTokenEstimator.estimate(
+                    AgentMessage.AssistantMessage(
+                        content = aiResponse.content,
+                        reasoning = stream.reasoning.toString().ifEmpty { aiResponse.reasoning },
+                        toolCalls = aiResponse.toolCalls
+                    )
+                )
             }
 
             if (aiResponse.stopReason == "model_context_window_exceeded" && !didAttemptOverflowRecovery) {
@@ -1087,8 +1101,8 @@ class StatefulAgentWorkflow @Inject constructor(
                     callError != null -> "error"
                     else -> "cancelled"
                 },
-                inputTokens = usage?.inputTokens ?: 0,
-                outputTokens = usage?.outputTokens ?: 0,
+                inputTokens = effectiveInputTokens,
+                outputTokens = effectiveOutputTokens,
                 toolCalls = usage?.toolCalls?.size ?: 0,
                 durationMs = durationMillis,
                 stopReason = usage?.stopReason,
@@ -1102,8 +1116,8 @@ class StatefulAgentWorkflow @Inject constructor(
                             providerId = provider.providerId.ifBlank { null },
                             model = provider.model,
                             kind = "chat",
-                            inputTokens = usage?.inputTokens ?: 0,
-                            outputTokens = usage?.outputTokens ?: 0,
+                            inputTokens = effectiveInputTokens,
+                            outputTokens = effectiveOutputTokens,
                             cachedInputTokens = usage?.cachedInputTokens ?: 0,
                             durationMillis = durationMillis,
                             status = when {
@@ -1126,8 +1140,8 @@ class StatefulAgentWorkflow @Inject constructor(
                             reasoningWire = reasoningPlan.wireSummary(),
                             reasoningClampedFrom = reasoningPlan.clampedFrom(context.reasoningEffort),
                             kind = "chat",
-                            inputTokens = usage?.inputTokens ?: 0,
-                            outputTokens = usage?.outputTokens ?: 0,
+                            inputTokens = effectiveInputTokens,
+                            outputTokens = effectiveOutputTokens,
                             cachedInputTokens = usage?.cachedInputTokens ?: 0,
                             cacheCreationTokens = usage?.cacheCreationTokens ?: 0,
                             ttfbMillis = stream.ttfbElapsed?.toInt(),
