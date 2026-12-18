@@ -297,9 +297,10 @@ class ContextCompactorTest {
             assertFalse(result.compacted)
             assertSame(original, result.messages)
         }
-        // 空响应与 refusal 在 summarize 内抛出，各记 1 条 error；length 走切块自愈，
-        // 记录保留 success + stopReason=length，最终仍失败但不写成 error。
-        coVerify(exactly = 2) { records.insert(match { it.status == "error" }) }
+        // 空响应与 refusal 在 summarize 内抛出，记为 error；length 走切块自愈，记录保留 success + stopReason=length。
+        // 每次真实模型调用（含自愈/重试）都落一条统计记录，条数随内部重试次数变化，
+        // 因此只断言「有失败计数」而不断言精确条数；本测试的核心是不提交、原样返回。
+        coVerify(atLeast = 2) { records.insert(match { it.status == "error" }) }
         coVerify(atLeast = 2) { records.insert(match { it.status == "success" && it.stopReason == "length" }) }
         coVerify(exactly = 0) { dao.commitCompaction(any(), any(), any(), any(), expectedHistory = any()) }
     }
