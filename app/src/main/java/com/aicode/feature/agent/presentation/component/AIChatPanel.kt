@@ -824,6 +824,8 @@ fun AIChatPanel(
     val currentWorkspace = workspaceViewModel?.current?.collectAsStateWithLifecycle()?.value
     val projectRoot = currentWorkspace?.path ?: ""
     val currentMode by viewModel.currentSessionMode.collectAsStateWithLifecycle()
+    val currentExecutionMode by viewModel.currentSessionExecutionMode.collectAsStateWithLifecycle()
+    val sandboxAvailable by viewModel.sandboxAvailable.collectAsStateWithLifecycle()
     val currentGoal by viewModel.currentSessionGoal.collectAsStateWithLifecycle()
     val slashCommands by viewModel.slashCommands.collectAsStateWithLifecycle()
     val fileMentionState by viewModel.fileMentionState.collectAsStateWithLifecycle()
@@ -1984,6 +1986,10 @@ fun AIChatPanel(
                 },
                 currentMode = currentMode,
                 onToggleMode = { viewModel.setSessionMode(it) },
+                executionMode = currentExecutionMode,
+                onExecutionModeChange = { viewModel.setSessionExecutionMode(it) },
+                sandboxAvailable = sandboxAvailable,
+                onClearSandbox = { viewModel.clearSessionSandbox() },
                 currentGoal = currentGoal,
                 onSetGoalPaused = { viewModel.setGoalPaused(it) },
                 onClearGoal = { viewModel.clearGoal() },

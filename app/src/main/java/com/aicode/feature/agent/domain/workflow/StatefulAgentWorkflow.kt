@@ -73,7 +73,9 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.channelFlow
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.onCompletion
+import com.aicode.feature.workspace.domain.SandboxPathOverride
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -803,6 +805,9 @@ class StatefulAgentWorkflow @Inject constructor(
             toolCalls = hookToolCalls,
             errorCode = code
         )
+    }.let { flow ->
+        val root = context.sandboxRoot
+        if (root != null) flow.flowOn(SandboxPathOverride(root)) else flow
     }
     }
 

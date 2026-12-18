@@ -94,7 +94,9 @@ data class AgentContext(
     val teamProviderId: String? = null,
     val teamModel: String = "",
     val teamInstructions: String? = null,
-    val turn: WorkflowTurnContext? = null
+    val turn: WorkflowTurnContext? = null,
+    /** 会话沙箱根；非空时文件工具与命令统一重定向到该目录。 */
+    val sandboxRoot: String? = null
 ) {
     /**
      * 工具授权判定用的有效模式：goal 自主循环激活期间按 AUTO 放行（保留灾难性安全防护），

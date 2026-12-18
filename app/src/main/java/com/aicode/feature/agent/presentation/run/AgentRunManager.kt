@@ -28,6 +28,7 @@ import com.aicode.feature.agent.domain.workflow.SessionRef
 import com.aicode.feature.agent.domain.workflow.TurnPersistence
 import com.aicode.feature.agent.domain.workflow.WorkflowTurnContext
 import com.aicode.feature.agent.domain.model.AgentContext
+import com.aicode.feature.agent.domain.model.AgentExecutionMode
 import com.aicode.feature.agent.domain.model.AgentImage
 import com.aicode.feature.agent.domain.model.AgentMessage
 import com.aicode.feature.agent.domain.model.AgentMode
@@ -53,6 +54,7 @@ import com.aicode.feature.agent.domain.subagent.SubAgentEventBus
 import com.aicode.feature.agent.domain.subagent.SubAgentEventConsumer
 import com.aicode.feature.agent.domain.subagent.SubAgentEventType
 import com.aicode.feature.workspace.domain.SandboxPathOverride
+import com.aicode.feature.workspace.domain.SessionSandboxManager
 import com.aicode.feature.agent.domain.session.AgentChatRequest
 import com.aicode.feature.agent.domain.session.AgentChatRequestBus
 import com.aicode.feature.agent.domain.session.AgentRunStateStore
@@ -182,6 +184,9 @@ class AgentRunManager @Inject constructor(
     private val teamPolicyLoader: TeamPolicyLoader? = null,
     private val teamDispatchPreferences: TeamDispatchPreferences? = null
 ) {
+
+    @Inject
+    lateinit var sessionSandboxManager: SessionSandboxManager
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
@@ -1871,10 +1876,18 @@ class AgentRunManager @Inject constructor(
             val teamPolicy = if (teamStorageAvailable && sessionEntity?.providerId != null && !isSubSession) {
                 teamPolicyLoader?.load(aiProviderRepository.getProviderById(sessionEntity.providerId))
             } else null
+            val sandboxRoot = if (
+                sessionDomain?.executionMode == AgentExecutionMode.SANDBOX &&
+                executionBackendRegistry.currentBackend().id == ExecutionBackendRegistry.BUILTIN_LOCAL_PROOT_ID &&
+                ::sessionSandboxManager.isInitialized
+            ) {
+                sessionSandboxManager.ensure(sessionUseCase.resolveRootSessionId(sessionId))
+            } else null
             var agentContext = AgentContext(
                 currentFile = currentFile,
                 selectedCode = selectedCode,
                 projectRoot = projectRoot,
+                sandboxRoot = sandboxRoot,
                 language = currentFile?.let { detectLanguage(it) },
                 history = history,
                 inputImages = inputImages,

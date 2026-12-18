@@ -30,6 +30,15 @@ enum class AgentMode {
 }
 
 /**
+ * 会话级执行方式：操作真实工作区，或在会话私有沙箱中执行。
+ * 与权限模式 [AgentMode] 独立。
+ */
+enum class AgentExecutionMode {
+    WORKSPACE,
+    SANDBOX
+}
+
+/**
  * 会话级持续目标（goal）的生命周期状态；[goal] 为 null 时无意义。
  * ACTIVE 表示自主循环进行中；其余为停止态。
  */
@@ -50,6 +59,8 @@ data class ChatSession(
     val createdAt: Long,
     val updatedAt: Long,
     val workspacePath: String = "",
+    /** 会话级执行方式：真实工作区 / 会话私有沙箱。 */
+    val executionMode: AgentExecutionMode = AgentExecutionMode.WORKSPACE,
     val mode: AgentMode = AgentMode.BUILD,
     /** 进入 PLAN 前的模式（如 AUTO）；退出 PLAN 时恢复，null 视为 BUILD。 */
     val modeBeforePlan: AgentMode? = null,

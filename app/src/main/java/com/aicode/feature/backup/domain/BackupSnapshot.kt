@@ -201,6 +201,7 @@ data class ChatSessionDto(
     val createdAt: Long,
     val updatedAt: Long,
     val workspacePath: String = "",
+    val executionMode: String = "WORKSPACE",
     val mode: String = "BUILD",
     val modeBeforePlan: String? = null,
     val reasoningEffort: String = "MEDIUM",

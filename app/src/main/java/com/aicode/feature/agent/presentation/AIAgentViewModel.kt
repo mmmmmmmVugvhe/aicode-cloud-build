@@ -41,6 +41,7 @@ import com.aicode.feature.settings.data.repository.ApprovalNotificationSettingsR
 import com.aicode.feature.settings.data.repository.ModelReasoningEffortRepository
 import com.aicode.feature.settings.data.repository.StartupSessionMode
 import com.aicode.feature.agent.domain.model.AgentContext
+import com.aicode.feature.agent.domain.model.AgentExecutionMode
 import com.aicode.feature.agent.domain.model.AgentImage
 import com.aicode.feature.agent.domain.model.AgentMessage
 import com.aicode.feature.agent.domain.model.AgentMode
@@ -1392,6 +1393,14 @@ class AIAgentViewModel @Inject constructor(
     val currentSessionMode: StateFlow<AgentMode> = currentSessionState.map { it?.mode ?: AgentMode.BUILD }
         .stateIn(viewModelScope, SharingStarted.Eagerly, AgentMode.BUILD)
 
+    val currentSessionExecutionMode: StateFlow<AgentExecutionMode> =
+        currentSessionState.map { it?.executionMode ?: AgentExecutionMode.WORKSPACE }
+            .stateIn(viewModelScope, SharingStarted.Eagerly, AgentExecutionMode.WORKSPACE)
+
+    val sandboxAvailable: StateFlow<Boolean> = executionModeHolder.activeBackend
+        .map { it.id == ExecutionBackendRegistry.BUILTIN_LOCAL_PROOT_ID }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, true)
+
     /** 当前会话的持续目标（goal）快照；null 表示未设定目标。 */
     val currentSessionGoal: StateFlow<SessionGoalUi?> = currentSessionState
         .map { s ->
@@ -1912,6 +1921,21 @@ class AIAgentViewModel @Inject constructor(
         val sid = _currentSessionId.value ?: return
         viewModelScope.launch {
             sessionUseCase.updateFastMode(sid, enabled)
+        }
+    }
+
+    fun setSessionExecutionMode(mode: AgentExecutionMode) {
+        val sid = _currentSessionId.value ?: return
+        if (mode == AgentExecutionMode.SANDBOX && !sandboxAvailable.value) return
+        viewModelScope.launch {
+            sessionUseCase.updateExecutionMode(sid, mode)
+        }
+    }
+
+    fun clearSessionSandbox() {
+        val sid = _currentSessionId.value ?: return
+        viewModelScope.launch {
+            sessionUseCase.clearSandbox(sid)
         }
     }
 

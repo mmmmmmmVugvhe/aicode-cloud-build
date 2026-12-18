@@ -4,10 +4,12 @@ import com.aicode.core.util.FileLogger
 import com.aicode.feature.agent.data.local.dao.AgentMessageDao
 import com.aicode.feature.agent.data.local.dao.ChatSessionDao
 import com.aicode.feature.agent.data.local.entity.ChatSessionEntity
+import com.aicode.feature.agent.domain.model.AgentExecutionMode
 import com.aicode.feature.agent.domain.model.AgentMode
 import com.aicode.feature.agent.domain.model.GoalStatus
 import com.aicode.feature.agent.domain.model.ReasoningEffort
 import com.aicode.feature.agent.presentation.MessageRole
+import com.aicode.feature.workspace.domain.SessionSandboxManager
 import com.aicode.feature.workspace.domain.model.WorkspaceRef
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flowOf
@@ -20,6 +22,8 @@ class SessionUseCase @Inject constructor(
     private val chatSessionDao: ChatSessionDao,
     private val agentMessageDao: AgentMessageDao
 ) {
+    @Inject
+    lateinit var sessionSandboxManager: SessionSandboxManager
     companion object {
         private const val TAG = "SessionUseCase"
         const val TITLE_MAX = 20
@@ -87,6 +91,9 @@ class SessionUseCase @Inject constructor(
         if (sessions.isEmpty()) return 0
         sessions.forEach { agentMessageDao.deleteBySession(it.id) }
         chatSessionDao.deleteByWorkspaceRef(workspaceRef.backendInstanceId, workspaceRef.workspaceId)
+        if (::sessionSandboxManager.isInitialized) {
+            sessionSandboxManager.deleteAll(sessions.map { it.id })
+        }
         return sessions.size
     }
 
@@ -126,6 +133,7 @@ class SessionUseCase @Inject constructor(
 
     /** 删除会话及其全部子代理会话（消息 + 会话记录一并删除）。返回被删除的会话 id 列表。 */
     suspend fun deleteSession(id: String): List<String> {
+        val rootId = resolveRootSessionId(id)
         val deleted = mutableListOf(id)
         // 递归收集子会话（v1 仅一层，循环即可）
         chatSessionDao.getSubSessionsByParentOnce(id).forEach { child ->
@@ -135,7 +143,20 @@ class SessionUseCase @Inject constructor(
         }
         agentMessageDao.deleteBySession(id)
         chatSessionDao.delete(id)
+        if (::sessionSandboxManager.isInitialized) {
+            sessionSandboxManager.deleteAll(deleted + rootId)
+        }
         return deleted
+    }
+
+    /** 会话所属根会话 id；子代理会话共用根会话的沙箱目录。 */
+    suspend fun resolveRootSessionId(sessionId: String): String {
+        var current = chatSessionDao.getById(sessionId)
+        val seen = mutableSetOf(sessionId)
+        while (current?.parentId != null && seen.add(current.parentId)) {
+            current = chatSessionDao.getById(current.parentId)
+        }
+        return current?.id ?: sessionId
     }
 
     /** 删除某工作区下的全部会话（含子代理会话）及其消息，返回删除的会话数。 */
@@ -144,6 +165,9 @@ class SessionUseCase @Inject constructor(
         if (sessions.isEmpty()) return 0
         sessions.forEach { session -> agentMessageDao.deleteBySession(session.id) }
         chatSessionDao.deleteByWorkspace(workspacePath)
+        if (::sessionSandboxManager.isInitialized) {
+            sessionSandboxManager.deleteAll(sessions.map { it.id })
+        }
         return sessions.size
     }
 
@@ -198,6 +222,7 @@ class SessionUseCase @Inject constructor(
             id = UUID.randomUUID().toString(),
             title = title,
             workspacePath = parent.workspacePath,
+            executionMode = parent.executionMode,
             backendInstanceId = parent.backendInstanceId,
             workspaceId = parent.workspaceId,
             createdAt = now,
@@ -271,6 +296,18 @@ class SessionUseCase @Inject constructor(
 
     suspend fun updateFastMode(sessionId: String, enabled: Boolean) {
         chatSessionDao.updateFastMode(sessionId, enabled)
+    }
+
+    suspend fun updateExecutionMode(sessionId: String, mode: AgentExecutionMode) {
+        chatSessionDao.updateExecutionMode(sessionId, mode.name)
+        if (mode == AgentExecutionMode.SANDBOX && ::sessionSandboxManager.isInitialized) {
+            sessionSandboxManager.ensure(resolveRootSessionId(sessionId))
+        }
+    }
+
+    suspend fun clearSandbox(sessionId: String) {
+        if (!::sessionSandboxManager.isInitialized) return
+        sessionSandboxManager.clear(resolveRootSessionId(sessionId))
     }
 
     suspend fun updateWorkflow(id: String, workflowId: String?, workflowState: String? = null) {

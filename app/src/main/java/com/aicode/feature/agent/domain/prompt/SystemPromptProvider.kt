@@ -197,8 +197,12 @@ class SystemPromptProvider @Inject constructor(
     }
 
     private inner class EnvironmentSource : PromptSource {
-        override fun build(ctx: AgentContext): String =
-            executionModeHolder.currentBackend().environmentDescription()
+        override fun build(ctx: AgentContext): String {
+            val base = executionModeHolder.currentBackend().environmentDescription()
+            return if (ctx.sandboxRoot != null) {
+                base + "\n当前为沙箱模式：~/workspace 是会话临时工作区，文件与命令改动仅落在沙箱，不会修改真实项目。"
+            } else base
+        }
     }
 
     /** 记忆清单拆分为全局/项目两组纯列表，供 `{{AICODE_MEMORY_GLOBAL}}` / `{{AICODE_MEMORY_PROJECT}}` 变量使用。 */

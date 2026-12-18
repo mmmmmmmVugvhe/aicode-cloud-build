@@ -36,6 +36,8 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -94,6 +96,7 @@ import com.aicode.feature.onboarding.domain.OnboardingStep
 import com.aicode.feature.onboarding.presentation.onboardingTarget
 import com.aicode.feature.agent.domain.command.SlashCommand
 import com.aicode.feature.agent.domain.command.SlashCommandKind
+import com.aicode.feature.agent.domain.model.AgentExecutionMode
 import com.aicode.feature.agent.domain.model.AgentMode
 import com.aicode.feature.agent.domain.model.GoalStatus
 import com.aicode.feature.agent.presentation.SessionGoalUi
@@ -167,6 +170,10 @@ internal fun ChatInputBar(
     onSelectModel: (String, String) -> Unit,
     currentMode: AgentMode,
     onToggleMode: (AgentMode) -> Unit,
+    executionMode: AgentExecutionMode = AgentExecutionMode.WORKSPACE,
+    onExecutionModeChange: (AgentExecutionMode) -> Unit = {},
+    sandboxAvailable: Boolean = true,
+    onClearSandbox: () -> Unit = {},
     currentGoal: SessionGoalUi? = null,
     onSetGoalPaused: (Boolean) -> Unit = {},
     onClearGoal: () -> Unit = {},
@@ -614,6 +621,70 @@ internal fun ChatInputBar(
                                     color = modeTextColor,
                                     maxLines = 1
                                 )
+                            }
+                        }
+                        Spacer(Modifier.width(Spacing.xs))
+
+                        var showExecutionMenu by remember { mutableStateOf(false) }
+                        Box {
+                            val sandboxSelected = executionMode == AgentExecutionMode.SANDBOX
+                            Surface(
+                                shape = RoundedCornerShape(Radius.xl),
+                                color = if (sandboxSelected) MaterialTheme.colorScheme.tertiaryContainer
+                                else MaterialTheme.colorScheme.surfaceVariant,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(Radius.xl))
+                                    .clickable(enabled = sandboxSelected || sandboxAvailable) {
+                                        showExecutionMenu = true
+                                    }
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .widthIn(min = Spacing.xl * 2)
+                                        .heightIn(min = Spacing.xl * 2)
+                                        .padding(horizontal = Spacing.sm, vertical = Spacing.xs),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        text = if (sandboxSelected) "沙箱" else "执行",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        color = if (sandboxSelected) MaterialTheme.colorScheme.onTertiaryContainer
+                                        else MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1
+                                    )
+                                }
+                            }
+                            DropdownMenu(
+                                expanded = showExecutionMenu,
+                                onDismissRequest = { showExecutionMenu = false }
+                            ) {
+                                DropdownMenuItem(
+                                    text = { Text("执行") },
+                                    onClick = {
+                                        onExecutionModeChange(AgentExecutionMode.WORKSPACE)
+                                        showExecutionMenu = false
+                                    }
+                                )
+                                DropdownMenuItem(
+                                    text = {
+                                        Text(if (sandboxAvailable) "沙箱" else "沙箱（仅本地 PRoot 可用）")
+                                    },
+                                    enabled = sandboxAvailable,
+                                    onClick = {
+                                        onExecutionModeChange(AgentExecutionMode.SANDBOX)
+                                        showExecutionMenu = false
+                                    }
+                                )
+                                if (sandboxSelected) {
+                                    DropdownMenuItem(
+                                        text = { Text("清空沙箱") },
+                                        onClick = {
+                                            onClearSandbox()
+                                            showExecutionMenu = false
+                                        }
+                                    )
+                                }
                             }
                         }
                         Spacer(Modifier.width(Spacing.xs))
