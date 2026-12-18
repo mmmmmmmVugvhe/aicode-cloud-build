@@ -588,10 +588,12 @@ internal object CompactionFacts {
                 is AgentMessage.UserMessage -> {
                     collect(PATH, message.content, paths, MAX_PATHS)
                     collect(ERROR, message.content, errors, MAX_ERRORS)
+                    collect(URL, message.content, urls, MAX_URLS)
                 }
                 is AgentMessage.ToolResultMessage -> {
                     if (paths.size < MAX_PATHS) collect(PATH, message.result, paths, MAX_PATHS)
                     collect(ERROR, message.result, errors, MAX_ERRORS)
+                    collect(URL, message.result, urls, MAX_URLS)
                 }
             }
         }
