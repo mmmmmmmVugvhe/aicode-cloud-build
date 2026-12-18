@@ -75,19 +75,13 @@ jobs:
       - name: Check migration versions
         run: python3 scripts/check_migrations.py
 
-      - name: Run unit tests
+      # 单测与打包合并为一次 Gradle 调用：复用守护进程、配置解析与已编译产物，
+      # 不再为 assemble 单独启动一次构建；测试失败同样不会出包。
+      - name: Run unit tests and build APK
         shell: bash
         run: |
           set -euo pipefail
-          bash gradlew :app:testArmsoloDebugUnitTest --stacktrace --max-workers=2 \
-            "-PAICODE_VERSION_CODE=$VERSION_CODE" "-PAICODE_VERSION_NAME=$VERSION_NAME" \
-            '-Dorg.gradle.jvmargs=-Xmx4096m -XX:MaxMetaspaceSize=1024m -XX:+UseParallelGC'
-
-      - name: Build armsolo beta APK
-        shell: bash
-        run: |
-          set -euo pipefail
-          bash gradlew :app:assembleArmsoloBeta --stacktrace --max-workers=2 \
+          bash gradlew :app:testArmsoloDebugUnitTest :app:assembleArmsoloBeta --stacktrace --max-workers=2 \
             "-PAICODE_VERSION_CODE=$VERSION_CODE" "-PAICODE_VERSION_NAME=$VERSION_NAME" \
             '-Dorg.gradle.jvmargs=-Xmx4096m -XX:MaxMetaspaceSize=1024m -XX:+UseParallelGC'
 

@@ -282,12 +282,14 @@ android {
 }
 
 // 测试进程不继承 Gradle daemon 的堆大小，分批重启可释放 Robolectric 和 MockK 占用的内存。
+// CI 为 2 vCPU：两个 fork 吃满双核，单 fork 堆上限不变，总内存仍可证；
+// forkEvery 从 48 提到 150，2700+ 测试类的 JVM 重启次数减少约 2/3，少花几分钟在进程启动上。
 if (providers.environmentVariable("GITHUB_ACTIONS").orNull == "true") {
     tasks.withType<Test>().configureEach {
         if (name == "testArmsoloDebugUnitTest") {
             maxHeapSize = "1536m"
-            maxParallelForks = 1
-            forkEvery = 48L
+            maxParallelForks = 2
+            forkEvery = 150L
         }
     }
 }
