@@ -9,8 +9,8 @@ import javax.inject.Inject
 import javax.inject.Singleton
 
 /**
- * 会话级空沙箱：每个根会话一个私有 ext4 目录，供本地 PRoot 容器绑定为 ~/workspace。
- * 目录不复制真实工作区；会话切回执行模式后仍保留，删除会话时清理。
+ * 历史会话空沙箱目录的清理器。当前沙箱模式已改为复用真实工作区，不再绑定此目录；
+ * 保留此类仅用于删除旧版本遗留的 session-sandboxes 目录。
  */
 @Singleton
 class SessionSandboxManager @Inject constructor(

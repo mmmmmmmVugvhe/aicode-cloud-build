@@ -676,15 +676,6 @@ internal fun ChatInputBar(
                                         showExecutionMenu = false
                                     }
                                 )
-                                if (sandboxSelected) {
-                                    DropdownMenuItem(
-                                        text = { Text("清空沙箱") },
-                                        onClick = {
-                                            onClearSandbox()
-                                            showExecutionMenu = false
-                                        }
-                                    )
-                                }
                             }
                         }
                         Spacer(Modifier.width(Spacing.xs))

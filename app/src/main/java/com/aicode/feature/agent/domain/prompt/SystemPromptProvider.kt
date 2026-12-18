@@ -200,7 +200,8 @@ class SystemPromptProvider @Inject constructor(
         override fun build(ctx: AgentContext): String {
             val base = executionModeHolder.currentBackend().environmentDescription()
             return if (ctx.sandboxRoot != null) {
-                base + "\n当前为沙箱模式：~/workspace 是会话临时工作区，文件与命令改动仅落在沙箱，不会修改真实项目。"
+                base + "\n当前为沙箱模式：~/workspace 与执行模式共用同一真实工作区，改动会直接写入真实项目。" +
+                    "直接在当前工作区读写，优先用 search/readFile 或精确路径；不要全盘 find/grep，不要 cat 大文件。"
             } else base
         }
     }

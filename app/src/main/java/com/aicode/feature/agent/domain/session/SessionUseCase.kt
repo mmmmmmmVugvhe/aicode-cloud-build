@@ -300,14 +300,11 @@ class SessionUseCase @Inject constructor(
 
     suspend fun updateExecutionMode(sessionId: String, mode: AgentExecutionMode) {
         chatSessionDao.updateExecutionMode(sessionId, mode.name)
-        if (mode == AgentExecutionMode.SANDBOX && ::sessionSandboxManager.isInitialized) {
-            sessionSandboxManager.ensure(resolveRootSessionId(sessionId))
-        }
     }
 
     suspend fun clearSandbox(sessionId: String) {
         if (!::sessionSandboxManager.isInitialized) return
-        sessionSandboxManager.clear(resolveRootSessionId(sessionId))
+        sessionSandboxManager.delete(resolveRootSessionId(sessionId))
     }
 
     suspend fun updateWorkflow(id: String, workflowId: String?, workflowState: String? = null) {

@@ -54,7 +54,6 @@ import com.aicode.feature.agent.domain.subagent.SubAgentEventBus
 import com.aicode.feature.agent.domain.subagent.SubAgentEventConsumer
 import com.aicode.feature.agent.domain.subagent.SubAgentEventType
 import com.aicode.feature.workspace.domain.SandboxPathOverride
-import com.aicode.feature.workspace.domain.SessionSandboxManager
 import com.aicode.feature.agent.domain.session.AgentChatRequest
 import com.aicode.feature.agent.domain.session.AgentChatRequestBus
 import com.aicode.feature.agent.domain.session.AgentRunStateStore
@@ -184,9 +183,6 @@ class AgentRunManager @Inject constructor(
     private val teamPolicyLoader: TeamPolicyLoader? = null,
     private val teamDispatchPreferences: TeamDispatchPreferences? = null
 ) {
-
-    @Inject
-    lateinit var sessionSandboxManager: SessionSandboxManager
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
@@ -1878,10 +1874,9 @@ class AgentRunManager @Inject constructor(
             } else null
             val sandboxRoot = if (
                 sessionDomain?.executionMode == AgentExecutionMode.SANDBOX &&
-                executionBackendRegistry.currentBackend().id == ExecutionBackendRegistry.BUILTIN_LOCAL_PROOT_ID &&
-                ::sessionSandboxManager.isInitialized
+                executionBackendRegistry.currentBackend().id == ExecutionBackendRegistry.BUILTIN_LOCAL_PROOT_ID
             ) {
-                sessionSandboxManager.ensure(sessionUseCase.resolveRootSessionId(sessionId))
+                projectRoot.ifBlank { sessionEntity?.workspacePath.orEmpty() }.takeIf { it.isNotBlank() }
             } else null
             var agentContext = AgentContext(
                 currentFile = currentFile,
