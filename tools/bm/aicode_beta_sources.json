@@ -1,0 +1,358 @@
+{
+  "schema_version": 1,
+  "project_kind": "android-multimodule",
+  "variant": "armsoloBeta",
+  "application_id": "com.aicode.beta",
+  "namespace": "com.aicode",
+  "compile_sdk": 36,
+  "build_tools": "35.0.0",
+  "min_sdk": 26,
+  "target_sdk": 28,
+  "abi": "arm64-v8a",
+  "jvm_target": "17",
+  "kotlin_version": "2.2.21",
+  "ksp_version": "2.2.21-2.0.5",
+  "sources_sha256": "719a6bc194c6d9acc97290f719b43711df352f051bd499e540da03b8a12acfa8",
+  "sources_sha256_validated": true,
+  "out_dir": "build/bm-source/armsoloBeta",
+  "apk_packaging_validated": true,
+  "art_runner_validated": true,
+  "ksp_runtime": [
+    "com.google.devtools.ksp:symbol-processing-aa-embeddable:2.2.21-2.0.5",
+    "com.google.devtools.ksp:symbol-processing-common-deps:2.2.21-2.0.5",
+    "com.google.devtools.ksp:symbol-processing-api:2.2.21-2.0.5"
+  ],
+  "ksp": {
+    "enabled": true,
+    "runner": "ksp_runner",
+    "validated": true,
+    "processor_sources": "current-project-only",
+    "generated_source_roots": "current-bm-run-only"
+  },
+  "toolchain": {
+    "jdk_major": 17,
+    "jdk_validated": true,
+    "kotlin_compiler": {
+      "coordinate": "org.jetbrains.kotlin:kotlin-compiler-embeddable:2.2.21",
+      "sha256": "9588fa696ac5507af764fd5660df6894185e12704ec1bc3f5cb772af4987f295"
+    },
+    "compose_compiler": {
+      "coordinate": "org.jetbrains.kotlin:kotlin-compose-compiler-plugin-embeddable:2.2.21",
+      "sha256": "bd6b2db8bbf5ef1c12888ae885b72054e70cea7ef4d6e8bb5eca4faa0539393f"
+    },
+    "serialization_compiler": {
+      "coordinate": "org.jetbrains.kotlin:kotlin-serialization-compiler-plugin-embeddable:2.2.21",
+      "sha256": "c5e725c13ccb9f0d2d978cb10997b2972d7d46bef4a5aaa502637ec307478f46"
+    },
+    "aapt2": {
+      "coordinate": "com.android.tools.build:aapt2:jar:8.9.3-12782657:linux",
+      "archive_sha256": "8c73ebe54ab56b2d64ad499afb10f1864112b3003218befc98cd604b80c71399",
+      "executable_sha256": "9fa58e0125a111756f1c26acfe75a95a4fc273513bc2588781ced7b4ee1d2081",
+      "runtime_validated": true
+    },
+    "manifest_merger": "com.android.tools.build:manifest-merger:31.9.3",
+    "r8": {
+      "coordinate": "com.android.tools:r8:8.13.19",
+      "sha256": "7712edbae6a71f35937ffc1bd5f4c202919ef2a5e58d3c3544015a868a3cf457"
+    },
+    "d8": {
+      "sdk_version": "35.0.0",
+      "artifact": "build-tools/35.0.0/lib/d8.jar",
+      "sha256": "305622ad00535684534eb8f742cbf5e628a9abc09d8ea4d39d1babb95bf0cee5",
+      "toolchain_validated": true
+    },
+    "zipalign": {
+      "sdk_version": "35.0.0",
+      "artifact": "build-tools/35.0.0/zipalign",
+      "sha256": "a205d94a45c8522ca1b571dcbe190df145c818f0a29dfb366e4dd78eef4f56a7"
+    },
+    "apksigner": {
+      "sdk_version": "35.0.0",
+      "artifact": "build-tools/35.0.0/lib/apksigner.jar",
+      "sha256": "00ef9948f843fe395d2440ae3ef41405b8040a6d5d46493bd1902ac0ee6deae7"
+    }
+  },
+  "platforms": [
+    "androidx.compose:compose-bom:2026.01.01",
+    "io.github.rosemoe:editor-bom:0.24.6"
+  ],
+  "modules": [
+    {
+      "name": "terminal-emulator",
+      "namespace": "com.termux.terminal",
+      "kind": "android-library",
+      "source_roots": [
+        "terminal-emulator/src/main/java"
+      ],
+      "java_source_roots": [
+        "terminal-emulator/src/main/java"
+      ],
+      "resource_roots": [],
+      "manifest": "terminal-emulator/src/main/AndroidManifest.xml",
+      "dependencies": [],
+      "jvm_target": "17",
+      "resource_compilation": false,
+      "bytecode_transform": "none"
+    },
+    {
+      "name": "terminal-view",
+      "namespace": "com.termux.view",
+      "kind": "android-library",
+      "source_roots": [
+        "terminal-view/src/main/java"
+      ],
+      "java_source_roots": [
+        "terminal-view/src/main/java"
+      ],
+      "resource_roots": [
+        "terminal-view/src/main/res"
+      ],
+      "manifest": "terminal-view/src/main/AndroidManifest.xml",
+      "dependencies": [
+        "terminal-emulator"
+      ],
+      "jvm_target": "17",
+      "resource_compilation": true,
+      "bytecode_transform": "none"
+    },
+    {
+      "name": "app",
+      "namespace": "com.aicode",
+      "kind": "android-application",
+      "source_roots": [
+        "app/src/main/java"
+      ],
+      "java_source_roots": [
+        "app/src/main/java"
+      ],
+      "resource_roots": [
+        "app/src/main/res",
+        "app/src/beta/res"
+      ],
+      "manifest": "app/src/main/AndroidManifest.xml",
+      "dependencies": [
+        "terminal-view",
+        "terminal-emulator"
+      ],
+      "jvm_target": "17",
+      "compose": true,
+      "serialization": true,
+      "ksp_processors": [
+        "androidx.room:room-compiler:2.7.1",
+        "com.google.dagger:hilt-compiler:2.56.1"
+      ],
+      "ksp_options": {
+        "room.schemaLocation": "app/schemas"
+      },
+      "room_schema_root": "app/schemas",
+      "java_resource_roots": [
+        "app/src/main/java"
+      ],
+      "r8": {
+        "enabled": true,
+        "version": "8.13.19",
+        "rules": [
+          "app/proguard-rules.pro"
+        ],
+        "mapping_required": true
+      },
+      "desugaring": {
+        "enabled": true,
+        "configuration": "com.android.tools:desugar_jdk_libs:2.1.5"
+      }
+    }
+  ],
+  "hilt": {
+    "required": true,
+    "plugin_version": "2.56.1",
+    "aggregation": true,
+    "validated": true,
+    "processor_round": "ksp-then-javac",
+    "asm_transform": true,
+    "asm_validated": true,
+    "processors": [
+      "com.google.dagger:hilt-compiler:2.56.1",
+      "com.google.dagger:dagger-compiler:2.56.1",
+      "androidx.room:room-compiler:2.7.1"
+    ],
+    "processor_options": {
+      "dagger.fastInit": "enabled",
+      "dagger.hilt.android.internal.disableAndroidSuperclassValidation": "true",
+      "dagger.hilt.android.internal.projectType": "APP"
+    }
+  },
+  "r8": {
+    "enabled": true,
+    "version": "8.13.19",
+    "sha256": "7712edbae6a71f35937ffc1bd5f4c202919ef2a5e58d3c3544015a868a3cf457",
+    "validated": true,
+    "mapping_required": true,
+    "resource_shrinking": true,
+    "rules": [
+      "app/proguard-rules.pro"
+    ]
+  },
+  "dex": {
+    "mode": "d8",
+    "version": "35.0.0",
+    "sha256": "305622ad00535684534eb8f742cbf5e628a9abc09d8ea4d39d1babb95bf0cee5",
+    "silent_fallback": false,
+    "toolchain_validated": true,
+    "desugaring": true
+  },
+  "desugaring": {
+    "enabled": true,
+    "dependency": "com.android.tools:desugar_jdk_libs:2.1.5",
+    "configuration_dependency": "com.android.tools:desugar_jdk_libs_configuration:2.1.5",
+    "library_sha256": "d8044befae095781b9a80bf1faa92edc30382d75d437476784c1bf991598a976",
+    "configuration_sha256": "7bc9051b3a1ec19806311dcb6aa9b9ba7ef9c22caa6f4810da55bde285fb7770",
+    "configuration_entry": "META-INF/desugar/d8/desugar.json",
+    "validated": true
+  },
+  "runtime_dependencies": [
+    "androidx.activity:activity-compose:1.10.1",
+    "androidx.annotation:annotation:1.3.0",
+    "androidx.savedstate:savedstate:1.3.3",
+    "androidx.compose.animation:animation:1.10.2",
+    "androidx.compose.material:material-icons-core:1.7.8",
+    "androidx.compose.material:material-icons-extended:1.7.8",
+    "androidx.compose.material3:material3:1.4.0",
+    "androidx.compose.ui:ui:1.10.2",
+    "androidx.compose.ui:ui-tooling-preview:1.10.2",
+    "androidx.core:core:1.17.0",
+    "androidx.datastore:datastore-preferences:1.1.4",
+    "androidx.hilt:hilt-navigation-compose:1.2.0",
+    "androidx.hilt:hilt-work:1.2.0",
+    "androidx.lifecycle:lifecycle-process:2.9.0",
+    "androidx.lifecycle:lifecycle-runtime-compose:2.9.0",
+    "androidx.lifecycle:lifecycle-viewmodel-compose:2.9.0",
+    "androidx.navigation:navigation-compose:2.9.0",
+    "androidx.room:room-ktx:2.7.1",
+    "androidx.room:room-runtime:2.7.1",
+    "androidx.webkit:webkit:1.12.1",
+    "androidx.work:work-runtime-ktx:2.10.0",
+    "br.com.devsrsouza.compose.icons:feather:1.1.1",
+    "com.google.dagger:hilt-android:2.56.1",
+    "com.hierynomus:sshj:0.38.0",
+    "com.mikepenz:multiplatform-markdown-renderer-code:0.41.0",
+    "com.mikepenz:multiplatform-markdown-renderer-m3:0.41.0",
+    "com.patrykandpatrick.vico:compose-m3:2.4.4",
+    "com.squareup.okhttp3:okhttp:4.12.0",
+    "com.google.code.gson:gson:2.11.0",
+    "com.squareup.retrofit2:converter-gson:2.11.0",
+    "com.squareup.retrofit2:retrofit:2.11.0",
+    "commons-net:commons-net:3.10.0",
+    "dev.rikka.shizuku:api:13.1.5",
+    "dev.rikka.shizuku:provider:13.1.5",
+    "dev.snipme:highlights-jvm:1.1.0",
+    "io.github.rosemoe:editor:0.24.6",
+    "io.github.rosemoe:language-textmate:0.24.6",
+    "org.apache.commons:commons-compress:1.26.2",
+    "org.apache.ftpserver:ftpserver-core:1.2.0",
+    "org.bouncycastle:bcpkix-jdk18on:1.78.1",
+    "org.bouncycastle:bcprov-jdk18on:1.78.1",
+    "org.bouncycastle:bcutil-jdk18on:1.78.1",
+    "org.jsoup:jsoup:1.18.1",
+    "org.jetbrains.kotlin:kotlin-stdlib:2.2.21",
+    "org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2",
+    "org.jetbrains.kotlinx:kotlinx-coroutines-core:1.10.2",
+    "org.jetbrains.kotlinx:kotlinx-serialization-json:1.8.1",
+    "org.slf4j:slf4j-simple:2.0.9",
+    "org.tukaani:xz:1.10",
+    "org.yaml:snakeyaml:2.2",
+    "ru.noties:jlatexmath-android:0.2.0",
+    "sh.calvin.reorderable:reorderable:3.1.0"
+  ],
+  "dependency_version_overrides": {
+    "androidx.annotation:annotation:1.3.0": "androidx.annotation:annotation:1.9.1"
+  },
+  "testing": {
+    "packaged_in_release_artifact": false,
+    "unit_test_sources": [
+      "app/src/test/java"
+    ],
+    "test_dependencies": [
+      "junit:junit:4.13.2",
+      "androidx.room:room-testing:2.7.1",
+      "org.robolectric:robolectric:4.15.1",
+      "androidx.test:core-ktx:1.6.1",
+      "androidx.test.ext:junit:1.1.5",
+      "org.jetbrains.kotlinx:kotlinx-coroutines-test:1.10.2",
+      "io.mockk:mockk:1.14.11"
+    ],
+    "migration_script": "scripts/check_migrations.py",
+    "migration_assets": "app/src/main/assets/migrations"
+  },
+  "package_inputs": {
+    "asset_roots": [
+      "app/src/main/assets",
+      "app/src/_armAssets"
+    ],
+    "documentation_root": "docs-site/docs",
+    "documentation_output": "assets/docs",
+    "jni_roots": [
+      "app/src/_armJniLibs/arm64-v8a"
+    ],
+    "native_libraries_are_opaque_inputs": true,
+    "use_legacy_native_packaging": true,
+    "strip_native_libraries": false,
+    "resource_excludes": [
+      "META-INF/AL2.0",
+      "META-INF/LGPL2.1",
+      "META-INF/DEPENDENCIES",
+      "META-INF/LICENSE",
+      "META-INF/LICENSE.txt",
+      "META-INF/license.txt",
+      "META-INF/NOTICE",
+      "META-INF/NOTICE.txt",
+      "META-INF/notice.txt",
+      "META-INF/INDEX.LIST",
+      "sshj.properties",
+      "kotlin-tooling-metadata.json",
+      "DebugProbesKt.bin",
+      "META-INF/versions/9/OSGI-INF/MANIFEST.MF"
+    ]
+  },
+  "resources": {
+    "aapt2_sha256": "9fa58e0125a111756f1c26acfe75a95a4fc273513bc2588781ced7b4ee1d2081",
+    "manifest_merger": "com.android.tools.build:manifest-merger:31.9.3",
+    "library_r_strategy": "copy-main-r-java-by-package",
+    "package_id": 127,
+    "min_sdk": 26,
+    "target_sdk": 28
+  },
+  "repositories": [
+    "https://jitpack.io",
+    "https://mirrors.cloud.tencent.com/nexus/repository/maven-public/",
+    "https://dl.google.com/dl/android/maven2",
+    "https://repo.maven.apache.org/maven2"
+  ],
+  "dependency_cache": "build/bm-source/dependency-cache",
+  "dependency_locks": {
+    "runtime": "aicode_beta_runtime.lock.json",
+    "processor": "aicode_beta_processor.lock.json",
+    "desugar": "aicode_beta_desugar.lock.json",
+    "r8": "aicode_beta_r8.lock.json",
+    "manifest_merger": "aicode_beta_manifest_merger.lock.json"
+  },
+  "dependency_lock": {
+    "path": "aicode_beta_deps.lock.json",
+    "format": 2,
+    "sha256": "9cac46abba164690490a5fa18946132e4fff5ae47131d25bc5af47e91978b3a8",
+    "validated": true,
+    "offline_replay_verified": true,
+    "roots": 60,
+    "gradle_declared_roots": 51,
+    "gradle_root_diff": 0,
+    "poms": 434,
+    "modules": 434,
+    "module_present": 291,
+    "module_absent": 143,
+    "artifacts": 207,
+    "jars": 108,
+    "aars": 99,
+    "available_at_selections": 79,
+    "unresolved": []
+  },
+  "_config_path": "/root/workspace/40_bm构建器/aicode_beta_sources.json"
+}

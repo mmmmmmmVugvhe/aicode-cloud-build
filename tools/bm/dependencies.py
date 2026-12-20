@@ -342,106 +342,155 @@ class Resolver:
                                         coordinate.type, coordinate.classifier)
             return coordinate.artifact_key
 
-        selected = {}
-        selected_scopes = {}
-        root_models = []
-        for coordinates_to_load, category in ((platform_roots, "platform"),
-                                              (enforced_platform_roots, "enforced-platform")):
-            for coordinate in coordinates_to_load:
-                model = self._load_model(coordinate.group, coordinate.artifact, coordinate.version, (),
-                                         platform_category=category)
-                if model.packaging != "pom":
-                    raise ResolverError(f"Gradle platform 根必须解析到 Maven packaging=pom：{coordinate.pom_notation}")
-                self._add_gradle_constraints(model, enforced=(category == "enforced-platform"))
-        for root in roots:
-            model = self._load_model(root.group, root.artifact, root.version, (), preferred_type=root.type)
-            resolved_root = root.with_type(root.type or self._model_artifact_type(model))
-            if resolved_root.type == "pom":
-                raise ResolverError(f"根坐标不是可下载的 JAR/AAR：{resolved_root.notation}")
-            key = selection_key(resolved_root, model)
-            if key not in selected:
-                selected[key] = (resolved_root, model)
-                selected_scopes[key] = "compile"
-                root_models.append((resolved_root, model))
-            self._add_gradle_constraints(model)
+        def resolve_versions(pins):
+            selected = {}
+            selected_scopes = {}
+            requested_versions = {}
 
-        queue = deque()
-        for coordinate, model in root_models:
-            for dependency in model.dependencies:
-                queue.append((dependency, (), "compile", 1, True))
+            def record_request(coordinate):
+                key = (coordinate.group, coordinate.artifact)
+                current = requested_versions.get(key)
+                if current is None or _version_sort_key(coordinate.version) > _version_sort_key(current):
+                    requested_versions[key] = coordinate.version
 
-        expanded = set()
-        unresolved = []
-        while queue or unresolved:
-            if not queue:
-                dependency, inherited_exclusions, parent_scope, depth, direct = unresolved.pop(0)
-            else:
-                dependency, inherited_exclusions, parent_scope, depth, direct = queue.popleft()
-            if depth > self.max_artifacts:
-                raise ResolverError(f"Maven 依赖深度超过限制 {self.max_artifacts}")
-            if dependency.scope == "test" or (dependency.scope == "provided" and not direct) or (dependency.optional and not direct):
-                continue
-            if dependency.scope == "system":
-                raise ResolverError(f"不支持 system scope：{dependency.coordinate.notation}")
-            if dependency.scope == "import":
-                raise ResolverError(f"scope=import 只能出现在 dependencyManagement：{dependency.coordinate.notation}")
-            if dependency.scope not in ("", "compile", "runtime", "provided"):
-                raise ResolverError(f"不支持 Maven scope {dependency.scope!r}：{dependency.coordinate.notation}")
-            coordinate = dependency.coordinate
-            if self._is_excluded(coordinate, inherited_exclusions):
-                continue
-            if not coordinate.version and not self._gradle_constraints.get((coordinate.group, coordinate.artifact)):
-                if queue:
-                    unresolved.append((dependency, inherited_exclusions, parent_scope, depth, direct))
-                    if len(unresolved) > self.max_artifacts:
-                        raise ResolverError("Gradle dependency constraints 无法闭合未定版本依赖")
+            def settle(coordinate):
+                resolved = self._resolve_gradle_version(coordinate)
+                if resolved.version:
+                    record_request(resolved)
+                pinned = pins.get((resolved.group, resolved.artifact))
+                if pinned is not None:
+                    constraints = self._gradle_constraints.get((resolved.group, resolved.artifact), ())
+                    if (not any(item.enforced for item in constraints)
+                            and _version_sort_key(pinned) > _version_sort_key(resolved.version)):
+                        resolved = Coordinate(resolved.group, resolved.artifact, pinned,
+                                              resolved.type, resolved.classifier)
+                return resolved
+
+            root_models = []
+            for coordinates_to_load, category in ((platform_roots, "platform"),
+                                                  (enforced_platform_roots, "enforced-platform")):
+                for coordinate in coordinates_to_load:
+                    coordinate = settle(coordinate)
+                    model = self._load_model(coordinate.group, coordinate.artifact, coordinate.version, (),
+                                             platform_category=category)
+                    if model.packaging != "pom":
+                        raise ResolverError(f"Gradle platform 根必须解析到 Maven packaging=pom：{coordinate.pom_notation}")
+                    self._add_gradle_constraints(model, enforced=(category == "enforced-platform"))
+            for root in roots:
+                root = settle(root)
+                model = self._load_model(root.group, root.artifact, root.version, (), preferred_type=root.type)
+                resolved_root = root.with_type(root.type or self._model_artifact_type(model))
+                if resolved_root.type == "pom":
+                    raise ResolverError(f"根坐标不是可下载的 JAR/AAR：{resolved_root.notation}")
+                key = selection_key(resolved_root, model)
+                if key not in selected:
+                    selected[key] = (resolved_root, model)
+                    selected_scopes[key] = "compile"
+                    root_models.append((resolved_root, model))
+                self._add_gradle_constraints(model)
+
+            queue = deque()
+            for coordinate, model in root_models:
+                for dependency in model.dependencies:
+                    queue.append((dependency, (), "compile", 1, True))
+
+            expanded = set()
+            unresolved = []
+            while queue or unresolved:
+                if not queue:
+                    dependency, inherited_exclusions, parent_scope, depth, direct = unresolved.pop(0)
+                else:
+                    dependency, inherited_exclusions, parent_scope, depth, direct = queue.popleft()
+                if depth > self.max_artifacts:
+                    raise ResolverError(f"Maven 依赖深度超过限制 {self.max_artifacts}")
+                if dependency.scope == "test" or (dependency.scope == "provided" and not direct) or (dependency.optional and not direct):
                     continue
-                raise ResolverError(f"Gradle module dependency 未声明版本且无 BOM/constraint：{coordinate.group}:{coordinate.artifact}")
-            coordinate = self._resolve_gradle_version(coordinate)
-            if dependency.platform_category:
-                category = dependency.platform_category
-                if category not in ("platform", "enforced-platform"):
-                    raise ResolverError(f"不支持 Gradle platform category {category!r}：{coordinate.pom_notation}")
-                model = self._load_model(coordinate.group, coordinate.artifact, coordinate.version, (),
-                                         dependency.variant_attributes, category)
-                self._add_gradle_constraints(model, enforced=(category == "enforced-platform"))
+                if dependency.scope == "system":
+                    raise ResolverError(f"不支持 system scope：{dependency.coordinate.notation}")
+                if dependency.scope == "import":
+                    raise ResolverError(f"scope=import 只能出现在 dependencyManagement：{dependency.coordinate.notation}")
+                if dependency.scope not in ("", "compile", "runtime", "provided"):
+                    raise ResolverError(f"不支持 Maven scope {dependency.scope!r}：{dependency.coordinate.notation}")
+                coordinate = dependency.coordinate
+                if self._is_excluded(coordinate, inherited_exclusions):
+                    continue
+                if not coordinate.version and not self._gradle_constraints.get((coordinate.group, coordinate.artifact)):
+                    if queue:
+                        unresolved.append((dependency, inherited_exclusions, parent_scope, depth, direct))
+                        if len(unresolved) > self.max_artifacts:
+                            raise ResolverError("Gradle dependency constraints 无法闭合未定版本依赖")
+                        continue
+                    raise ResolverError(f"Gradle module dependency 未声明版本且无 BOM/constraint：{coordinate.group}:{coordinate.artifact}")
+                coordinate = settle(coordinate)
+                if dependency.platform_category:
+                    category = dependency.platform_category
+                    if category not in ("platform", "enforced-platform"):
+                        raise ResolverError(f"不支持 Gradle platform category {category!r}：{coordinate.pom_notation}")
+                    model = self._load_model(coordinate.group, coordinate.artifact, coordinate.version, (),
+                                             dependency.variant_attributes, category)
+                    self._add_gradle_constraints(model, enforced=(category == "enforced-platform"))
+                    path_exclusions = tuple(sorted(set(inherited_exclusions).union(dependency.exclusions)))
+                    state = (coordinate.pom_notation, category, path_exclusions)
+                    if state not in expanded:
+                        expanded.add(state)
+                        for child in model.dependencies:
+                            queue.append((child, path_exclusions, parent_scope, depth + 1, False))
+                    continue
+                if coordinate.type == "pom":
+                    raise ResolverError(f"POM dependency 只能作 BOM import，不能當作二进位依赖：{coordinate.notation}")
+                scope = dependency.scope if direct and dependency.scope == "provided" else (
+                    "runtime" if parent_scope == "runtime" or dependency.scope == "runtime" else "compile")
+                if dependency.scope == "provided":
+                    coordinate = coordinate.with_type(coordinate.type or "jar")
                 path_exclusions = tuple(sorted(set(inherited_exclusions).union(dependency.exclusions)))
-                state = (coordinate.pom_notation, category, path_exclusions)
-                if state not in expanded:
-                    expanded.add(state)
-                    for child in model.dependencies:
-                        queue.append((child, path_exclusions, parent_scope, depth + 1, False))
-                continue
-            if coordinate.type == "pom":
-                raise ResolverError(f"POM dependency 只能作 BOM import，不能當作二进位依赖：{coordinate.notation}")
-            scope = dependency.scope if direct and dependency.scope == "provided" else (
-                "runtime" if parent_scope == "runtime" or dependency.scope == "runtime" else "compile")
-            if dependency.scope == "provided":
-                coordinate = coordinate.with_type(coordinate.type or "jar")
-            path_exclusions = tuple(sorted(set(inherited_exclusions).union(dependency.exclusions)))
-            model = self._load_model(coordinate.group, coordinate.artifact, coordinate.version, (),
-                                     dict(dependency.variant_attributes), preferred_type=coordinate.type)
-            coordinate = coordinate.with_type(coordinate.type or self._model_artifact_type(model))
-            key = selection_key(coordinate, model)
-            selected_entry = selected.get(key)
-            selected_coordinate = selected_entry[0] if selected_entry else None
-            if selected_coordinate is not None and selected_coordinate.version != coordinate.version:
-                continue
-            if selected_scopes.get(key) == "runtime" and scope == "compile":
-                selected_scopes[key] = "compile"
-            elif key not in selected_scopes:
-                selected_scopes[key] = scope
-            state = (coordinate.notation, scope, path_exclusions)
-            if state in expanded:
-                continue
-            expanded.add(state)
-            if len(expanded) > self.max_artifacts:
-                raise ResolverError(f"Maven 依赖节点超过限制 {self.max_artifacts}")
-            self._add_gradle_constraints(model)
-            if selected_entry is None:
-                selected[key] = (coordinate, model)
-            for child in model.dependencies:
-                queue.append((child, path_exclusions, scope, depth + 1, False))
+                model = self._load_model(coordinate.group, coordinate.artifact, coordinate.version, (),
+                                         dict(dependency.variant_attributes), preferred_type=coordinate.type)
+                coordinate = coordinate.with_type(coordinate.type or self._model_artifact_type(model))
+                key = selection_key(coordinate, model)
+                selected_entry = selected.get(key)
+                selected_coordinate = selected_entry[0] if selected_entry else None
+                if selected_coordinate is not None and selected_coordinate.version != coordinate.version:
+                    continue
+                if selected_scopes.get(key) == "runtime" and scope == "compile":
+                    selected_scopes[key] = "compile"
+                elif key not in selected_scopes:
+                    selected_scopes[key] = scope
+                state = (coordinate.notation, scope, path_exclusions)
+                if state in expanded:
+                    continue
+                expanded.add(state)
+                if len(expanded) > self.max_artifacts:
+                    raise ResolverError(f"Maven 依赖节点超过限制 {self.max_artifacts}")
+                self._add_gradle_constraints(model)
+                if selected_entry is None:
+                    selected[key] = (coordinate, model)
+                for child in model.dependencies:
+                    queue.append((child, path_exclusions, scope, depth + 1, False))
+            return selected, selected_scopes, requested_versions
+
+        pins = {}
+        while True:
+            module_aliases.clear()
+            self._gradle_constraints = {}
+            selected, selected_scopes, requested_versions = resolve_versions(pins)
+            updated_pins = dict(pins)
+            for (group, artifact), version in requested_versions.items():
+                constraints = self._gradle_constraints.get((group, artifact), ())
+                if any(item.enforced for item in constraints):
+                    continue
+                current = updated_pins.get((group, artifact))
+                if current is None or _version_sort_key(version) > _version_sort_key(current):
+                    updated_pins[(group, artifact)] = version
+            for (group, artifact), constraints in self._gradle_constraints.items():
+                if any(item.enforced for item in constraints):
+                    continue
+                for item in constraints:
+                    current = updated_pins.get((group, artifact))
+                    if current is None or _version_sort_key(item.version) > _version_sort_key(current):
+                        updated_pins[(group, artifact)] = item.version
+            if updated_pins == pins:
+                break
+            pins = updated_pins
 
         resolved = []
         for coordinate, model in selected.values():

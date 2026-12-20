@@ -1,0 +1,358 @@
+{
+  "artifacts": [
+    {
+      "aar_entries": [],
+      "classifier": "",
+      "coordinate": "org.jetbrains.kotlin:kotlin-compiler-embeddable:2.2.21",
+      "file": "org/jetbrains/kotlin/kotlin-compiler-embeddable/2.2.21/kotlin-compiler-embeddable-2.2.21.jar",
+      "module_coordinate": "",
+      "module_sha256": "",
+      "path": "org/jetbrains/kotlin/kotlin-compiler-embeddable/2.2.21/kotlin-compiler-embeddable-2.2.21.jar",
+      "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+      "scope": "compile",
+      "sha256": "9588fa696ac5507af764fd5660df6894185e12704ec1bc3f5cb772af4987f295",
+      "type": "jar",
+      "variant_attributes": {},
+      "variant_name": ""
+    },
+    {
+      "aar_entries": [],
+      "classifier": "",
+      "coordinate": "org.jetbrains.kotlin:kotlin-compose-compiler-plugin-embeddable:2.2.21",
+      "file": "org/jetbrains/kotlin/kotlin-compose-compiler-plugin-embeddable/2.2.21/kotlin-compose-compiler-plugin-embeddable-2.2.21.jar",
+      "module_coordinate": "",
+      "module_sha256": "",
+      "path": "org/jetbrains/kotlin/kotlin-compose-compiler-plugin-embeddable/2.2.21/kotlin-compose-compiler-plugin-embeddable-2.2.21.jar",
+      "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+      "scope": "compile",
+      "sha256": "bd6b2db8bbf5ef1c12888ae885b72054e70cea7ef4d6e8bb5eca4faa0539393f",
+      "type": "jar",
+      "variant_attributes": {},
+      "variant_name": ""
+    },
+    {
+      "aar_entries": [],
+      "classifier": "",
+      "coordinate": "org.jetbrains.kotlin:kotlin-daemon-embeddable:2.2.21",
+      "file": "org/jetbrains/kotlin/kotlin-daemon-embeddable/2.2.21/kotlin-daemon-embeddable-2.2.21.jar",
+      "module_coordinate": "",
+      "module_sha256": "",
+      "path": "org/jetbrains/kotlin/kotlin-daemon-embeddable/2.2.21/kotlin-daemon-embeddable-2.2.21.jar",
+      "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+      "scope": "runtime",
+      "sha256": "91c0673c22e44b054ae0314d323860ebe1f3aff3f0ebc74fff82c4733dde09be",
+      "type": "jar",
+      "variant_attributes": {},
+      "variant_name": ""
+    },
+    {
+      "aar_entries": [],
+      "classifier": "",
+      "coordinate": "org.jetbrains.kotlin:kotlin-reflect:1.6.10",
+      "file": "org/jetbrains/kotlin/kotlin-reflect/1.6.10/kotlin-reflect-1.6.10.jar",
+      "module_coordinate": "",
+      "module_sha256": "",
+      "path": "org/jetbrains/kotlin/kotlin-reflect/1.6.10/kotlin-reflect-1.6.10.jar",
+      "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+      "scope": "runtime",
+      "sha256": "3277ac102ae17aad10a55abec75ff5696c8d109790396434b496e75087854203",
+      "type": "jar",
+      "variant_attributes": {},
+      "variant_name": ""
+    },
+    {
+      "aar_entries": [],
+      "classifier": "",
+      "coordinate": "org.jetbrains.kotlin:kotlin-script-runtime:2.2.21",
+      "file": "org/jetbrains/kotlin/kotlin-script-runtime/2.2.21/kotlin-script-runtime-2.2.21.jar",
+      "module_coordinate": "",
+      "module_sha256": "",
+      "path": "org/jetbrains/kotlin/kotlin-script-runtime/2.2.21/kotlin-script-runtime-2.2.21.jar",
+      "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+      "scope": "runtime",
+      "sha256": "2b1519b427b514d1536c1b425674b03fe914af637924028e9959c6625442df51",
+      "type": "jar",
+      "variant_attributes": {},
+      "variant_name": ""
+    },
+    {
+      "aar_entries": [],
+      "classifier": "",
+      "coordinate": "org.jetbrains.kotlin:kotlin-serialization-compiler-plugin-embeddable:2.2.21",
+      "file": "org/jetbrains/kotlin/kotlin-serialization-compiler-plugin-embeddable/2.2.21/kotlin-serialization-compiler-plugin-embeddable-2.2.21.jar",
+      "module_coordinate": "",
+      "module_sha256": "",
+      "path": "org/jetbrains/kotlin/kotlin-serialization-compiler-plugin-embeddable/2.2.21/kotlin-serialization-compiler-plugin-embeddable-2.2.21.jar",
+      "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+      "scope": "compile",
+      "sha256": "c5e725c13ccb9f0d2d978cb10997b2972d7d46bef4a5aaa502637ec307478f46",
+      "type": "jar",
+      "variant_attributes": {},
+      "variant_name": ""
+    },
+    {
+      "aar_entries": [],
+      "classifier": "",
+      "coordinate": "org.jetbrains.kotlin:kotlin-stdlib:2.2.21",
+      "file": "org/jetbrains/kotlin/kotlin-stdlib/2.2.21/kotlin-stdlib-2.2.21.jar",
+      "module_coordinate": "org.jetbrains.kotlin:kotlin-stdlib:2.2.21",
+      "module_sha256": "bfbc657ddd3a8e37e4c8ad417968d5eb0b0b171c9fce48f962c2ad32ee434c21",
+      "path": "org/jetbrains/kotlin/kotlin-stdlib/2.2.21/kotlin-stdlib-2.2.21.jar",
+      "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+      "scope": "runtime",
+      "sha256": "6558a3d233da56a20934b32159f9db5f86ed5816ef098f78a2c223dc6abb79dd",
+      "type": "jar",
+      "variant_attributes": {
+        "org.gradle.category": "library",
+        "org.gradle.jvm.environment": "standard-jvm",
+        "org.gradle.libraryelements": "jar",
+        "org.gradle.usage": "java-runtime",
+        "org.jetbrains.kotlin.platform.type": "jvm"
+      },
+      "variant_name": "jvmRuntimeElements"
+    },
+    {
+      "aar_entries": [],
+      "classifier": "",
+      "coordinate": "org.jetbrains.kotlinx:kotlinx-coroutines-core-jvm:1.8.0",
+      "file": "org/jetbrains/kotlinx/kotlinx-coroutines-core-jvm/1.8.0/kotlinx-coroutines-core-jvm-1.8.0.jar",
+      "module_coordinate": "org.jetbrains.kotlinx:kotlinx-coroutines-core-jvm:1.8.0",
+      "module_sha256": "ff6a22da40040938751db0ae21177e76517dbf126a76796f5426727bf76c1228",
+      "path": "org/jetbrains/kotlinx/kotlinx-coroutines-core-jvm/1.8.0/kotlinx-coroutines-core-jvm-1.8.0.jar",
+      "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+      "scope": "runtime",
+      "sha256": "9860906a1937490bf5f3b06d2f0e10ef451e65b95b269f22daf68a3d1f5065c5",
+      "type": "jar",
+      "variant_attributes": {
+        "org.gradle.category": "library",
+        "org.gradle.libraryelements": "jar",
+        "org.gradle.usage": "java-runtime",
+        "org.jetbrains.kotlin.platform.type": "jvm"
+      },
+      "variant_name": "jvmRuntimeElements-published"
+    },
+    {
+      "aar_entries": [],
+      "classifier": "",
+      "coordinate": "org.jetbrains:annotations:13.0",
+      "file": "org/jetbrains/annotations/13.0/annotations-13.0.jar",
+      "module_coordinate": "",
+      "module_sha256": "",
+      "path": "org/jetbrains/annotations/13.0/annotations-13.0.jar",
+      "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+      "scope": "runtime",
+      "sha256": "ace2a10dc8e2d5fd34925ecac03e4988b2c0f851650c94b8cef49ba1bd111478",
+      "type": "jar",
+      "variant_attributes": {},
+      "variant_name": ""
+    }
+  ],
+  "enforced_platform_coordinates": [],
+  "expected_sha256": {
+    "org.jetbrains.kotlin:kotlin-compiler-embeddable:2.2.21": "9588fa696ac5507af764fd5660df6894185e12704ec1bc3f5cb772af4987f295",
+    "org.jetbrains.kotlin:kotlin-compose-compiler-plugin-embeddable:2.2.21": "bd6b2db8bbf5ef1c12888ae885b72054e70cea7ef4d6e8bb5eca4faa0539393f",
+    "org.jetbrains.kotlin:kotlin-serialization-compiler-plugin-embeddable:2.2.21": "c5e725c13ccb9f0d2d978cb10997b2972d7d46bef4a5aaa502637ec307478f46"
+  },
+  "format": 2,
+  "gradle_attributes": {
+    "com.android.build.api.attributes.BuildTypeAttr": "release",
+    "org.gradle.category": "library",
+    "org.gradle.usage": "java-runtime",
+    "org.jetbrains.kotlin.platform.type": "jvm"
+  },
+  "modules": [
+    {
+      "coordinate": "org.jetbrains.kotlin:kotlin-compiler-embeddable:2.2.21",
+      "present": false,
+      "repositories": [
+        "https://jitpack.io",
+        "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+        "https://dl.google.com/dl/android/maven2",
+        "https://repo.maven.apache.org/maven2"
+      ],
+      "selected": {}
+    },
+    {
+      "coordinate": "org.jetbrains.kotlin:kotlin-compose-compiler-plugin-embeddable:2.2.21",
+      "present": false,
+      "repositories": [
+        "https://jitpack.io",
+        "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+        "https://dl.google.com/dl/android/maven2",
+        "https://repo.maven.apache.org/maven2"
+      ],
+      "selected": {}
+    },
+    {
+      "coordinate": "org.jetbrains.kotlin:kotlin-daemon-embeddable:2.2.21",
+      "present": false,
+      "repositories": [
+        "https://jitpack.io",
+        "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+        "https://dl.google.com/dl/android/maven2",
+        "https://repo.maven.apache.org/maven2"
+      ],
+      "selected": {}
+    },
+    {
+      "coordinate": "org.jetbrains.kotlin:kotlin-reflect:1.6.10",
+      "present": false,
+      "repositories": [
+        "https://jitpack.io",
+        "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+        "https://dl.google.com/dl/android/maven2",
+        "https://repo.maven.apache.org/maven2"
+      ],
+      "selected": {}
+    },
+    {
+      "coordinate": "org.jetbrains.kotlin:kotlin-script-runtime:2.2.21",
+      "present": false,
+      "repositories": [
+        "https://jitpack.io",
+        "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+        "https://dl.google.com/dl/android/maven2",
+        "https://repo.maven.apache.org/maven2"
+      ],
+      "selected": {}
+    },
+    {
+      "coordinate": "org.jetbrains.kotlin:kotlin-serialization-compiler-plugin-embeddable:2.2.21",
+      "present": false,
+      "repositories": [
+        "https://jitpack.io",
+        "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+        "https://dl.google.com/dl/android/maven2",
+        "https://repo.maven.apache.org/maven2"
+      ],
+      "selected": {}
+    },
+    {
+      "coordinate": "org.jetbrains.kotlin:kotlin-stdlib:2.2.21",
+      "present": true,
+      "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+      "selected": {
+        "{\"attributes\":{\"com.android.build.api.attributes.BuildTypeAttr\":\"release\",\"org.gradle.category\":\"library\",\"org.gradle.usage\":\"java-runtime\",\"org.jetbrains.kotlin.platform.type\":\"jvm\"},\"category\":\"\"}": {
+          "attributes": {
+            "org.gradle.category": "library",
+            "org.gradle.jvm.environment": "standard-jvm",
+            "org.gradle.libraryelements": "jar",
+            "org.gradle.usage": "java-runtime",
+            "org.jetbrains.kotlin.platform.type": "jvm"
+          },
+          "file": "org/jetbrains/kotlin/kotlin-stdlib/2.2.21/kotlin-stdlib-2.2.21.jar",
+          "sha256": "6558a3d233da56a20934b32159f9db5f86ed5816ef098f78a2c223dc6abb79dd",
+          "size": 1761445,
+          "variant": "jvmRuntimeElements"
+        }
+      },
+      "sha256": "bfbc657ddd3a8e37e4c8ad417968d5eb0b0b171c9fce48f962c2ad32ee434c21"
+    },
+    {
+      "coordinate": "org.jetbrains.kotlinx:kotlinx-coroutines-bom:1.8.0",
+      "present": false,
+      "repositories": [
+        "https://jitpack.io",
+        "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+        "https://dl.google.com/dl/android/maven2",
+        "https://repo.maven.apache.org/maven2"
+      ],
+      "selected": {}
+    },
+    {
+      "coordinate": "org.jetbrains.kotlinx:kotlinx-coroutines-core-jvm:1.8.0",
+      "present": true,
+      "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+      "selected": {
+        "{\"attributes\":{\"com.android.build.api.attributes.BuildTypeAttr\":\"release\",\"org.gradle.category\":\"library\",\"org.gradle.usage\":\"java-runtime\",\"org.jetbrains.kotlin.platform.type\":\"jvm\"},\"category\":\"\"}": {
+          "attributes": {
+            "org.gradle.category": "library",
+            "org.gradle.libraryelements": "jar",
+            "org.gradle.usage": "java-runtime",
+            "org.jetbrains.kotlin.platform.type": "jvm"
+          },
+          "file": "org/jetbrains/kotlinx/kotlinx-coroutines-core-jvm/1.8.0/kotlinx-coroutines-core-jvm-1.8.0.jar",
+          "sha256": "9860906a1937490bf5f3b06d2f0e10ef451e65b95b269f22daf68a3d1f5065c5",
+          "size": 1548360,
+          "variant": "jvmRuntimeElements-published"
+        }
+      },
+      "sha256": "ff6a22da40040938751db0ae21177e76517dbf126a76796f5426727bf76c1228"
+    },
+    {
+      "coordinate": "org.jetbrains:annotations:13.0",
+      "present": false,
+      "repositories": [
+        "https://jitpack.io",
+        "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+        "https://dl.google.com/dl/android/maven2",
+        "https://repo.maven.apache.org/maven2"
+      ],
+      "selected": {}
+    }
+  ],
+  "platform_coordinates": [],
+  "poms": [
+    {
+      "coordinate": "org.jetbrains.kotlin:kotlin-compiler-embeddable:2.2.21",
+      "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+      "sha256": "0b33c64f2622ba3bc8283378bdb7505f2be330a2275807038ad54359b33ddf9b"
+    },
+    {
+      "coordinate": "org.jetbrains.kotlin:kotlin-compose-compiler-plugin-embeddable:2.2.21",
+      "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+      "sha256": "6ac3887fb687b7bddc943b505c63ee9830e7a8f4a1edb1d5cc3c3c9f2cfca3dd"
+    },
+    {
+      "coordinate": "org.jetbrains.kotlin:kotlin-daemon-embeddable:2.2.21",
+      "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+      "sha256": "170bdbecba57ff00a2b8d17ef2c79e08b85f67df69d853ba0a259a4183bfb923"
+    },
+    {
+      "coordinate": "org.jetbrains.kotlin:kotlin-reflect:1.6.10",
+      "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+      "sha256": "57905524274a00ae028aaccc27283f6bc5925a934a046c1cc5d06c8ee4d6d5a9"
+    },
+    {
+      "coordinate": "org.jetbrains.kotlin:kotlin-script-runtime:2.2.21",
+      "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+      "sha256": "8767a540fc5dbe20b7e1283a95f510297e6c0c98b2eac2edc4d0612a2d0f2eaf"
+    },
+    {
+      "coordinate": "org.jetbrains.kotlin:kotlin-serialization-compiler-plugin-embeddable:2.2.21",
+      "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+      "sha256": "ef986977c1dc6954351a6aa6da2b2cd9767e8aea67c29372e43751263e2c0518"
+    },
+    {
+      "coordinate": "org.jetbrains.kotlin:kotlin-stdlib:2.2.21",
+      "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+      "sha256": "cf31f923196c63aedecd0a57c24269bd3702a4e47c0bf0bd64b5ada5de522272"
+    },
+    {
+      "coordinate": "org.jetbrains.kotlinx:kotlinx-coroutines-bom:1.8.0",
+      "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+      "sha256": "1239e9dbe1397cd5971342956b2511bc3ace7b641842e4372a088dcfa8b9ad55"
+    },
+    {
+      "coordinate": "org.jetbrains.kotlinx:kotlinx-coroutines-core-jvm:1.8.0",
+      "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+      "sha256": "a5633abd53467ceb91622d81f2e982080877145e0b76e1b75788715434885d0b"
+    },
+    {
+      "coordinate": "org.jetbrains:annotations:13.0",
+      "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+      "sha256": "965aeb2bedff369819bdde1bf7a0b3b89b8247dd69c88b86375d76163bb8c397"
+    }
+  ],
+  "repositories": [
+    "https://jitpack.io",
+    "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+    "https://dl.google.com/dl/android/maven2",
+    "https://repo.maven.apache.org/maven2"
+  ],
+  "requested": [
+    "org.jetbrains.kotlin:kotlin-compiler-embeddable:2.2.21",
+    "org.jetbrains.kotlin:kotlin-compose-compiler-plugin-embeddable:2.2.21",
+    "org.jetbrains.kotlin:kotlin-serialization-compiler-plugin-embeddable:2.2.21"
+  ]
+}

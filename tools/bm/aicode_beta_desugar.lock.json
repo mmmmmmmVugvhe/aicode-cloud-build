@@ -1,0 +1,93 @@
+{
+  "artifacts": [
+    {
+      "aar_entries": [],
+      "classifier": "",
+      "coordinate": "com.android.tools:desugar_jdk_libs:2.1.5",
+      "file": "com/android/tools/desugar_jdk_libs/2.1.5/desugar_jdk_libs-2.1.5.jar",
+      "module_coordinate": "",
+      "module_sha256": "",
+      "path": "com/android/tools/desugar_jdk_libs/2.1.5/desugar_jdk_libs-2.1.5.jar",
+      "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+      "scope": "compile",
+      "sha256": "d8044befae095781b9a80bf1faa92edc30382d75d437476784c1bf991598a976",
+      "type": "jar",
+      "variant_attributes": {},
+      "variant_name": ""
+    },
+    {
+      "aar_entries": [],
+      "classifier": "",
+      "coordinate": "com.android.tools:desugar_jdk_libs_configuration:2.1.5",
+      "file": "com/android/tools/desugar_jdk_libs_configuration/2.1.5/desugar_jdk_libs_configuration-2.1.5.jar",
+      "module_coordinate": "",
+      "module_sha256": "",
+      "path": "com/android/tools/desugar_jdk_libs_configuration/2.1.5/desugar_jdk_libs_configuration-2.1.5.jar",
+      "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+      "scope": "compile",
+      "sha256": "7bc9051b3a1ec19806311dcb6aa9b9ba7ef9c22caa6f4810da55bde285fb7770",
+      "type": "jar",
+      "variant_attributes": {},
+      "variant_name": ""
+    }
+  ],
+  "enforced_platform_coordinates": [],
+  "expected_sha256": {
+    "com.android.tools:desugar_jdk_libs:2.1.5": "d8044befae095781b9a80bf1faa92edc30382d75d437476784c1bf991598a976",
+    "com.android.tools:desugar_jdk_libs_configuration:2.1.5": "7bc9051b3a1ec19806311dcb6aa9b9ba7ef9c22caa6f4810da55bde285fb7770"
+  },
+  "format": 2,
+  "gradle_attributes": {
+    "com.android.build.api.attributes.BuildTypeAttr": "release",
+    "org.gradle.category": "library",
+    "org.gradle.usage": "java-runtime",
+    "org.jetbrains.kotlin.platform.type": "androidJvm"
+  },
+  "modules": [
+    {
+      "coordinate": "com.android.tools:desugar_jdk_libs:2.1.5",
+      "present": false,
+      "repositories": [
+        "https://jitpack.io",
+        "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+        "https://dl.google.com/dl/android/maven2",
+        "https://repo.maven.apache.org/maven2"
+      ],
+      "selected": {}
+    },
+    {
+      "coordinate": "com.android.tools:desugar_jdk_libs_configuration:2.1.5",
+      "present": false,
+      "repositories": [
+        "https://jitpack.io",
+        "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+        "https://dl.google.com/dl/android/maven2",
+        "https://repo.maven.apache.org/maven2"
+      ],
+      "selected": {}
+    }
+  ],
+  "platform_coordinates": [],
+  "poms": [
+    {
+      "coordinate": "com.android.tools:desugar_jdk_libs:2.1.5",
+      "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+      "sha256": "2e195880f15d4545c8d60b2d2cac52201ccf98db7a29db2577ad5826a930fcca"
+    },
+    {
+      "coordinate": "com.android.tools:desugar_jdk_libs_configuration:2.1.5",
+      "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+      "sha256": "b2099735b93905d6f01b52e136d1364280cd6a72c6e7ea3be274a6c67703f2b4"
+    }
+  ],
+  "repositories": [
+    "https://jitpack.io",
+    "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+    "https://dl.google.com/dl/android/maven2",
+    "https://repo.maven.apache.org/maven2"
+  ],
+  "requested": [
+    "com.android.tools:desugar_jdk_libs:2.1.5",
+    "com.android.tools:desugar_jdk_libs_configuration:2.1.5"
+  ]
+}

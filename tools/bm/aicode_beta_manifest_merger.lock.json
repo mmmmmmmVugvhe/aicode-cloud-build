@@ -1,0 +1,2668 @@
+{
+  "artifacts": [
+    {
+      "aar_entries": [],
+      "classifier": "",
+      "coordinate": "asm:asm:3.2",
+      "file": "asm/asm/3.2/asm-3.2.jar",
+      "module_coordinate": "",
+      "module_sha256": "",
+      "path": "asm/asm/3.2/asm-3.2.jar",
+      "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+      "scope": "compile",
+      "sha256": "1ac3b6e18dbd7053cdbef7374b8401ad7ff64ceb80060ccace4dc35e6eb89d49",
+      "type": "jar",
+      "variant_attributes": {},
+      "variant_name": ""
+    },
+    {
+      "aar_entries": [],
+      "classifier": "",
+      "coordinate": "com.android.tools.analytics-library:protos:31.9.3",
+      "file": "com/android/tools/analytics-library/protos/31.9.3/protos-31.9.3.jar",
+      "module_coordinate": "",
+      "module_sha256": "",
+      "path": "com/android/tools/analytics-library/protos/31.9.3/protos-31.9.3.jar",
+      "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+      "scope": "compile",
+      "sha256": "dd20d4e47ca890b7c352f6f73c87c22f14c218083f1e5ebad9c013e8ba7e4af0",
+      "type": "jar",
+      "variant_attributes": {},
+      "variant_name": ""
+    },
+    {
+      "aar_entries": [],
+      "classifier": "",
+      "coordinate": "com.android.tools.analytics-library:shared:31.9.3",
+      "file": "com/android/tools/analytics-library/shared/31.9.3/shared-31.9.3.jar",
+      "module_coordinate": "",
+      "module_sha256": "",
+      "path": "com/android/tools/analytics-library/shared/31.9.3/shared-31.9.3.jar",
+      "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+      "scope": "compile",
+      "sha256": "38d3fda1ac4cb0f8974a4868da1361a03cfab930e52e5729d99bade40382459c",
+      "type": "jar",
+      "variant_attributes": {},
+      "variant_name": ""
+    },
+    {
+      "aar_entries": [],
+      "classifier": "",
+      "coordinate": "com.android.tools.build:aapt2-proto:8.9.3-12782657",
+      "file": "com/android/tools/build/aapt2-proto/8.9.3-12782657/aapt2-proto-8.9.3-12782657.jar",
+      "module_coordinate": "com.android.tools.build:aapt2-proto:8.9.3-12782657",
+      "module_sha256": "58a9b545a8e60a0c904284e06029a82e7a41e6216a55aa64a9ebf7d67c93721b",
+      "path": "com/android/tools/build/aapt2-proto/8.9.3-12782657/aapt2-proto-8.9.3-12782657.jar",
+      "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+      "scope": "compile",
+      "sha256": "d0f5f5fea9b3c9d9c2caaf68f46209931c0ef61cb1c337815ba9013a89141485",
+      "type": "jar",
+      "variant_attributes": {
+        "org.gradle.category": "library",
+        "org.gradle.dependency.bundling": "external",
+        "org.gradle.jvm.version": 11,
+        "org.gradle.libraryelements": "jar",
+        "org.gradle.usage": "java-runtime"
+      },
+      "variant_name": "runtimeElements"
+    },
+    {
+      "aar_entries": [],
+      "classifier": "",
+      "coordinate": "com.android.tools.build:manifest-merger:31.9.3",
+      "file": "com/android/tools/build/manifest-merger/31.9.3/manifest-merger-31.9.3.jar",
+      "module_coordinate": "com.android.tools.build:manifest-merger:31.9.3",
+      "module_sha256": "a053c67dbbc1d6cfce7672bc98f736fbfd19d905e2d81292f78a480a56166f21",
+      "path": "com/android/tools/build/manifest-merger/31.9.3/manifest-merger-31.9.3.jar",
+      "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+      "scope": "compile",
+      "sha256": "28d0d8c78e26ac565e6f801b96253263fc3e78e4df7663e1fc16353cb12a2107",
+      "type": "jar",
+      "variant_attributes": {
+        "org.gradle.category": "library",
+        "org.gradle.dependency.bundling": "external",
+        "org.gradle.jvm.environment": "standard-jvm",
+        "org.gradle.jvm.version": 11,
+        "org.gradle.libraryelements": "jar",
+        "org.gradle.usage": "java-runtime",
+        "org.jetbrains.kotlin.platform.type": "jvm"
+      },
+      "variant_name": "runtimeElements"
+    },
+    {
+      "aar_entries": [],
+      "classifier": "",
+      "coordinate": "com.android.tools.ddms:ddmlib:31.9.3",
+      "file": "com/android/tools/ddms/ddmlib/31.9.3/ddmlib-31.9.3.jar",
+      "module_coordinate": "",
+      "module_sha256": "",
+      "path": "com/android/tools/ddms/ddmlib/31.9.3/ddmlib-31.9.3.jar",
+      "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+      "scope": "compile",
+      "sha256": "9cdca206e08fbc1f01daa1a0d64ead2a62b8ccc5941569f5181e27e4a6f5fba0",
+      "type": "jar",
+      "variant_attributes": {},
+      "variant_name": ""
+    },
+    {
+      "aar_entries": [],
+      "classifier": "",
+      "coordinate": "com.android.tools.layoutlib:layoutlib-api:31.9.3",
+      "file": "com/android/tools/layoutlib/layoutlib-api/31.9.3/layoutlib-api-31.9.3.jar",
+      "module_coordinate": "",
+      "module_sha256": "",
+      "path": "com/android/tools/layoutlib/layoutlib-api/31.9.3/layoutlib-api-31.9.3.jar",
+      "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+      "scope": "compile",
+      "sha256": "29232e6007625b569e82798d2d8f559d8941ece630fe276e842cd818ebf94b17",
+      "type": "jar",
+      "variant_attributes": {},
+      "variant_name": ""
+    },
+    {
+      "aar_entries": [],
+      "classifier": "",
+      "coordinate": "com.android.tools:annotations:31.9.3",
+      "file": "com/android/tools/annotations/31.9.3/annotations-31.9.3.jar",
+      "module_coordinate": "",
+      "module_sha256": "",
+      "path": "com/android/tools/annotations/31.9.3/annotations-31.9.3.jar",
+      "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+      "scope": "compile",
+      "sha256": "b25995fa7b220d35fbb8e325df071f8291691bfbaff9734c98e38f45ec2a73ee",
+      "type": "jar",
+      "variant_attributes": {},
+      "variant_name": ""
+    },
+    {
+      "aar_entries": [],
+      "classifier": "",
+      "coordinate": "com.android.tools:common:31.9.3",
+      "file": "com/android/tools/common/31.9.3/common-31.9.3.jar",
+      "module_coordinate": "",
+      "module_sha256": "",
+      "path": "com/android/tools/common/31.9.3/common-31.9.3.jar",
+      "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+      "scope": "compile",
+      "sha256": "0380287b1a40fc149590c61aeb3a9c927db56d1920931f30ba4e1f246564f154",
+      "type": "jar",
+      "variant_attributes": {},
+      "variant_name": ""
+    },
+    {
+      "aar_entries": [],
+      "classifier": "",
+      "coordinate": "com.android.tools:dvlib:31.9.3",
+      "file": "com/android/tools/dvlib/31.9.3/dvlib-31.9.3.jar",
+      "module_coordinate": "",
+      "module_sha256": "",
+      "path": "com/android/tools/dvlib/31.9.3/dvlib-31.9.3.jar",
+      "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+      "scope": "compile",
+      "sha256": "e3cf3fdc947788dee8d5baa76cb72a66571174bc4741edf0e3bab97a7ca90e1b",
+      "type": "jar",
+      "variant_attributes": {},
+      "variant_name": ""
+    },
+    {
+      "aar_entries": [],
+      "classifier": "",
+      "coordinate": "com.android.tools:repository:31.9.3",
+      "file": "com/android/tools/repository/31.9.3/repository-31.9.3.jar",
+      "module_coordinate": "",
+      "module_sha256": "",
+      "path": "com/android/tools/repository/31.9.3/repository-31.9.3.jar",
+      "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+      "scope": "compile",
+      "sha256": "ee7331131b6d80dc83ea7d78fb6600847300733f2964d18861709c4d23075e08",
+      "type": "jar",
+      "variant_attributes": {},
+      "variant_name": ""
+    },
+    {
+      "aar_entries": [],
+      "classifier": "",
+      "coordinate": "com.android.tools:sdk-common:31.9.3",
+      "file": "com/android/tools/sdk-common/31.9.3/sdk-common-31.9.3.jar",
+      "module_coordinate": "",
+      "module_sha256": "",
+      "path": "com/android/tools/sdk-common/31.9.3/sdk-common-31.9.3.jar",
+      "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+      "scope": "compile",
+      "sha256": "8943a58b67ac7fb1a0321e7a52a87cfaaec248d3912536c3d728a8dc071fff24",
+      "type": "jar",
+      "variant_attributes": {},
+      "variant_name": ""
+    },
+    {
+      "aar_entries": [],
+      "classifier": "",
+      "coordinate": "com.android.tools:sdklib:31.9.3",
+      "file": "com/android/tools/sdklib/31.9.3/sdklib-31.9.3.jar",
+      "module_coordinate": "",
+      "module_sha256": "",
+      "path": "com/android/tools/sdklib/31.9.3/sdklib-31.9.3.jar",
+      "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+      "scope": "compile",
+      "sha256": "ee9d81187dab97900640c41e2ae30c0ebaf4572dd56a7d7e34447c93d794c2fd",
+      "type": "jar",
+      "variant_attributes": {},
+      "variant_name": ""
+    },
+    {
+      "aar_entries": [],
+      "classifier": "",
+      "coordinate": "com.github.luben:zstd-jni:1.5.0-2",
+      "file": "com/github/luben/zstd-jni/1.5.0-2/zstd-jni-1.5.0-2.jar",
+      "module_coordinate": "",
+      "module_sha256": "",
+      "path": "com/github/luben/zstd-jni/1.5.0-2/zstd-jni-1.5.0-2.jar",
+      "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+      "scope": "compile",
+      "sha256": "b66a7029711976566c921ef255c57192fbbdc42a96c11ad3d879e6ad6001be12",
+      "type": "jar",
+      "variant_attributes": {},
+      "variant_name": ""
+    },
+    {
+      "aar_entries": [],
+      "classifier": "",
+      "coordinate": "com.google.code.findbugs:jsr305:3.0.2",
+      "file": "com/google/code/findbugs/jsr305/3.0.2/jsr305-3.0.2.jar",
+      "module_coordinate": "",
+      "module_sha256": "",
+      "path": "com/google/code/findbugs/jsr305/3.0.2/jsr305-3.0.2.jar",
+      "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+      "scope": "compile",
+      "sha256": "766ad2a0783f2687962c8ad74ceecc38a28b9f72a2d085ee438b7813e928d0c7",
+      "type": "jar",
+      "variant_attributes": {},
+      "variant_name": ""
+    },
+    {
+      "aar_entries": [],
+      "classifier": "",
+      "coordinate": "com.google.code.gson:gson:2.11.0",
+      "file": "com/google/code/gson/gson/2.11.0/gson-2.11.0.jar",
+      "module_coordinate": "",
+      "module_sha256": "",
+      "path": "com/google/code/gson/gson/2.11.0/gson-2.11.0.jar",
+      "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+      "scope": "compile",
+      "sha256": "57928d6e5a6edeb2abd3770a8f95ba44dce45f3b23b7a9dc2b309c581552a78b",
+      "type": "jar",
+      "variant_attributes": {},
+      "variant_name": ""
+    },
+    {
+      "aar_entries": [],
+      "classifier": "",
+      "coordinate": "com.google.errorprone:error_prone_annotations:2.36.0",
+      "file": "com/google/errorprone/error_prone_annotations/2.36.0/error_prone_annotations-2.36.0.jar",
+      "module_coordinate": "",
+      "module_sha256": "",
+      "path": "com/google/errorprone/error_prone_annotations/2.36.0/error_prone_annotations-2.36.0.jar",
+      "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+      "scope": "compile",
+      "sha256": "77440e270b0bc9a249903c5a076c36a722c4886ca4f42675f2903a1c53ed61a5",
+      "type": "jar",
+      "variant_attributes": {},
+      "variant_name": ""
+    },
+    {
+      "aar_entries": [],
+      "classifier": "",
+      "coordinate": "com.google.guava:failureaccess:1.0.1",
+      "file": "com/google/guava/failureaccess/1.0.1/failureaccess-1.0.1.jar",
+      "module_coordinate": "",
+      "module_sha256": "",
+      "path": "com/google/guava/failureaccess/1.0.1/failureaccess-1.0.1.jar",
+      "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+      "scope": "compile",
+      "sha256": "a171ee4c734dd2da837e4b16be9df4661afab72a41adaf31eb84dfdaf936ca26",
+      "type": "jar",
+      "variant_attributes": {},
+      "variant_name": ""
+    },
+    {
+      "aar_entries": [],
+      "classifier": "",
+      "coordinate": "com.google.guava:guava:32.0.1-jre",
+      "file": "com/google/guava/guava/32.0.1-jre/guava-32.0.1-jre.jar",
+      "module_coordinate": "",
+      "module_sha256": "",
+      "path": "com/google/guava/guava/32.0.1-jre/guava-32.0.1-jre.jar",
+      "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+      "scope": "compile",
+      "sha256": "bd7fa227591fb8509677d0d1122cf95158f3b8a9f45653f58281d879f6dc48c5",
+      "type": "jar",
+      "variant_attributes": {},
+      "variant_name": ""
+    },
+    {
+      "aar_entries": [],
+      "classifier": "",
+      "coordinate": "com.google.guava:listenablefuture:9999.0-empty-to-avoid-conflict-with-guava",
+      "file": "com/google/guava/listenablefuture/9999.0-empty-to-avoid-conflict-with-guava/listenablefuture-9999.0-empty-to-avoid-conflict-with-guava.jar",
+      "module_coordinate": "",
+      "module_sha256": "",
+      "path": "com/google/guava/listenablefuture/9999.0-empty-to-avoid-conflict-with-guava/listenablefuture-9999.0-empty-to-avoid-conflict-with-guava.jar",
+      "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+      "scope": "compile",
+      "sha256": "b372a037d4230aa57fbeffdef30fd6123f9c0c2db85d0aced00c91b974f33f99",
+      "type": "jar",
+      "variant_attributes": {},
+      "variant_name": ""
+    },
+    {
+      "aar_entries": [],
+      "classifier": "",
+      "coordinate": "com.google.j2objc:j2objc-annotations:3.0.0",
+      "file": "com/google/j2objc/j2objc-annotations/3.0.0/j2objc-annotations-3.0.0.jar",
+      "module_coordinate": "",
+      "module_sha256": "",
+      "path": "com/google/j2objc/j2objc-annotations/3.0.0/j2objc-annotations-3.0.0.jar",
+      "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+      "scope": "compile",
+      "sha256": "88241573467ddca44ffd4d74aa04c2bbfd11bf7c17e0c342c94c9de7a70a7c64",
+      "type": "jar",
+      "variant_attributes": {},
+      "variant_name": ""
+    },
+    {
+      "aar_entries": [],
+      "classifier": "",
+      "coordinate": "com.google.jimfs:jimfs:1.1",
+      "file": "com/google/jimfs/jimfs/1.1/jimfs-1.1.jar",
+      "module_coordinate": "",
+      "module_sha256": "",
+      "path": "com/google/jimfs/jimfs/1.1/jimfs-1.1.jar",
+      "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+      "scope": "runtime",
+      "sha256": "c4828e28d7c0a930af9387510b3bada7daa5c04d7c25a75c7b8b081f1c257ddd",
+      "type": "jar",
+      "variant_attributes": {},
+      "variant_name": ""
+    },
+    {
+      "aar_entries": [],
+      "classifier": "",
+      "coordinate": "com.google.protobuf:protobuf-java:3.24.4",
+      "file": "com/google/protobuf/protobuf-java/3.24.4/protobuf-java-3.24.4.jar",
+      "module_coordinate": "",
+      "module_sha256": "",
+      "path": "com/google/protobuf/protobuf-java/3.24.4/protobuf-java-3.24.4.jar",
+      "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+      "scope": "compile",
+      "sha256": "e5655522be1aa5cc1f2f092aa036b0445157f294928eedf1332ac938c7b69686",
+      "type": "jar",
+      "variant_attributes": {},
+      "variant_name": ""
+    },
+    {
+      "aar_entries": [],
+      "classifier": "",
+      "coordinate": "com.sun.activation:javax.activation:1.2.0",
+      "file": "com/sun/activation/javax.activation/1.2.0/javax.activation-1.2.0.jar",
+      "module_coordinate": "",
+      "module_sha256": "",
+      "path": "com/sun/activation/javax.activation/1.2.0/javax.activation-1.2.0.jar",
+      "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+      "scope": "runtime",
+      "sha256": "993302b16cd7056f21e779cc577d175a810bb4900ef73cd8fbf2b50f928ba9ce",
+      "type": "jar",
+      "variant_attributes": {},
+      "variant_name": ""
+    },
+    {
+      "aar_entries": [],
+      "classifier": "",
+      "coordinate": "com.sun.istack:istack-commons-runtime:3.0.8",
+      "file": "com/sun/istack/istack-commons-runtime/3.0.8/istack-commons-runtime-3.0.8.jar",
+      "module_coordinate": "",
+      "module_sha256": "",
+      "path": "com/sun/istack/istack-commons-runtime/3.0.8/istack-commons-runtime-3.0.8.jar",
+      "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+      "scope": "compile",
+      "sha256": "4ffabb06be454a05e4398e20c77fa2b6308d4b88dfbef7ca30a76b5b7d5505ef",
+      "type": "jar",
+      "variant_attributes": {},
+      "variant_name": ""
+    },
+    {
+      "aar_entries": [],
+      "classifier": "",
+      "coordinate": "com.sun.xml.fastinfoset:FastInfoset:1.2.16",
+      "file": "com/sun/xml/fastinfoset/FastInfoset/1.2.16/FastInfoset-1.2.16.jar",
+      "module_coordinate": "",
+      "module_sha256": "",
+      "path": "com/sun/xml/fastinfoset/FastInfoset/1.2.16/FastInfoset-1.2.16.jar",
+      "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+      "scope": "compile",
+      "sha256": "056f3a1e144409f21ed16afc26805f58e9a21f3fce1543c42d400719d250c511",
+      "type": "jar",
+      "variant_attributes": {},
+      "variant_name": ""
+    },
+    {
+      "aar_entries": [],
+      "classifier": "",
+      "coordinate": "commons-codec:commons-codec:1.11",
+      "file": "commons-codec/commons-codec/1.11/commons-codec-1.11.jar",
+      "module_coordinate": "",
+      "module_sha256": "",
+      "path": "commons-codec/commons-codec/1.11/commons-codec-1.11.jar",
+      "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+      "scope": "compile",
+      "sha256": "e599d5318e97aa48f42136a2927e6dfa4e8881dff0e6c8e3109ddbbff51d7b7d",
+      "type": "jar",
+      "variant_attributes": {},
+      "variant_name": ""
+    },
+    {
+      "aar_entries": [],
+      "classifier": "",
+      "coordinate": "commons-logging:commons-logging:1.2",
+      "file": "commons-logging/commons-logging/1.2/commons-logging-1.2.jar",
+      "module_coordinate": "",
+      "module_sha256": "",
+      "path": "commons-logging/commons-logging/1.2/commons-logging-1.2.jar",
+      "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+      "scope": "compile",
+      "sha256": "daddea1ea0be0f56978ab3006b8ac92834afeefbd9b7e4e6316fca57df0fa636",
+      "type": "jar",
+      "variant_attributes": {},
+      "variant_name": ""
+    },
+    {
+      "aar_entries": [],
+      "classifier": "",
+      "coordinate": "jakarta.activation:jakarta.activation-api:1.2.1",
+      "file": "jakarta/activation/jakarta.activation-api/1.2.1/jakarta.activation-api-1.2.1.jar",
+      "module_coordinate": "",
+      "module_sha256": "",
+      "path": "jakarta/activation/jakarta.activation-api/1.2.1/jakarta.activation-api-1.2.1.jar",
+      "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+      "scope": "compile",
+      "sha256": "8b0a0f52fa8b05c5431921a063ed866efaa41dadf2e3a7ee3e1961f2b0d9645b",
+      "type": "jar",
+      "variant_attributes": {},
+      "variant_name": ""
+    },
+    {
+      "aar_entries": [],
+      "classifier": "",
+      "coordinate": "jakarta.xml.bind:jakarta.xml.bind-api:2.3.2",
+      "file": "jakarta/xml/bind/jakarta.xml.bind-api/2.3.2/jakarta.xml.bind-api-2.3.2.jar",
+      "module_coordinate": "",
+      "module_sha256": "",
+      "path": "jakarta/xml/bind/jakarta.xml.bind-api/2.3.2/jakarta.xml.bind-api-2.3.2.jar",
+      "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+      "scope": "compile",
+      "sha256": "69156304079bdeed9fc0ae3b39389f19b3cc4ba4443bc80508995394ead742ea",
+      "type": "jar",
+      "variant_attributes": {},
+      "variant_name": ""
+    },
+    {
+      "aar_entries": [],
+      "classifier": "",
+      "coordinate": "javax.inject:javax.inject:1",
+      "file": "javax/inject/javax.inject/1/javax.inject-1.jar",
+      "module_coordinate": "",
+      "module_sha256": "",
+      "path": "javax/inject/javax.inject/1/javax.inject-1.jar",
+      "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+      "scope": "compile",
+      "sha256": "91c77044a50c481636c32d916fd89c9118a72195390452c81065080f957de7ff",
+      "type": "jar",
+      "variant_attributes": {},
+      "variant_name": ""
+    },
+    {
+      "aar_entries": [],
+      "classifier": "",
+      "coordinate": "net.java.dev.jna:jna-platform:5.6.0",
+      "file": "net/java/dev/jna/jna-platform/5.6.0/jna-platform-5.6.0.jar",
+      "module_coordinate": "",
+      "module_sha256": "",
+      "path": "net/java/dev/jna/jna-platform/5.6.0/jna-platform-5.6.0.jar",
+      "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+      "scope": "compile",
+      "sha256": "9ecea8bf2b1b39963939d18b70464eef60c508fed8820f9dcaba0c35518eabf7",
+      "type": "jar",
+      "variant_attributes": {},
+      "variant_name": ""
+    },
+    {
+      "aar_entries": [],
+      "classifier": "",
+      "coordinate": "net.java.dev.jna:jna:5.6.0",
+      "file": "net/java/dev/jna/jna/5.6.0/jna-5.6.0.jar",
+      "module_coordinate": "",
+      "module_sha256": "",
+      "path": "net/java/dev/jna/jna/5.6.0/jna-5.6.0.jar",
+      "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+      "scope": "compile",
+      "sha256": "5557e235a8aa2f9766d5dc609d67948f2a8832c2d796cea9ef1d6cbe0b3b7eaf",
+      "type": "jar",
+      "variant_attributes": {},
+      "variant_name": ""
+    },
+    {
+      "aar_entries": [],
+      "classifier": "",
+      "coordinate": "net.sf.kxml:kxml2:2.3.0",
+      "file": "net/sf/kxml/kxml2/2.3.0/kxml2-2.3.0.jar",
+      "module_coordinate": "",
+      "module_sha256": "",
+      "path": "net/sf/kxml/kxml2/2.3.0/kxml2-2.3.0.jar",
+      "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+      "scope": "compile",
+      "sha256": "f264dd9f79a1fde10ce5ecc53221eff24be4c9331c830b7d52f2f08a7b633de2",
+      "type": "jar",
+      "variant_attributes": {},
+      "variant_name": ""
+    },
+    {
+      "aar_entries": [],
+      "classifier": "",
+      "coordinate": "org.apache.commons:commons-compress:1.21",
+      "file": "org/apache/commons/commons-compress/1.21/commons-compress-1.21.jar",
+      "module_coordinate": "",
+      "module_sha256": "",
+      "path": "org/apache/commons/commons-compress/1.21/commons-compress-1.21.jar",
+      "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+      "scope": "compile",
+      "sha256": "6aecfd5459728a595601cfa07258d131972ffc39b492eb48bdd596577a2f244a",
+      "type": "jar",
+      "variant_attributes": {},
+      "variant_name": ""
+    },
+    {
+      "aar_entries": [],
+      "classifier": "",
+      "coordinate": "org.apache.httpcomponents:httpclient:4.5.14",
+      "file": "org/apache/httpcomponents/httpclient/4.5.14/httpclient-4.5.14.jar",
+      "module_coordinate": "",
+      "module_sha256": "",
+      "path": "org/apache/httpcomponents/httpclient/4.5.14/httpclient-4.5.14.jar",
+      "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+      "scope": "compile",
+      "sha256": "c8bc7e1c51a6d4ce72f40d2ebbabf1c4b68bfe76e732104b04381b493478e9d6",
+      "type": "jar",
+      "variant_attributes": {},
+      "variant_name": ""
+    },
+    {
+      "aar_entries": [],
+      "classifier": "",
+      "coordinate": "org.apache.httpcomponents:httpcore:4.4.16",
+      "file": "org/apache/httpcomponents/httpcore/4.4.16/httpcore-4.4.16.jar",
+      "module_coordinate": "",
+      "module_sha256": "",
+      "path": "org/apache/httpcomponents/httpcore/4.4.16/httpcore-4.4.16.jar",
+      "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+      "scope": "compile",
+      "sha256": "6c9b3dd142a09dc468e23ad39aad6f75a0f2b85125104469f026e52a474e464f",
+      "type": "jar",
+      "variant_attributes": {},
+      "variant_name": ""
+    },
+    {
+      "aar_entries": [],
+      "classifier": "",
+      "coordinate": "org.apache.httpcomponents:httpmime:4.5.6",
+      "file": "org/apache/httpcomponents/httpmime/4.5.6/httpmime-4.5.6.jar",
+      "module_coordinate": "",
+      "module_sha256": "",
+      "path": "org/apache/httpcomponents/httpmime/4.5.6/httpmime-4.5.6.jar",
+      "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+      "scope": "compile",
+      "sha256": "0b2b1102c18d3c7e05a77214b9b7501a6f6056174ae5604e0e256776eda7553e",
+      "type": "jar",
+      "variant_attributes": {},
+      "variant_name": ""
+    },
+    {
+      "aar_entries": [],
+      "classifier": "",
+      "coordinate": "org.bouncycastle:bcpkix-jdk18on:1.79",
+      "file": "org/bouncycastle/bcpkix-jdk18on/1.79/bcpkix-jdk18on-1.79.jar",
+      "module_coordinate": "",
+      "module_sha256": "",
+      "path": "org/bouncycastle/bcpkix-jdk18on/1.79/bcpkix-jdk18on-1.79.jar",
+      "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+      "scope": "compile",
+      "sha256": "3639a24ddf9ba4b7eba0659b44770e91eba816421888e571f285aadefe532cd6",
+      "type": "jar",
+      "variant_attributes": {},
+      "variant_name": ""
+    },
+    {
+      "aar_entries": [],
+      "classifier": "",
+      "coordinate": "org.bouncycastle:bcprov-jdk18on:1.79",
+      "file": "org/bouncycastle/bcprov-jdk18on/1.79/bcprov-jdk18on-1.79.jar",
+      "module_coordinate": "",
+      "module_sha256": "",
+      "path": "org/bouncycastle/bcprov-jdk18on/1.79/bcprov-jdk18on-1.79.jar",
+      "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+      "scope": "compile",
+      "sha256": "0d81ecc3124536b539bce9aa3fe9621b7f84c9cee371b635a5b31c78b79ab1da",
+      "type": "jar",
+      "variant_attributes": {},
+      "variant_name": ""
+    },
+    {
+      "aar_entries": [],
+      "classifier": "",
+      "coordinate": "org.bouncycastle:bcutil-jdk18on:1.79",
+      "file": "org/bouncycastle/bcutil-jdk18on/1.79/bcutil-jdk18on-1.79.jar",
+      "module_coordinate": "",
+      "module_sha256": "",
+      "path": "org/bouncycastle/bcutil-jdk18on/1.79/bcutil-jdk18on-1.79.jar",
+      "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+      "scope": "compile",
+      "sha256": "c70b88ada58938cbc2f005d40329054078bcfa1149e6ffc03e9242eb6ab21836",
+      "type": "jar",
+      "variant_attributes": {},
+      "variant_name": ""
+    },
+    {
+      "aar_entries": [],
+      "classifier": "",
+      "coordinate": "org.brotli:dec:0.1.2",
+      "file": "org/brotli/dec/0.1.2/dec-0.1.2.jar",
+      "module_coordinate": "",
+      "module_sha256": "",
+      "path": "org/brotli/dec/0.1.2/dec-0.1.2.jar",
+      "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+      "scope": "compile",
+      "sha256": "615c0c3efef990d77831104475fba6a1f7971388691d4bad1471ad84101f6d52",
+      "type": "jar",
+      "variant_attributes": {},
+      "variant_name": ""
+    },
+    {
+      "aar_entries": [],
+      "classifier": "",
+      "coordinate": "org.checkerframework:checker-qual:3.43.0",
+      "file": "org/checkerframework/checker-qual/3.43.0/checker-qual-3.43.0.jar",
+      "module_coordinate": "org.checkerframework:checker-qual:3.43.0",
+      "module_sha256": "f8163327245ab8625532948c72a930548cd97f34d6c3fe860fa6aec5a34d79b4",
+      "path": "org/checkerframework/checker-qual/3.43.0/checker-qual-3.43.0.jar",
+      "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+      "scope": "compile",
+      "sha256": "3fbc2e98f05854c3df16df9abaa955b91b15b3ecac33623208ed6424640ef0f6",
+      "type": "jar",
+      "variant_attributes": {
+        "org.gradle.category": "library",
+        "org.gradle.dependency.bundling": "external",
+        "org.gradle.jvm.version": 8,
+        "org.gradle.libraryelements": "jar",
+        "org.gradle.usage": "java-runtime"
+      },
+      "variant_name": "runtimeElements"
+    },
+    {
+      "aar_entries": [],
+      "classifier": "",
+      "coordinate": "org.glassfish.jaxb:jaxb-runtime:2.3.2",
+      "file": "org/glassfish/jaxb/jaxb-runtime/2.3.2/jaxb-runtime-2.3.2.jar",
+      "module_coordinate": "",
+      "module_sha256": "",
+      "path": "org/glassfish/jaxb/jaxb-runtime/2.3.2/jaxb-runtime-2.3.2.jar",
+      "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+      "scope": "compile",
+      "sha256": "e6e0a1e89fb6ff786279e6a0082d5cef52dc2ebe67053d041800737652b4fd1b",
+      "type": "jar",
+      "variant_attributes": {},
+      "variant_name": ""
+    },
+    {
+      "aar_entries": [],
+      "classifier": "",
+      "coordinate": "org.glassfish.jaxb:txw2:2.3.2",
+      "file": "org/glassfish/jaxb/txw2/2.3.2/txw2-2.3.2.jar",
+      "module_coordinate": "",
+      "module_sha256": "",
+      "path": "org/glassfish/jaxb/txw2/2.3.2/txw2-2.3.2.jar",
+      "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+      "scope": "compile",
+      "sha256": "4a6a9f483388d461b81aa9a28c685b8b74c0597993bf1884b04eddbca95f48fe",
+      "type": "jar",
+      "variant_attributes": {},
+      "variant_name": ""
+    },
+    {
+      "aar_entries": [],
+      "classifier": "",
+      "coordinate": "org.jetbrains.kotlin:kotlin-reflect:2.2.21",
+      "file": "org/jetbrains/kotlin/kotlin-reflect/2.2.21/kotlin-reflect-2.2.21.jar",
+      "module_coordinate": "",
+      "module_sha256": "",
+      "path": "org/jetbrains/kotlin/kotlin-reflect/2.2.21/kotlin-reflect-2.2.21.jar",
+      "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+      "scope": "compile",
+      "sha256": "44380abf37d245ce5c0f294f43512d1c39a59642bfa463922c74e96877cf49f8",
+      "type": "jar",
+      "variant_attributes": {},
+      "variant_name": ""
+    },
+    {
+      "aar_entries": [],
+      "classifier": "",
+      "coordinate": "org.jetbrains.kotlin:kotlin-stdlib-jdk7:2.1.0",
+      "file": "org/jetbrains/kotlin/kotlin-stdlib-jdk7/2.1.0/kotlin-stdlib-jdk7-2.1.0.jar",
+      "module_coordinate": "",
+      "module_sha256": "",
+      "path": "org/jetbrains/kotlin/kotlin-stdlib-jdk7/2.1.0/kotlin-stdlib-jdk7-2.1.0.jar",
+      "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+      "scope": "compile",
+      "sha256": "fdea6c4203724f42e8e64bef2f0bf79129ccd1df1edf1ccffdc22de7df498c76",
+      "type": "jar",
+      "variant_attributes": {},
+      "variant_name": ""
+    },
+    {
+      "aar_entries": [],
+      "classifier": "",
+      "coordinate": "org.jetbrains.kotlin:kotlin-stdlib-jdk8:2.1.0",
+      "file": "org/jetbrains/kotlin/kotlin-stdlib-jdk8/2.1.0/kotlin-stdlib-jdk8-2.1.0.jar",
+      "module_coordinate": "",
+      "module_sha256": "",
+      "path": "org/jetbrains/kotlin/kotlin-stdlib-jdk8/2.1.0/kotlin-stdlib-jdk8-2.1.0.jar",
+      "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+      "scope": "compile",
+      "sha256": "238d3c7e492f119b50da1c22546dd762462e55f22409611f5e53dd77625cd544",
+      "type": "jar",
+      "variant_attributes": {},
+      "variant_name": ""
+    },
+    {
+      "aar_entries": [],
+      "classifier": "",
+      "coordinate": "org.jetbrains.kotlin:kotlin-stdlib:2.2.21",
+      "file": "org/jetbrains/kotlin/kotlin-stdlib/2.2.21/kotlin-stdlib-2.2.21.jar",
+      "module_coordinate": "org.jetbrains.kotlin:kotlin-stdlib:2.2.21",
+      "module_sha256": "bfbc657ddd3a8e37e4c8ad417968d5eb0b0b171c9fce48f962c2ad32ee434c21",
+      "path": "org/jetbrains/kotlin/kotlin-stdlib/2.2.21/kotlin-stdlib-2.2.21.jar",
+      "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+      "scope": "compile",
+      "sha256": "6558a3d233da56a20934b32159f9db5f86ed5816ef098f78a2c223dc6abb79dd",
+      "type": "jar",
+      "variant_attributes": {
+        "org.gradle.category": "library",
+        "org.gradle.jvm.environment": "standard-jvm",
+        "org.gradle.libraryelements": "jar",
+        "org.gradle.usage": "java-runtime",
+        "org.jetbrains.kotlin.platform.type": "jvm"
+      },
+      "variant_name": "jvmRuntimeElements"
+    },
+    {
+      "aar_entries": [],
+      "classifier": "",
+      "coordinate": "org.jetbrains:annotations:23.0.0",
+      "file": "org/jetbrains/annotations/23.0.0/annotations-23.0.0.jar",
+      "module_coordinate": "",
+      "module_sha256": "",
+      "path": "org/jetbrains/annotations/23.0.0/annotations-23.0.0.jar",
+      "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+      "scope": "compile",
+      "sha256": "7b0f19724082cbfcbc66e5abea2b9bc92cf08a1ea11e191933ed43801eb3cd05",
+      "type": "jar",
+      "variant_attributes": {},
+      "variant_name": ""
+    },
+    {
+      "aar_entries": [],
+      "classifier": "",
+      "coordinate": "org.jvnet.staxex:stax-ex:1.8.1",
+      "file": "org/jvnet/staxex/stax-ex/1.8.1/stax-ex-1.8.1.jar",
+      "module_coordinate": "",
+      "module_sha256": "",
+      "path": "org/jvnet/staxex/stax-ex/1.8.1/stax-ex-1.8.1.jar",
+      "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+      "scope": "compile",
+      "sha256": "20522549056e9e50aa35ef0b445a2e47a53d06be0b0a9467d704e2483ffb049a",
+      "type": "jar",
+      "variant_attributes": {},
+      "variant_name": ""
+    },
+    {
+      "aar_entries": [],
+      "classifier": "",
+      "coordinate": "org.osgi:org.osgi.core:6.0.0",
+      "file": "org/osgi/org.osgi.core/6.0.0/org.osgi.core-6.0.0.jar",
+      "module_coordinate": "",
+      "module_sha256": "",
+      "path": "org/osgi/org.osgi.core/6.0.0/org.osgi.core-6.0.0.jar",
+      "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+      "scope": "provided",
+      "sha256": "1c1bb435eb34cbf1f743653da38f604d45d53fbc95979053768cd3fc293cb931",
+      "type": "jar",
+      "variant_attributes": {},
+      "variant_name": ""
+    },
+    {
+      "aar_entries": [],
+      "classifier": "",
+      "coordinate": "org.tukaani:xz:1.9",
+      "file": "org/tukaani/xz/1.9/xz-1.9.jar",
+      "module_coordinate": "",
+      "module_sha256": "",
+      "path": "org/tukaani/xz/1.9/xz-1.9.jar",
+      "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+      "scope": "compile",
+      "sha256": "211b306cfc44f8f96df3a0a3ddaf75ba8c5289eed77d60d72f889bb855f535e5",
+      "type": "jar",
+      "variant_attributes": {},
+      "variant_name": ""
+    }
+  ],
+  "enforced_platform_coordinates": [],
+  "expected_sha256": {},
+  "format": 2,
+  "gradle_attributes": {
+    "com.android.build.api.attributes.BuildTypeAttr": "release",
+    "org.gradle.category": "library",
+    "org.gradle.usage": "java-runtime",
+    "org.jetbrains.kotlin.platform.type": "jvm"
+  },
+  "modules": [
+    {
+      "coordinate": "asm:asm-parent:3.2",
+      "present": false,
+      "repositories": [
+        "https://jitpack.io",
+        "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+        "https://dl.google.com/dl/android/maven2",
+        "https://repo.maven.apache.org/maven2"
+      ],
+      "selected": {}
+    },
+    {
+      "coordinate": "asm:asm:3.2",
+      "present": false,
+      "repositories": [
+        "https://jitpack.io",
+        "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+        "https://dl.google.com/dl/android/maven2",
+        "https://repo.maven.apache.org/maven2"
+      ],
+      "selected": {}
+    },
+    {
+      "coordinate": "com.android.tools.analytics-library:protos:31.9.3",
+      "present": false,
+      "repositories": [
+        "https://jitpack.io",
+        "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+        "https://dl.google.com/dl/android/maven2",
+        "https://repo.maven.apache.org/maven2"
+      ],
+      "selected": {}
+    },
+    {
+      "coordinate": "com.android.tools.analytics-library:shared:31.9.3",
+      "present": false,
+      "repositories": [
+        "https://jitpack.io",
+        "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+        "https://dl.google.com/dl/android/maven2",
+        "https://repo.maven.apache.org/maven2"
+      ],
+      "selected": {}
+    },
+    {
+      "coordinate": "com.android.tools.build:aapt2-proto:8.9.3-12782657",
+      "present": true,
+      "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+      "selected": {
+        "{\"attributes\":{\"com.android.build.api.attributes.BuildTypeAttr\":\"release\",\"org.gradle.category\":\"library\",\"org.gradle.usage\":\"java-runtime\",\"org.jetbrains.kotlin.platform.type\":\"jvm\"},\"category\":\"\"}": {
+          "attributes": {
+            "org.gradle.category": "library",
+            "org.gradle.dependency.bundling": "external",
+            "org.gradle.jvm.version": 11,
+            "org.gradle.libraryelements": "jar",
+            "org.gradle.usage": "java-runtime"
+          },
+          "file": "com/android/tools/build/aapt2-proto/8.9.3-12782657/aapt2-proto-8.9.3-12782657.jar",
+          "sha256": "d0f5f5fea9b3c9d9c2caaf68f46209931c0ef61cb1c337815ba9013a89141485",
+          "size": 718971,
+          "variant": "runtimeElements"
+        }
+      },
+      "sha256": "58a9b545a8e60a0c904284e06029a82e7a41e6216a55aa64a9ebf7d67c93721b"
+    },
+    {
+      "coordinate": "com.android.tools.build:manifest-merger:31.9.3",
+      "present": true,
+      "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+      "selected": {
+        "{\"attributes\":{\"com.android.build.api.attributes.BuildTypeAttr\":\"release\",\"org.gradle.category\":\"library\",\"org.gradle.usage\":\"java-runtime\",\"org.jetbrains.kotlin.platform.type\":\"jvm\"},\"category\":\"\"}": {
+          "attributes": {
+            "org.gradle.category": "library",
+            "org.gradle.dependency.bundling": "external",
+            "org.gradle.jvm.environment": "standard-jvm",
+            "org.gradle.jvm.version": 11,
+            "org.gradle.libraryelements": "jar",
+            "org.gradle.usage": "java-runtime",
+            "org.jetbrains.kotlin.platform.type": "jvm"
+          },
+          "file": "com/android/tools/build/manifest-merger/31.9.3/manifest-merger-31.9.3.jar",
+          "sha256": "28d0d8c78e26ac565e6f801b96253263fc3e78e4df7663e1fc16353cb12a2107",
+          "size": 258837,
+          "variant": "runtimeElements"
+        }
+      },
+      "sha256": "a053c67dbbc1d6cfce7672bc98f736fbfd19d905e2d81292f78a480a56166f21"
+    },
+    {
+      "coordinate": "com.android.tools.ddms:ddmlib:31.9.3",
+      "present": false,
+      "repositories": [
+        "https://jitpack.io",
+        "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+        "https://dl.google.com/dl/android/maven2",
+        "https://repo.maven.apache.org/maven2"
+      ],
+      "selected": {}
+    },
+    {
+      "coordinate": "com.android.tools.layoutlib:layoutlib-api:31.9.3",
+      "present": false,
+      "repositories": [
+        "https://jitpack.io",
+        "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+        "https://dl.google.com/dl/android/maven2",
+        "https://repo.maven.apache.org/maven2"
+      ],
+      "selected": {}
+    },
+    {
+      "coordinate": "com.android.tools:annotations:31.9.3",
+      "present": false,
+      "repositories": [
+        "https://jitpack.io",
+        "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+        "https://dl.google.com/dl/android/maven2",
+        "https://repo.maven.apache.org/maven2"
+      ],
+      "selected": {}
+    },
+    {
+      "coordinate": "com.android.tools:common:31.9.3",
+      "present": false,
+      "repositories": [
+        "https://jitpack.io",
+        "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+        "https://dl.google.com/dl/android/maven2",
+        "https://repo.maven.apache.org/maven2"
+      ],
+      "selected": {}
+    },
+    {
+      "coordinate": "com.android.tools:dvlib:31.9.3",
+      "present": false,
+      "repositories": [
+        "https://jitpack.io",
+        "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+        "https://dl.google.com/dl/android/maven2",
+        "https://repo.maven.apache.org/maven2"
+      ],
+      "selected": {}
+    },
+    {
+      "coordinate": "com.android.tools:repository:31.9.3",
+      "present": false,
+      "repositories": [
+        "https://jitpack.io",
+        "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+        "https://dl.google.com/dl/android/maven2",
+        "https://repo.maven.apache.org/maven2"
+      ],
+      "selected": {}
+    },
+    {
+      "coordinate": "com.android.tools:sdk-common:31.9.3",
+      "present": false,
+      "repositories": [
+        "https://jitpack.io",
+        "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+        "https://dl.google.com/dl/android/maven2",
+        "https://repo.maven.apache.org/maven2"
+      ],
+      "selected": {}
+    },
+    {
+      "coordinate": "com.android.tools:sdklib:31.9.3",
+      "present": false,
+      "repositories": [
+        "https://jitpack.io",
+        "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+        "https://dl.google.com/dl/android/maven2",
+        "https://repo.maven.apache.org/maven2"
+      ],
+      "selected": {}
+    },
+    {
+      "coordinate": "com.github.luben:zstd-jni:1.5.0-2",
+      "present": false,
+      "repositories": [
+        "https://jitpack.io",
+        "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+        "https://dl.google.com/dl/android/maven2",
+        "https://repo.maven.apache.org/maven2"
+      ],
+      "selected": {}
+    },
+    {
+      "coordinate": "com.google.code.findbugs:jsr305:3.0.2",
+      "present": false,
+      "repositories": [
+        "https://jitpack.io",
+        "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+        "https://dl.google.com/dl/android/maven2",
+        "https://repo.maven.apache.org/maven2"
+      ],
+      "selected": {}
+    },
+    {
+      "coordinate": "com.google.code.gson:gson-parent:2.10.1",
+      "present": false,
+      "repositories": [
+        "https://jitpack.io",
+        "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+        "https://dl.google.com/dl/android/maven2",
+        "https://repo.maven.apache.org/maven2"
+      ],
+      "selected": {}
+    },
+    {
+      "coordinate": "com.google.code.gson:gson-parent:2.11.0",
+      "present": false,
+      "repositories": [
+        "https://jitpack.io",
+        "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+        "https://dl.google.com/dl/android/maven2",
+        "https://repo.maven.apache.org/maven2"
+      ],
+      "selected": {}
+    },
+    {
+      "coordinate": "com.google.code.gson:gson:2.10.1",
+      "present": false,
+      "repositories": [
+        "https://jitpack.io",
+        "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+        "https://dl.google.com/dl/android/maven2",
+        "https://repo.maven.apache.org/maven2"
+      ],
+      "selected": {}
+    },
+    {
+      "coordinate": "com.google.code.gson:gson:2.11.0",
+      "present": false,
+      "repositories": [
+        "https://jitpack.io",
+        "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+        "https://dl.google.com/dl/android/maven2",
+        "https://repo.maven.apache.org/maven2"
+      ],
+      "selected": {}
+    },
+    {
+      "coordinate": "com.google.errorprone:error_prone_annotations:2.18.0",
+      "present": false,
+      "repositories": [
+        "https://jitpack.io",
+        "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+        "https://dl.google.com/dl/android/maven2",
+        "https://repo.maven.apache.org/maven2"
+      ],
+      "selected": {}
+    },
+    {
+      "coordinate": "com.google.errorprone:error_prone_annotations:2.27.0",
+      "present": false,
+      "repositories": [
+        "https://jitpack.io",
+        "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+        "https://dl.google.com/dl/android/maven2",
+        "https://repo.maven.apache.org/maven2"
+      ],
+      "selected": {}
+    },
+    {
+      "coordinate": "com.google.errorprone:error_prone_annotations:2.36.0",
+      "present": false,
+      "repositories": [
+        "https://jitpack.io",
+        "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+        "https://dl.google.com/dl/android/maven2",
+        "https://repo.maven.apache.org/maven2"
+      ],
+      "selected": {}
+    },
+    {
+      "coordinate": "com.google.errorprone:error_prone_parent:2.18.0",
+      "present": false,
+      "repositories": [
+        "https://jitpack.io",
+        "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+        "https://dl.google.com/dl/android/maven2",
+        "https://repo.maven.apache.org/maven2"
+      ],
+      "selected": {}
+    },
+    {
+      "coordinate": "com.google.errorprone:error_prone_parent:2.27.0",
+      "present": false,
+      "repositories": [
+        "https://jitpack.io",
+        "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+        "https://dl.google.com/dl/android/maven2",
+        "https://repo.maven.apache.org/maven2"
+      ],
+      "selected": {}
+    },
+    {
+      "coordinate": "com.google.errorprone:error_prone_parent:2.36.0",
+      "present": false,
+      "repositories": [
+        "https://jitpack.io",
+        "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+        "https://dl.google.com/dl/android/maven2",
+        "https://repo.maven.apache.org/maven2"
+      ],
+      "selected": {}
+    },
+    {
+      "coordinate": "com.google.guava:failureaccess:1.0.1",
+      "present": false,
+      "repositories": [
+        "https://jitpack.io",
+        "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+        "https://dl.google.com/dl/android/maven2",
+        "https://repo.maven.apache.org/maven2"
+      ],
+      "selected": {}
+    },
+    {
+      "coordinate": "com.google.guava:guava-parent:18.0",
+      "present": false,
+      "repositories": [
+        "https://jitpack.io",
+        "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+        "https://dl.google.com/dl/android/maven2",
+        "https://repo.maven.apache.org/maven2"
+      ],
+      "selected": {}
+    },
+    {
+      "coordinate": "com.google.guava:guava-parent:26.0-android",
+      "present": false,
+      "repositories": [
+        "https://jitpack.io",
+        "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+        "https://dl.google.com/dl/android/maven2",
+        "https://repo.maven.apache.org/maven2"
+      ],
+      "selected": {}
+    },
+    {
+      "coordinate": "com.google.guava:guava-parent:32.0.1-jre",
+      "present": false,
+      "repositories": [
+        "https://jitpack.io",
+        "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+        "https://dl.google.com/dl/android/maven2",
+        "https://repo.maven.apache.org/maven2"
+      ],
+      "selected": {}
+    },
+    {
+      "coordinate": "com.google.guava:guava:18.0",
+      "present": false,
+      "repositories": [
+        "https://jitpack.io",
+        "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+        "https://dl.google.com/dl/android/maven2",
+        "https://repo.maven.apache.org/maven2"
+      ],
+      "selected": {}
+    },
+    {
+      "coordinate": "com.google.guava:guava:32.0.1-jre",
+      "present": false,
+      "repositories": [
+        "https://jitpack.io",
+        "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+        "https://dl.google.com/dl/android/maven2",
+        "https://repo.maven.apache.org/maven2"
+      ],
+      "selected": {}
+    },
+    {
+      "coordinate": "com.google.guava:listenablefuture:9999.0-empty-to-avoid-conflict-with-guava",
+      "present": false,
+      "repositories": [
+        "https://jitpack.io",
+        "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+        "https://dl.google.com/dl/android/maven2",
+        "https://repo.maven.apache.org/maven2"
+      ],
+      "selected": {}
+    },
+    {
+      "coordinate": "com.google.j2objc:j2objc-annotations:2.8",
+      "present": false,
+      "repositories": [
+        "https://jitpack.io",
+        "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+        "https://dl.google.com/dl/android/maven2",
+        "https://repo.maven.apache.org/maven2"
+      ],
+      "selected": {}
+    },
+    {
+      "coordinate": "com.google.j2objc:j2objc-annotations:3.0.0",
+      "present": false,
+      "repositories": [
+        "https://jitpack.io",
+        "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+        "https://dl.google.com/dl/android/maven2",
+        "https://repo.maven.apache.org/maven2"
+      ],
+      "selected": {}
+    },
+    {
+      "coordinate": "com.google.jimfs:jimfs-parent:1.1",
+      "present": false,
+      "repositories": [
+        "https://jitpack.io",
+        "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+        "https://dl.google.com/dl/android/maven2",
+        "https://repo.maven.apache.org/maven2"
+      ],
+      "selected": {}
+    },
+    {
+      "coordinate": "com.google.jimfs:jimfs:1.1",
+      "present": false,
+      "repositories": [
+        "https://jitpack.io",
+        "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+        "https://dl.google.com/dl/android/maven2",
+        "https://repo.maven.apache.org/maven2"
+      ],
+      "selected": {}
+    },
+    {
+      "coordinate": "com.google.protobuf:protobuf-bom:3.22.3",
+      "present": false,
+      "repositories": [
+        "https://jitpack.io",
+        "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+        "https://dl.google.com/dl/android/maven2",
+        "https://repo.maven.apache.org/maven2"
+      ],
+      "selected": {}
+    },
+    {
+      "coordinate": "com.google.protobuf:protobuf-bom:3.24.4",
+      "present": false,
+      "repositories": [
+        "https://jitpack.io",
+        "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+        "https://dl.google.com/dl/android/maven2",
+        "https://repo.maven.apache.org/maven2"
+      ],
+      "selected": {}
+    },
+    {
+      "coordinate": "com.google.protobuf:protobuf-java:3.22.3",
+      "present": false,
+      "repositories": [
+        "https://jitpack.io",
+        "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+        "https://dl.google.com/dl/android/maven2",
+        "https://repo.maven.apache.org/maven2"
+      ],
+      "selected": {}
+    },
+    {
+      "coordinate": "com.google.protobuf:protobuf-java:3.24.4",
+      "present": false,
+      "repositories": [
+        "https://jitpack.io",
+        "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+        "https://dl.google.com/dl/android/maven2",
+        "https://repo.maven.apache.org/maven2"
+      ],
+      "selected": {}
+    },
+    {
+      "coordinate": "com.google.protobuf:protobuf-parent:3.22.3",
+      "present": false,
+      "repositories": [
+        "https://jitpack.io",
+        "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+        "https://dl.google.com/dl/android/maven2",
+        "https://repo.maven.apache.org/maven2"
+      ],
+      "selected": {}
+    },
+    {
+      "coordinate": "com.google.protobuf:protobuf-parent:3.24.4",
+      "present": false,
+      "repositories": [
+        "https://jitpack.io",
+        "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+        "https://dl.google.com/dl/android/maven2",
+        "https://repo.maven.apache.org/maven2"
+      ],
+      "selected": {}
+    },
+    {
+      "coordinate": "com.sun.activation:all:1.2.0",
+      "present": false,
+      "repositories": [
+        "https://jitpack.io",
+        "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+        "https://dl.google.com/dl/android/maven2",
+        "https://repo.maven.apache.org/maven2"
+      ],
+      "selected": {}
+    },
+    {
+      "coordinate": "com.sun.activation:all:1.2.1",
+      "present": false,
+      "repositories": [
+        "https://jitpack.io",
+        "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+        "https://dl.google.com/dl/android/maven2",
+        "https://repo.maven.apache.org/maven2"
+      ],
+      "selected": {}
+    },
+    {
+      "coordinate": "com.sun.activation:javax.activation:1.2.0",
+      "present": false,
+      "repositories": [
+        "https://jitpack.io",
+        "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+        "https://dl.google.com/dl/android/maven2",
+        "https://repo.maven.apache.org/maven2"
+      ],
+      "selected": {}
+    },
+    {
+      "coordinate": "com.sun.istack:istack-commons-runtime:3.0.8",
+      "present": false,
+      "repositories": [
+        "https://jitpack.io",
+        "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+        "https://dl.google.com/dl/android/maven2",
+        "https://repo.maven.apache.org/maven2"
+      ],
+      "selected": {}
+    },
+    {
+      "coordinate": "com.sun.istack:istack-commons:3.0.8",
+      "present": false,
+      "repositories": [
+        "https://jitpack.io",
+        "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+        "https://dl.google.com/dl/android/maven2",
+        "https://repo.maven.apache.org/maven2"
+      ],
+      "selected": {}
+    },
+    {
+      "coordinate": "com.sun.xml.bind.mvn:jaxb-parent:2.3.2",
+      "present": false,
+      "repositories": [
+        "https://jitpack.io",
+        "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+        "https://dl.google.com/dl/android/maven2",
+        "https://repo.maven.apache.org/maven2"
+      ],
+      "selected": {}
+    },
+    {
+      "coordinate": "com.sun.xml.bind.mvn:jaxb-runtime-parent:2.3.2",
+      "present": false,
+      "repositories": [
+        "https://jitpack.io",
+        "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+        "https://dl.google.com/dl/android/maven2",
+        "https://repo.maven.apache.org/maven2"
+      ],
+      "selected": {}
+    },
+    {
+      "coordinate": "com.sun.xml.bind.mvn:jaxb-txw-parent:2.3.2",
+      "present": false,
+      "repositories": [
+        "https://jitpack.io",
+        "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+        "https://dl.google.com/dl/android/maven2",
+        "https://repo.maven.apache.org/maven2"
+      ],
+      "selected": {}
+    },
+    {
+      "coordinate": "com.sun.xml.bind:jaxb-bom-ext:2.3.2",
+      "present": false,
+      "repositories": [
+        "https://jitpack.io",
+        "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+        "https://dl.google.com/dl/android/maven2",
+        "https://repo.maven.apache.org/maven2"
+      ],
+      "selected": {}
+    },
+    {
+      "coordinate": "com.sun.xml.fastinfoset:FastInfoset:1.2.16",
+      "present": false,
+      "repositories": [
+        "https://jitpack.io",
+        "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+        "https://dl.google.com/dl/android/maven2",
+        "https://repo.maven.apache.org/maven2"
+      ],
+      "selected": {}
+    },
+    {
+      "coordinate": "com.sun.xml.fastinfoset:fastinfoset-project:1.2.16",
+      "present": false,
+      "repositories": [
+        "https://jitpack.io",
+        "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+        "https://dl.google.com/dl/android/maven2",
+        "https://repo.maven.apache.org/maven2"
+      ],
+      "selected": {}
+    },
+    {
+      "coordinate": "commons-codec:commons-codec:1.11",
+      "present": false,
+      "repositories": [
+        "https://jitpack.io",
+        "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+        "https://dl.google.com/dl/android/maven2",
+        "https://repo.maven.apache.org/maven2"
+      ],
+      "selected": {}
+    },
+    {
+      "coordinate": "commons-logging:commons-logging:1.2",
+      "present": false,
+      "repositories": [
+        "https://jitpack.io",
+        "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+        "https://dl.google.com/dl/android/maven2",
+        "https://repo.maven.apache.org/maven2"
+      ],
+      "selected": {}
+    },
+    {
+      "coordinate": "jakarta.activation:jakarta.activation-api:1.2.1",
+      "present": false,
+      "repositories": [
+        "https://jitpack.io",
+        "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+        "https://dl.google.com/dl/android/maven2",
+        "https://repo.maven.apache.org/maven2"
+      ],
+      "selected": {}
+    },
+    {
+      "coordinate": "jakarta.xml.bind:jakarta.xml.bind-api-parent:2.3.2",
+      "present": false,
+      "repositories": [
+        "https://jitpack.io",
+        "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+        "https://dl.google.com/dl/android/maven2",
+        "https://repo.maven.apache.org/maven2"
+      ],
+      "selected": {}
+    },
+    {
+      "coordinate": "jakarta.xml.bind:jakarta.xml.bind-api:2.3.2",
+      "present": false,
+      "repositories": [
+        "https://jitpack.io",
+        "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+        "https://dl.google.com/dl/android/maven2",
+        "https://repo.maven.apache.org/maven2"
+      ],
+      "selected": {}
+    },
+    {
+      "coordinate": "javax.inject:javax.inject:1",
+      "present": false,
+      "repositories": [
+        "https://jitpack.io",
+        "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+        "https://dl.google.com/dl/android/maven2",
+        "https://repo.maven.apache.org/maven2"
+      ],
+      "selected": {}
+    },
+    {
+      "coordinate": "net.java.dev.jna:jna-platform:5.6.0",
+      "present": false,
+      "repositories": [
+        "https://jitpack.io",
+        "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+        "https://dl.google.com/dl/android/maven2",
+        "https://repo.maven.apache.org/maven2"
+      ],
+      "selected": {}
+    },
+    {
+      "coordinate": "net.java.dev.jna:jna:5.6.0",
+      "present": false,
+      "repositories": [
+        "https://jitpack.io",
+        "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+        "https://dl.google.com/dl/android/maven2",
+        "https://repo.maven.apache.org/maven2"
+      ],
+      "selected": {}
+    },
+    {
+      "coordinate": "net.java:jvnet-parent:1",
+      "present": false,
+      "repositories": [
+        "https://jitpack.io",
+        "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+        "https://dl.google.com/dl/android/maven2",
+        "https://repo.maven.apache.org/maven2"
+      ],
+      "selected": {}
+    },
+    {
+      "coordinate": "net.sf.kxml:kxml2:2.3.0",
+      "present": false,
+      "repositories": [
+        "https://jitpack.io",
+        "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+        "https://dl.google.com/dl/android/maven2",
+        "https://repo.maven.apache.org/maven2"
+      ],
+      "selected": {}
+    },
+    {
+      "coordinate": "org.apache.commons:commons-compress:1.21",
+      "present": false,
+      "repositories": [
+        "https://jitpack.io",
+        "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+        "https://dl.google.com/dl/android/maven2",
+        "https://repo.maven.apache.org/maven2"
+      ],
+      "selected": {}
+    },
+    {
+      "coordinate": "org.apache.commons:commons-parent:34",
+      "present": false,
+      "repositories": [
+        "https://jitpack.io",
+        "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+        "https://dl.google.com/dl/android/maven2",
+        "https://repo.maven.apache.org/maven2"
+      ],
+      "selected": {}
+    },
+    {
+      "coordinate": "org.apache.commons:commons-parent:42",
+      "present": false,
+      "repositories": [
+        "https://jitpack.io",
+        "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+        "https://dl.google.com/dl/android/maven2",
+        "https://repo.maven.apache.org/maven2"
+      ],
+      "selected": {}
+    },
+    {
+      "coordinate": "org.apache.commons:commons-parent:52",
+      "present": false,
+      "repositories": [
+        "https://jitpack.io",
+        "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+        "https://dl.google.com/dl/android/maven2",
+        "https://repo.maven.apache.org/maven2"
+      ],
+      "selected": {}
+    },
+    {
+      "coordinate": "org.apache.httpcomponents:httpclient:4.5.14",
+      "present": false,
+      "repositories": [
+        "https://jitpack.io",
+        "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+        "https://dl.google.com/dl/android/maven2",
+        "https://repo.maven.apache.org/maven2"
+      ],
+      "selected": {}
+    },
+    {
+      "coordinate": "org.apache.httpcomponents:httpclient:4.5.6",
+      "present": false,
+      "repositories": [
+        "https://jitpack.io",
+        "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+        "https://dl.google.com/dl/android/maven2",
+        "https://repo.maven.apache.org/maven2"
+      ],
+      "selected": {}
+    },
+    {
+      "coordinate": "org.apache.httpcomponents:httpcomponents-client:4.5.14",
+      "present": false,
+      "repositories": [
+        "https://jitpack.io",
+        "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+        "https://dl.google.com/dl/android/maven2",
+        "https://repo.maven.apache.org/maven2"
+      ],
+      "selected": {}
+    },
+    {
+      "coordinate": "org.apache.httpcomponents:httpcomponents-client:4.5.6",
+      "present": false,
+      "repositories": [
+        "https://jitpack.io",
+        "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+        "https://dl.google.com/dl/android/maven2",
+        "https://repo.maven.apache.org/maven2"
+      ],
+      "selected": {}
+    },
+    {
+      "coordinate": "org.apache.httpcomponents:httpcomponents-core:4.4.16",
+      "present": false,
+      "repositories": [
+        "https://jitpack.io",
+        "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+        "https://dl.google.com/dl/android/maven2",
+        "https://repo.maven.apache.org/maven2"
+      ],
+      "selected": {}
+    },
+    {
+      "coordinate": "org.apache.httpcomponents:httpcomponents-parent:10",
+      "present": false,
+      "repositories": [
+        "https://jitpack.io",
+        "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+        "https://dl.google.com/dl/android/maven2",
+        "https://repo.maven.apache.org/maven2"
+      ],
+      "selected": {}
+    },
+    {
+      "coordinate": "org.apache.httpcomponents:httpcomponents-parent:11",
+      "present": false,
+      "repositories": [
+        "https://jitpack.io",
+        "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+        "https://dl.google.com/dl/android/maven2",
+        "https://repo.maven.apache.org/maven2"
+      ],
+      "selected": {}
+    },
+    {
+      "coordinate": "org.apache.httpcomponents:httpcore:4.4.16",
+      "present": false,
+      "repositories": [
+        "https://jitpack.io",
+        "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+        "https://dl.google.com/dl/android/maven2",
+        "https://repo.maven.apache.org/maven2"
+      ],
+      "selected": {}
+    },
+    {
+      "coordinate": "org.apache.httpcomponents:httpmime:4.5.6",
+      "present": false,
+      "repositories": [
+        "https://jitpack.io",
+        "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+        "https://dl.google.com/dl/android/maven2",
+        "https://repo.maven.apache.org/maven2"
+      ],
+      "selected": {}
+    },
+    {
+      "coordinate": "org.apache:apache:13",
+      "present": false,
+      "repositories": [
+        "https://jitpack.io",
+        "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+        "https://dl.google.com/dl/android/maven2",
+        "https://repo.maven.apache.org/maven2"
+      ],
+      "selected": {}
+    },
+    {
+      "coordinate": "org.apache:apache:18",
+      "present": false,
+      "repositories": [
+        "https://jitpack.io",
+        "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+        "https://dl.google.com/dl/android/maven2",
+        "https://repo.maven.apache.org/maven2"
+      ],
+      "selected": {}
+    },
+    {
+      "coordinate": "org.apache:apache:21",
+      "present": false,
+      "repositories": [
+        "https://jitpack.io",
+        "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+        "https://dl.google.com/dl/android/maven2",
+        "https://repo.maven.apache.org/maven2"
+      ],
+      "selected": {}
+    },
+    {
+      "coordinate": "org.apache:apache:23",
+      "present": false,
+      "repositories": [
+        "https://jitpack.io",
+        "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+        "https://dl.google.com/dl/android/maven2",
+        "https://repo.maven.apache.org/maven2"
+      ],
+      "selected": {}
+    },
+    {
+      "coordinate": "org.bouncycastle:bcpkix-jdk18on:1.79",
+      "present": false,
+      "repositories": [
+        "https://jitpack.io",
+        "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+        "https://dl.google.com/dl/android/maven2",
+        "https://repo.maven.apache.org/maven2"
+      ],
+      "selected": {}
+    },
+    {
+      "coordinate": "org.bouncycastle:bcprov-jdk18on:1.79",
+      "present": false,
+      "repositories": [
+        "https://jitpack.io",
+        "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+        "https://dl.google.com/dl/android/maven2",
+        "https://repo.maven.apache.org/maven2"
+      ],
+      "selected": {}
+    },
+    {
+      "coordinate": "org.bouncycastle:bcutil-jdk18on:1.79",
+      "present": false,
+      "repositories": [
+        "https://jitpack.io",
+        "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+        "https://dl.google.com/dl/android/maven2",
+        "https://repo.maven.apache.org/maven2"
+      ],
+      "selected": {}
+    },
+    {
+      "coordinate": "org.brotli:dec:0.1.2",
+      "present": false,
+      "repositories": [
+        "https://jitpack.io",
+        "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+        "https://dl.google.com/dl/android/maven2",
+        "https://repo.maven.apache.org/maven2"
+      ],
+      "selected": {}
+    },
+    {
+      "coordinate": "org.brotli:parent:0.1.2",
+      "present": false,
+      "repositories": [
+        "https://jitpack.io",
+        "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+        "https://dl.google.com/dl/android/maven2",
+        "https://repo.maven.apache.org/maven2"
+      ],
+      "selected": {}
+    },
+    {
+      "coordinate": "org.checkerframework:checker-qual:3.33.0",
+      "present": true,
+      "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+      "selected": {
+        "{\"attributes\":{\"com.android.build.api.attributes.BuildTypeAttr\":\"release\",\"org.gradle.category\":\"library\",\"org.gradle.usage\":\"java-runtime\",\"org.jetbrains.kotlin.platform.type\":\"jvm\"},\"category\":\"\"}": {
+          "attributes": {
+            "org.gradle.category": "library",
+            "org.gradle.dependency.bundling": "external",
+            "org.gradle.jvm.version": 8,
+            "org.gradle.libraryelements": "jar",
+            "org.gradle.usage": "java-runtime"
+          },
+          "file": "org/checkerframework/checker-qual/3.33.0/checker-qual-3.33.0.jar",
+          "sha256": "e316255bbfcd9fe50d165314b85abb2b33cb2a66a93c491db648e498a82c2de1",
+          "size": 223979,
+          "variant": "runtimeElements"
+        }
+      },
+      "sha256": "e8521d75625d41272c767d262a153ac163cc505b66644a2ef705fa8949ffb4e5"
+    },
+    {
+      "coordinate": "org.checkerframework:checker-qual:3.43.0",
+      "present": true,
+      "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+      "selected": {
+        "{\"attributes\":{\"com.android.build.api.attributes.BuildTypeAttr\":\"release\",\"org.gradle.category\":\"library\",\"org.gradle.usage\":\"java-runtime\",\"org.jetbrains.kotlin.platform.type\":\"jvm\"},\"category\":\"\"}": {
+          "attributes": {
+            "org.gradle.category": "library",
+            "org.gradle.dependency.bundling": "external",
+            "org.gradle.jvm.version": 8,
+            "org.gradle.libraryelements": "jar",
+            "org.gradle.usage": "java-runtime"
+          },
+          "file": "org/checkerframework/checker-qual/3.43.0/checker-qual-3.43.0.jar",
+          "sha256": "3fbc2e98f05854c3df16df9abaa955b91b15b3ecac33623208ed6424640ef0f6",
+          "size": 231525,
+          "variant": "runtimeElements"
+        }
+      },
+      "sha256": "f8163327245ab8625532948c72a930548cd97f34d6c3fe860fa6aec5a34d79b4"
+    },
+    {
+      "coordinate": "org.eclipse.ee4j:project:1.0.2",
+      "present": false,
+      "repositories": [
+        "https://jitpack.io",
+        "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+        "https://dl.google.com/dl/android/maven2",
+        "https://repo.maven.apache.org/maven2"
+      ],
+      "selected": {}
+    },
+    {
+      "coordinate": "org.eclipse.ee4j:project:1.0.5",
+      "present": false,
+      "repositories": [
+        "https://jitpack.io",
+        "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+        "https://dl.google.com/dl/android/maven2",
+        "https://repo.maven.apache.org/maven2"
+      ],
+      "selected": {}
+    },
+    {
+      "coordinate": "org.glassfish.jaxb:jaxb-bom:2.3.2",
+      "present": false,
+      "repositories": [
+        "https://jitpack.io",
+        "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+        "https://dl.google.com/dl/android/maven2",
+        "https://repo.maven.apache.org/maven2"
+      ],
+      "selected": {}
+    },
+    {
+      "coordinate": "org.glassfish.jaxb:jaxb-runtime:2.3.2",
+      "present": false,
+      "repositories": [
+        "https://jitpack.io",
+        "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+        "https://dl.google.com/dl/android/maven2",
+        "https://repo.maven.apache.org/maven2"
+      ],
+      "selected": {}
+    },
+    {
+      "coordinate": "org.glassfish.jaxb:txw2:2.3.2",
+      "present": false,
+      "repositories": [
+        "https://jitpack.io",
+        "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+        "https://dl.google.com/dl/android/maven2",
+        "https://repo.maven.apache.org/maven2"
+      ],
+      "selected": {}
+    },
+    {
+      "coordinate": "org.jetbrains.kotlin:kotlin-reflect:2.1.0",
+      "present": false,
+      "repositories": [
+        "https://jitpack.io",
+        "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+        "https://dl.google.com/dl/android/maven2",
+        "https://repo.maven.apache.org/maven2"
+      ],
+      "selected": {}
+    },
+    {
+      "coordinate": "org.jetbrains.kotlin:kotlin-reflect:2.2.21",
+      "present": false,
+      "repositories": [
+        "https://jitpack.io",
+        "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+        "https://dl.google.com/dl/android/maven2",
+        "https://repo.maven.apache.org/maven2"
+      ],
+      "selected": {}
+    },
+    {
+      "coordinate": "org.jetbrains.kotlin:kotlin-stdlib-jdk7:2.1.0",
+      "present": false,
+      "repositories": [
+        "https://jitpack.io",
+        "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+        "https://dl.google.com/dl/android/maven2",
+        "https://repo.maven.apache.org/maven2"
+      ],
+      "selected": {}
+    },
+    {
+      "coordinate": "org.jetbrains.kotlin:kotlin-stdlib-jdk8:2.1.0",
+      "present": false,
+      "repositories": [
+        "https://jitpack.io",
+        "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+        "https://dl.google.com/dl/android/maven2",
+        "https://repo.maven.apache.org/maven2"
+      ],
+      "selected": {}
+    },
+    {
+      "coordinate": "org.jetbrains.kotlin:kotlin-stdlib:2.1.0",
+      "present": true,
+      "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+      "selected": {
+        "{\"attributes\":{\"com.android.build.api.attributes.BuildTypeAttr\":\"release\",\"org.gradle.category\":\"library\",\"org.gradle.usage\":\"java-runtime\",\"org.jetbrains.kotlin.platform.type\":\"jvm\"},\"category\":\"\"}": {
+          "attributes": {
+            "org.gradle.category": "library",
+            "org.gradle.jvm.environment": "standard-jvm",
+            "org.gradle.libraryelements": "jar",
+            "org.gradle.usage": "java-runtime",
+            "org.jetbrains.kotlin.platform.type": "jvm"
+          },
+          "file": "org/jetbrains/kotlin/kotlin-stdlib/2.1.0/kotlin-stdlib-2.1.0.jar",
+          "sha256": "d6f91b7b0f306cca299fec74fb7c34e4874d6f5ec5b925a0b4de21901e119c3f",
+          "size": 1690048,
+          "variant": "jvmRuntimeElements"
+        }
+      },
+      "sha256": "dcfbc8e8bf32cd67a7efadd91d31152bce9870911d6ec50878f4fdb6e03e70e2"
+    },
+    {
+      "coordinate": "org.jetbrains.kotlin:kotlin-stdlib:2.2.10",
+      "present": true,
+      "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+      "selected": {
+        "{\"attributes\":{\"com.android.build.api.attributes.BuildTypeAttr\":\"release\",\"org.gradle.category\":\"library\",\"org.gradle.usage\":\"java-runtime\",\"org.jetbrains.kotlin.platform.type\":\"jvm\"},\"category\":\"\"}": {
+          "attributes": {
+            "org.gradle.category": "library",
+            "org.gradle.jvm.environment": "standard-jvm",
+            "org.gradle.libraryelements": "jar",
+            "org.gradle.usage": "java-runtime",
+            "org.jetbrains.kotlin.platform.type": "jvm"
+          },
+          "file": "org/jetbrains/kotlin/kotlin-stdlib/2.2.10/kotlin-stdlib-2.2.10.jar",
+          "sha256": "9c67cc79efd6b9215b49d2a4308f5f3433537376c7c88e89bdd6729bd096e61a",
+          "size": 1750374,
+          "variant": "jvmRuntimeElements"
+        }
+      },
+      "sha256": "db78df08283591cb67c8b9d2796109eb52b6088d4dfe102b545f20118249713f"
+    },
+    {
+      "coordinate": "org.jetbrains.kotlin:kotlin-stdlib:2.2.21",
+      "present": true,
+      "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+      "selected": {
+        "{\"attributes\":{\"com.android.build.api.attributes.BuildTypeAttr\":\"release\",\"org.gradle.category\":\"library\",\"org.gradle.usage\":\"java-runtime\",\"org.jetbrains.kotlin.platform.type\":\"jvm\"},\"category\":\"\"}": {
+          "attributes": {
+            "org.gradle.category": "library",
+            "org.gradle.jvm.environment": "standard-jvm",
+            "org.gradle.libraryelements": "jar",
+            "org.gradle.usage": "java-runtime",
+            "org.jetbrains.kotlin.platform.type": "jvm"
+          },
+          "file": "org/jetbrains/kotlin/kotlin-stdlib/2.2.21/kotlin-stdlib-2.2.21.jar",
+          "sha256": "6558a3d233da56a20934b32159f9db5f86ed5816ef098f78a2c223dc6abb79dd",
+          "size": 1761445,
+          "variant": "jvmRuntimeElements"
+        }
+      },
+      "sha256": "bfbc657ddd3a8e37e4c8ad417968d5eb0b0b171c9fce48f962c2ad32ee434c21"
+    },
+    {
+      "coordinate": "org.jetbrains:annotations:13.0",
+      "present": false,
+      "repositories": [
+        "https://jitpack.io",
+        "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+        "https://dl.google.com/dl/android/maven2",
+        "https://repo.maven.apache.org/maven2"
+      ],
+      "selected": {}
+    },
+    {
+      "coordinate": "org.jetbrains:annotations:23.0.0",
+      "present": false,
+      "repositories": [
+        "https://jitpack.io",
+        "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+        "https://dl.google.com/dl/android/maven2",
+        "https://repo.maven.apache.org/maven2"
+      ],
+      "selected": {}
+    },
+    {
+      "coordinate": "org.jvnet.staxex:stax-ex:1.8.1",
+      "present": false,
+      "repositories": [
+        "https://jitpack.io",
+        "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+        "https://dl.google.com/dl/android/maven2",
+        "https://repo.maven.apache.org/maven2"
+      ],
+      "selected": {}
+    },
+    {
+      "coordinate": "org.osgi:org.osgi.core:6.0.0",
+      "present": false,
+      "repositories": [
+        "https://jitpack.io",
+        "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+        "https://dl.google.com/dl/android/maven2",
+        "https://repo.maven.apache.org/maven2"
+      ],
+      "selected": {}
+    },
+    {
+      "coordinate": "org.sonatype.oss:oss-parent:7",
+      "present": false,
+      "repositories": [
+        "https://jitpack.io",
+        "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+        "https://dl.google.com/dl/android/maven2",
+        "https://repo.maven.apache.org/maven2"
+      ],
+      "selected": {}
+    },
+    {
+      "coordinate": "org.sonatype.oss:oss-parent:9",
+      "present": false,
+      "repositories": [
+        "https://jitpack.io",
+        "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+        "https://dl.google.com/dl/android/maven2",
+        "https://repo.maven.apache.org/maven2"
+      ],
+      "selected": {}
+    },
+    {
+      "coordinate": "org.tukaani:xz:1.9",
+      "present": false,
+      "repositories": [
+        "https://jitpack.io",
+        "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+        "https://dl.google.com/dl/android/maven2",
+        "https://repo.maven.apache.org/maven2"
+      ],
+      "selected": {}
+    }
+  ],
+  "platform_coordinates": [],
+  "poms": [
+    {
+      "coordinate": "asm:asm-parent:3.2",
+      "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+      "sha256": "f588e5317c8c329cb7ca54cfe7f853401fc28bd8c372589926d64c64611877c7"
+    },
+    {
+      "coordinate": "asm:asm:3.2",
+      "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+      "sha256": "2470110584ced1eacd9fc4ddbd10a1914494a46418292be16dc2558efd35d788"
+    },
+    {
+      "coordinate": "com.android.tools.analytics-library:protos:31.9.3",
+      "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+      "sha256": "b3819b16d6ff22059c51680775c0b4f9d4eede56831ecd59073591c8735b8810"
+    },
+    {
+      "coordinate": "com.android.tools.analytics-library:shared:31.9.3",
+      "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+      "sha256": "e19eae00a167011b0518e76c5e41cb85b9655ab628f8ec2ffa899b5409dd77c0"
+    },
+    {
+      "coordinate": "com.android.tools.build:aapt2-proto:8.9.3-12782657",
+      "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+      "sha256": "41ed4211966d7acf6fd59c8ded264ccfa3ad9a2ca1baccdb78fcddf07449bc02"
+    },
+    {
+      "coordinate": "com.android.tools.build:manifest-merger:31.9.3",
+      "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+      "sha256": "0157ecaee56675e6f1e3268dd4a20209820673a6b1d552aab09335ac9dc3ce19"
+    },
+    {
+      "coordinate": "com.android.tools.ddms:ddmlib:31.9.3",
+      "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+      "sha256": "1a8d910d022f5511af4e3415ec0770a7a59cb2adb649088b5a613f4be5a5924d"
+    },
+    {
+      "coordinate": "com.android.tools.layoutlib:layoutlib-api:31.9.3",
+      "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+      "sha256": "9d63ebbb1157eb6ec44f895183ccafa1eb25ba5a9fde8c54f82c6b7e8e301e16"
+    },
+    {
+      "coordinate": "com.android.tools:annotations:31.9.3",
+      "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+      "sha256": "d93f6b32d487e6cc0d64928529acf8ab40049d4b1654b0cf141e4b21d5056374"
+    },
+    {
+      "coordinate": "com.android.tools:common:31.9.3",
+      "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+      "sha256": "8be2301f5da305b8ddd4adf37155d3a0aac73d085cd3fd90e9714a8069782032"
+    },
+    {
+      "coordinate": "com.android.tools:dvlib:31.9.3",
+      "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+      "sha256": "010cde79a42ffc53c5f968fad0153883b92a5e600fff5ce55655e6a13304bdc5"
+    },
+    {
+      "coordinate": "com.android.tools:repository:31.9.3",
+      "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+      "sha256": "ec76f3c368dbbe07124f8389be3c72e6028824eee42e9f4e2b8d59d7da550157"
+    },
+    {
+      "coordinate": "com.android.tools:sdk-common:31.9.3",
+      "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+      "sha256": "099ea3ec108c01a4aff0745b0c73ad84151dcb8314942cd3a430a1948f00fc0d"
+    },
+    {
+      "coordinate": "com.android.tools:sdklib:31.9.3",
+      "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+      "sha256": "dd13a2a209b5dbf8af1daff1b01debcebce6d86e4e19ec8d52a37ec4e6f2e60f"
+    },
+    {
+      "coordinate": "com.github.luben:zstd-jni:1.5.0-2",
+      "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+      "sha256": "9f9c1649e5394b0f3ee2f7fb29f3c9788afd63061f5f56309fdc7de361666f4e"
+    },
+    {
+      "coordinate": "com.google.code.findbugs:jsr305:3.0.2",
+      "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+      "sha256": "19889dbdf1b254b2601a5ee645b8147a974644882297684c798afe5d63d78dfe"
+    },
+    {
+      "coordinate": "com.google.code.gson:gson-parent:2.10.1",
+      "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+      "sha256": "4248e0882426c615182385d6086c3ef3262e769957189e29306280b85482b833"
+    },
+    {
+      "coordinate": "com.google.code.gson:gson-parent:2.11.0",
+      "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+      "sha256": "8acb1f3b72a6f026916ac0735bad9aab0293d527edb7b365327def13a9367b7a"
+    },
+    {
+      "coordinate": "com.google.code.gson:gson:2.10.1",
+      "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+      "sha256": "d2b115634f5c085db4b9c9ffc2658e89e231fdbfbe2242121a1cd95d4d948dd7"
+    },
+    {
+      "coordinate": "com.google.code.gson:gson:2.11.0",
+      "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+      "sha256": "c0e547bea998888e6e25c5886a90e762272bc88b5275343dd2c05ded6ca2e360"
+    },
+    {
+      "coordinate": "com.google.errorprone:error_prone_annotations:2.18.0",
+      "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+      "sha256": "920135797dcca5917b5a5c017642a58d340a4cd1bcd12f56f892a5663bd7bddc"
+    },
+    {
+      "coordinate": "com.google.errorprone:error_prone_annotations:2.27.0",
+      "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+      "sha256": "4ca5a35d61235e16549ac346d1e34551cdf0fe27e84aa57e03cbeb255ea4e5da"
+    },
+    {
+      "coordinate": "com.google.errorprone:error_prone_annotations:2.36.0",
+      "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+      "sha256": "d79cfd37c85f76d6b754c7501ee1dc8447b7b2642c2382d778252166bd331e9c"
+    },
+    {
+      "coordinate": "com.google.errorprone:error_prone_parent:2.18.0",
+      "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+      "sha256": "47f22e99c7bf466391def16f8377985e5d3ba6f5bbcf65853644805513e15fad"
+    },
+    {
+      "coordinate": "com.google.errorprone:error_prone_parent:2.27.0",
+      "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+      "sha256": "fa81829d049559df6927f9c9a6fd6bbd09f8b50e6d4736ae72c8300b6c3d7654"
+    },
+    {
+      "coordinate": "com.google.errorprone:error_prone_parent:2.36.0",
+      "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+      "sha256": "3a4cfc8a6bed61eb48e969796fc31ea0d270b63e670599946a61883adb7094dc"
+    },
+    {
+      "coordinate": "com.google.guava:failureaccess:1.0.1",
+      "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+      "sha256": "e96042ce78fecba0da2be964522947c87b40a291b5fd3cd672a434924103c4b9"
+    },
+    {
+      "coordinate": "com.google.guava:guava-parent:18.0",
+      "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+      "sha256": "a4accc8895e757f6a33f087e4fd0b661c5638ffe5e0728f298efe7d80551b166"
+    },
+    {
+      "coordinate": "com.google.guava:guava-parent:26.0-android",
+      "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+      "sha256": "f8698ab46ca996ce889c1afc8ca4f25eb8ac6b034dc898d4583742360016cc04"
+    },
+    {
+      "coordinate": "com.google.guava:guava-parent:32.0.1-jre",
+      "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+      "sha256": "43ed0e36b353f41e5eb75cd756667c9e2df97cef06eb16066967158a1d034d2a"
+    },
+    {
+      "coordinate": "com.google.guava:guava:18.0",
+      "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+      "sha256": "e743d61d76f76b5dc060d6f7914fdd41c4418b3529062556920116a716719836"
+    },
+    {
+      "coordinate": "com.google.guava:guava:32.0.1-jre",
+      "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+      "sha256": "42c257f7f736d377b31afeeee978ab26d730cd70af60dde7662e182352e2482a"
+    },
+    {
+      "coordinate": "com.google.guava:listenablefuture:9999.0-empty-to-avoid-conflict-with-guava",
+      "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+      "sha256": "18d4b1db26153d4e55079ce1f76bb1fe05cdb862ef9954a88cbcc4ff38b8679b"
+    },
+    {
+      "coordinate": "com.google.j2objc:j2objc-annotations:2.8",
+      "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+      "sha256": "37f87798b18385113c918bfa9e1276fe50735ef8fa849b5800c519d54dbf11f8"
+    },
+    {
+      "coordinate": "com.google.j2objc:j2objc-annotations:3.0.0",
+      "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+      "sha256": "23b3d039e168ad89dd114698e6dd7be383f4a2c577b8877d82c73a6515e74a17"
+    },
+    {
+      "coordinate": "com.google.jimfs:jimfs-parent:1.1",
+      "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+      "sha256": "c71555751e57e0ef912870e8ac9625ae782502a6a5b9c19ccf83b2a97d8b26bd"
+    },
+    {
+      "coordinate": "com.google.jimfs:jimfs:1.1",
+      "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+      "sha256": "efa86e5cd922f17b472fdfcae57234d8d4ac3e148b6250737dfce454af7a7a44"
+    },
+    {
+      "coordinate": "com.google.protobuf:protobuf-bom:3.22.3",
+      "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+      "sha256": "13a32dfb9de6fc1c3c3f7af53e4d5c77fd77d2b476bae38b74b7581cdee2e655"
+    },
+    {
+      "coordinate": "com.google.protobuf:protobuf-bom:3.24.4",
+      "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+      "sha256": "04ecfd52c50df07a75551f9b09e0ef30630ee4237d091ca0eca71e5bfb78cce5"
+    },
+    {
+      "coordinate": "com.google.protobuf:protobuf-java:3.22.3",
+      "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+      "sha256": "186ea794150f5b42aea7ec6041df373d1d8a8a831624f58a55debb6043ec7312"
+    },
+    {
+      "coordinate": "com.google.protobuf:protobuf-java:3.24.4",
+      "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+      "sha256": "3941221ca657819ddebd95fe8b740f470af7abf30460b13ea1c9ab79f10fab91"
+    },
+    {
+      "coordinate": "com.google.protobuf:protobuf-parent:3.22.3",
+      "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+      "sha256": "399133d7f6f57934dd76c4b18e86348f424532108daf4a01c8f820b8665f0929"
+    },
+    {
+      "coordinate": "com.google.protobuf:protobuf-parent:3.24.4",
+      "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+      "sha256": "fb7ec0505876fdb9ec79510aced2d1eb04c3b8cfc690b589049757ca981cadb3"
+    },
+    {
+      "coordinate": "com.sun.activation:all:1.2.0",
+      "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+      "sha256": "1d8518e3ac7532a104e4f7be77def37c982e530723c6bdb3d67708cce2b0c2c4"
+    },
+    {
+      "coordinate": "com.sun.activation:all:1.2.1",
+      "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+      "sha256": "360883bf64486ecef161b8f282f6503536dd1a670d53a0a871c8fb20170e6795"
+    },
+    {
+      "coordinate": "com.sun.activation:javax.activation:1.2.0",
+      "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+      "sha256": "f879b6e945854c6900b0dbee1c8384d7ab3de7e157fd7ac84937405c416d2a5e"
+    },
+    {
+      "coordinate": "com.sun.istack:istack-commons-runtime:3.0.8",
+      "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+      "sha256": "c2e014d34cb84ed287d064986c45c305a4124228a7337eccf6c421d14d708f1c"
+    },
+    {
+      "coordinate": "com.sun.istack:istack-commons:3.0.8",
+      "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+      "sha256": "a0f0517e8512f0fbcc7b8295c12f6566a3d0c2d86d655639dc662ef8c0c7ebe5"
+    },
+    {
+      "coordinate": "com.sun.xml.bind.mvn:jaxb-parent:2.3.2",
+      "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+      "sha256": "20dd6dc34ab7549ac40da1d82e92222ec4347ad0ec0cb118ef6c5703bed53a18"
+    },
+    {
+      "coordinate": "com.sun.xml.bind.mvn:jaxb-runtime-parent:2.3.2",
+      "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+      "sha256": "b24f8d51f184a68bc1b86d48c0e3cfefeb21a44ede1c5f7303c58ae0488533ec"
+    },
+    {
+      "coordinate": "com.sun.xml.bind.mvn:jaxb-txw-parent:2.3.2",
+      "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+      "sha256": "b55d3efa9b158f483a30e92c78ccb600f93314733d089eba9b74436f01b314a4"
+    },
+    {
+      "coordinate": "com.sun.xml.bind:jaxb-bom-ext:2.3.2",
+      "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+      "sha256": "1a7dec2b27e7e055744cdb8cf1b90def4fd473acd1b804eff098139358959bd7"
+    },
+    {
+      "coordinate": "com.sun.xml.fastinfoset:FastInfoset:1.2.16",
+      "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+      "sha256": "e147d258ab6e6691f70599a952400e6e6c7558f8c9c028dbe1be23178308e830"
+    },
+    {
+      "coordinate": "com.sun.xml.fastinfoset:fastinfoset-project:1.2.16",
+      "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+      "sha256": "90582425adc1f40b41362dafb95173931225acaa5e79620d5e6bd52f646292ba"
+    },
+    {
+      "coordinate": "commons-codec:commons-codec:1.11",
+      "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+      "sha256": "c1e7140d1dea8fdf3528bc1e3c5444ac0b541297311f45f9806c213ec3ee9a10"
+    },
+    {
+      "coordinate": "commons-logging:commons-logging:1.2",
+      "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+      "sha256": "c91ab5aa570d86f6fd07cc158ec6bc2c50080402972ee9179fe24100739fbb20"
+    },
+    {
+      "coordinate": "jakarta.activation:jakarta.activation-api:1.2.1",
+      "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+      "sha256": "42585cb07dda7f23aa04eb5e0940061944a246a67ad3d16942fbe569ff03cd31"
+    },
+    {
+      "coordinate": "jakarta.xml.bind:jakarta.xml.bind-api-parent:2.3.2",
+      "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+      "sha256": "15a55b7d537c9f9970aead28d2af97c059f65ff6102f76bbd29f1247dd8a6dfb"
+    },
+    {
+      "coordinate": "jakarta.xml.bind:jakarta.xml.bind-api:2.3.2",
+      "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+      "sha256": "b537b388dbab4cc0690b9d2fb0c74124d672531734567acf6e53130eab131ad6"
+    },
+    {
+      "coordinate": "javax.inject:javax.inject:1",
+      "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+      "sha256": "943e12b100627804638fa285805a0ab788a680266531e650921ebfe4621a8bfa"
+    },
+    {
+      "coordinate": "net.java.dev.jna:jna-platform:5.6.0",
+      "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+      "sha256": "1beb35cb4184e6c906a7e32eaebd852dd3da0a263962e99134ab945832394e28"
+    },
+    {
+      "coordinate": "net.java.dev.jna:jna:5.6.0",
+      "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+      "sha256": "5fe81b0255978f24616d37b10608b79498a5f3073e1d9b2038d8736a831f2608"
+    },
+    {
+      "coordinate": "net.java:jvnet-parent:1",
+      "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+      "sha256": "281440811268e65d9e266b3cc898297e214e04f09740d0386ceeb4a8923d63bf"
+    },
+    {
+      "coordinate": "net.sf.kxml:kxml2:2.3.0",
+      "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+      "sha256": "31ce606f4e9518936299bb0d27c978fa61e185fd1de7c9874fe959a53e34a685"
+    },
+    {
+      "coordinate": "org.apache.commons:commons-compress:1.21",
+      "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+      "sha256": "675bb023c9beedde3232949979b9742a5fea946280a55a1b462d4ca7801088cd"
+    },
+    {
+      "coordinate": "org.apache.commons:commons-parent:34",
+      "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+      "sha256": "3a2e69d06d641d1f3b293126dc9e2e4ea6563bf8c36c87e0ab6fa4292d04b79c"
+    },
+    {
+      "coordinate": "org.apache.commons:commons-parent:42",
+      "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+      "sha256": "cd313494c670b483ec256972af1698b330e598f807002354eb765479f604b09c"
+    },
+    {
+      "coordinate": "org.apache.commons:commons-parent:52",
+      "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+      "sha256": "75dbe8f34e98e4c3ff42daae4a2f9eb4cbcd3b5f1047d54460ace906dbb4502e"
+    },
+    {
+      "coordinate": "org.apache.httpcomponents:httpclient:4.5.14",
+      "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+      "sha256": "f18355af4cf80a8a4ef04ebd742a47e90a7eaf080c725b2095dbc4fc5dbdefb7"
+    },
+    {
+      "coordinate": "org.apache.httpcomponents:httpclient:4.5.6",
+      "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+      "sha256": "7efc1241e73e7fbb268bfd33242d11ebd3ca07061d7d85f2962dc32a0f0b8855"
+    },
+    {
+      "coordinate": "org.apache.httpcomponents:httpcomponents-client:4.5.14",
+      "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+      "sha256": "5bad1de4f101447659f89d089868ccbad64a68cc503d2d65410b51f6904aa061"
+    },
+    {
+      "coordinate": "org.apache.httpcomponents:httpcomponents-client:4.5.6",
+      "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+      "sha256": "b042b41f2391edb00d35f7f4e509aed2123648c1d246ce58d0f7b905c9fe1f73"
+    },
+    {
+      "coordinate": "org.apache.httpcomponents:httpcomponents-core:4.4.16",
+      "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+      "sha256": "f2d75a2c2d423ad18539bf21656d56f88a4091944a662fcaf159d5ae283db7f7"
+    },
+    {
+      "coordinate": "org.apache.httpcomponents:httpcomponents-parent:10",
+      "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+      "sha256": "caaf967d94afb21753f36082c6086206bd1f48825ff596932cceba72b65d39fa"
+    },
+    {
+      "coordinate": "org.apache.httpcomponents:httpcomponents-parent:11",
+      "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+      "sha256": "a901f87b115c55070c7ee43efff63e20e7b02d30af2443ae292bf1f4e532d3aa"
+    },
+    {
+      "coordinate": "org.apache.httpcomponents:httpcore:4.4.16",
+      "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+      "sha256": "3cbad849b35dacfe6cec31adada2c623c026c3261141b0d26eec7e399c6cd7fa"
+    },
+    {
+      "coordinate": "org.apache.httpcomponents:httpmime:4.5.6",
+      "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+      "sha256": "dfbfd6ffe2a784ca9817c46365aa7f8a578320b805bde39d6f55a0b09d8aa8ca"
+    },
+    {
+      "coordinate": "org.apache:apache:13",
+      "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+      "sha256": "ff513db0361fd41237bef4784968bc15aae478d4ec0a9496f811072ccaf3841d"
+    },
+    {
+      "coordinate": "org.apache:apache:18",
+      "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+      "sha256": "7831307285fd475bbc36b20ae38e7882f11c3153b1d5930f852d44eda8f33c17"
+    },
+    {
+      "coordinate": "org.apache:apache:21",
+      "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+      "sha256": "af10c108da014f17cafac7b52b2b4b5a3a1c18265fa2af97a325d9143537b380"
+    },
+    {
+      "coordinate": "org.apache:apache:23",
+      "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+      "sha256": "bc10624e0623f36577fac5639ca2936d3240ed152fb6d8d533ab4d270543491c"
+    },
+    {
+      "coordinate": "org.bouncycastle:bcpkix-jdk18on:1.79",
+      "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+      "sha256": "35e49f4134de2ac326c3a50a25762cbb4db56f3802fa3f730cc85b653ad0987b"
+    },
+    {
+      "coordinate": "org.bouncycastle:bcprov-jdk18on:1.79",
+      "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+      "sha256": "d8f1a06b149d746e9d98de54e2f7aa9b2eb613fb35ca67d8ae396ceaac661ee4"
+    },
+    {
+      "coordinate": "org.bouncycastle:bcutil-jdk18on:1.79",
+      "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+      "sha256": "e24c1fb4cf1605405a6988e9e4d6e4b2e1f4393fc73a89a9452ae625ee311d02"
+    },
+    {
+      "coordinate": "org.brotli:dec:0.1.2",
+      "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+      "sha256": "1d3db28e001eb9a01732d0c98be062af9af536d942897a0c937984af8b4228c0"
+    },
+    {
+      "coordinate": "org.brotli:parent:0.1.2",
+      "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+      "sha256": "116f9d6632c13cd49c3f33337765075fcefa1ab911e9e2b7762736cad4a8f569"
+    },
+    {
+      "coordinate": "org.checkerframework:checker-qual:3.33.0",
+      "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+      "sha256": "f55a922027a78fdd8b3ea15a0d8bfe3fec6a5ceac30c86aa8afa4a5b9b0df603"
+    },
+    {
+      "coordinate": "org.checkerframework:checker-qual:3.43.0",
+      "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+      "sha256": "9313bf53b3efd8aaca266eea8b96e307976b65c0b16510cc6f02319fbaebed43"
+    },
+    {
+      "coordinate": "org.eclipse.ee4j:project:1.0.2",
+      "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+      "sha256": "7495a07a797e88e43c3bc1a87421bd8b1fc55e32291fa18e4e32d8031ddc873f"
+    },
+    {
+      "coordinate": "org.eclipse.ee4j:project:1.0.5",
+      "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+      "sha256": "916b4794d8d8220a59a3fdf6a64dbe794aeb23395e888b81ae36a9b5a2c591a6"
+    },
+    {
+      "coordinate": "org.glassfish.jaxb:jaxb-bom:2.3.2",
+      "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+      "sha256": "a1018bb54678ed9f5acb2f7a4084e385ff510201f4e9dbf5f75dc6a675f66be7"
+    },
+    {
+      "coordinate": "org.glassfish.jaxb:jaxb-runtime:2.3.2",
+      "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+      "sha256": "9448a5ad7fa68a6083dfbe4f42c8c83e082b9202a105401fc68e944c26548b34"
+    },
+    {
+      "coordinate": "org.glassfish.jaxb:txw2:2.3.2",
+      "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+      "sha256": "a79dd002fb038183ff286a2635be2e68c103b87e0e64717d8d44bfd017fd33ea"
+    },
+    {
+      "coordinate": "org.jetbrains.kotlin:kotlin-reflect:2.1.0",
+      "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+      "sha256": "9cd84b3d4f717c96235e4ba3b7276895ccffd55de411c7ce0b3f7bab562efe42"
+    },
+    {
+      "coordinate": "org.jetbrains.kotlin:kotlin-reflect:2.2.21",
+      "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+      "sha256": "e5ab6b10560a5a52562c35cdbe71ddbe427d51eb5bfc701dcd4f6b949bd9e03f"
+    },
+    {
+      "coordinate": "org.jetbrains.kotlin:kotlin-stdlib-jdk7:2.1.0",
+      "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+      "sha256": "06fbc14ecb14a0af47b5a3f8d34763f4933d5cba5a3d245045bfe2f2bdb91b1e"
+    },
+    {
+      "coordinate": "org.jetbrains.kotlin:kotlin-stdlib-jdk8:2.1.0",
+      "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+      "sha256": "e762b8c45690ae8a6a35df584f54be9c9da65885e61a905426aeafca5937e1ce"
+    },
+    {
+      "coordinate": "org.jetbrains.kotlin:kotlin-stdlib:2.1.0",
+      "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+      "sha256": "134e48c17796c1c1027ecbe6c9f1c75c792f535987ab89e1e1dda43f8c366f5e"
+    },
+    {
+      "coordinate": "org.jetbrains.kotlin:kotlin-stdlib:2.2.10",
+      "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+      "sha256": "454ba507a3d36b4ac253df6df96f8739bd26ea19df3f332b10b13f2c5715f787"
+    },
+    {
+      "coordinate": "org.jetbrains.kotlin:kotlin-stdlib:2.2.21",
+      "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+      "sha256": "cf31f923196c63aedecd0a57c24269bd3702a4e47c0bf0bd64b5ada5de522272"
+    },
+    {
+      "coordinate": "org.jetbrains:annotations:13.0",
+      "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+      "sha256": "965aeb2bedff369819bdde1bf7a0b3b89b8247dd69c88b86375d76163bb8c397"
+    },
+    {
+      "coordinate": "org.jetbrains:annotations:23.0.0",
+      "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+      "sha256": "c9490f655132328df2cfbcfdf743f53fc3916d6c1d10437175a6ca6e3a67771c"
+    },
+    {
+      "coordinate": "org.jvnet.staxex:stax-ex:1.8.1",
+      "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+      "sha256": "8fc84f36ce6da6ce8c893b6538199a7f69a69a0706d9b17a3ee6a3a09452eed6"
+    },
+    {
+      "coordinate": "org.osgi:org.osgi.core:6.0.0",
+      "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+      "sha256": "42a22743fb32df6543536f78add4fcfd2557c8af5d0bf0aff5ba9d7491cde350"
+    },
+    {
+      "coordinate": "org.sonatype.oss:oss-parent:7",
+      "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+      "sha256": "b51f8867c92b6a722499557fc3a1fdea77bdf9ef574722fe90ce436a29559454"
+    },
+    {
+      "coordinate": "org.sonatype.oss:oss-parent:9",
+      "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+      "sha256": "fb40265f982548212ff82e362e59732b2187ec6f0d80182885c14ef1f982827a"
+    },
+    {
+      "coordinate": "org.tukaani:xz:1.9",
+      "repository": "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+      "sha256": "093be1b03331bce2932d6825c37e98272d7621e6a9e9fb93289a002518b8dd5a"
+    }
+  ],
+  "repositories": [
+    "https://jitpack.io",
+    "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+    "https://dl.google.com/dl/android/maven2",
+    "https://repo.maven.apache.org/maven2"
+  ],
+  "requested": [
+    "com.android.tools.build:manifest-merger:31.9.3",
+    "com.android.tools:common:31.9.3",
+    "com.android.tools:sdk-common:31.9.3",
+    "com.android.tools:sdklib:31.9.3",
+    "com.android.tools:annotations:31.9.3",
+    "com.google.guava:guava:32.0.1-jre",
+    "org.jetbrains:annotations:23.0.0",
+    "org.jetbrains.kotlin:kotlin-stdlib-jdk8:2.1.0",
+    "org.jetbrains.kotlin:kotlin-stdlib-jdk7:2.1.0",
+    "org.jetbrains.kotlin:kotlin-stdlib:2.2.10",
+    "org.jetbrains.kotlin:kotlin-reflect:2.2.21",
+    "com.google.code.gson:gson:2.11.0",
+    "com.google.protobuf:protobuf-java:3.24.4",
+    "javax.inject:javax.inject:1",
+    "net.sf.kxml:kxml2:2.3.0",
+    "org.bouncycastle:bcprov-jdk18on:1.79",
+    "org.bouncycastle:bcpkix-jdk18on:1.79",
+    "org.bouncycastle:bcutil-jdk18on:1.79",
+    "org.glassfish.jaxb:jaxb-runtime:2.3.2",
+    "com.google.guava:failureaccess:1.0.1",
+    "com.google.guava:listenablefuture:9999.0-empty-to-avoid-conflict-with-guava",
+    "org.checkerframework:checker-qual:3.43.0",
+    "com.google.errorprone:error_prone_annotations:2.36.0",
+    "com.google.j2objc:j2objc-annotations:3.0.0",
+    "org.apache.httpcomponents:httpmime:4.5.6",
+    "org.apache.httpcomponents:httpclient:4.5.14",
+    "org.apache.httpcomponents:httpcore:4.4.16",
+    "org.apache.commons:commons-compress:1.21",
+    "com.android.tools.layoutlib:layoutlib-api:31.9.3",
+    "net.java.dev.jna:jna-platform:5.6.0",
+    "net.java.dev.jna:jna:5.6.0",
+    "com.android.tools:dvlib:31.9.3",
+    "com.android.tools:repository:31.9.3",
+    "com.android.tools.analytics-library:shared:31.9.3",
+    "com.android.tools.analytics-library:protos:31.9.3",
+    "com.android.tools.ddms:ddmlib:31.9.3",
+    "com.android.tools.build:aapt2-proto:8.9.3-12782657"
+  ]
+}
