@@ -1,0 +1,52 @@
+{
+  "schema_version": 1,
+  "purpose": "Official AAPT2 8.9.3 (x86-64) for Android 36 resource compile/link via project-local QEMU user-mode emulation",
+  "vendored_binaries": {
+    "vendor/aapt2-8.9.3/aapt2": {
+      "sha256": "9fa58e0125a111756f1c26acfe75a95a4fc273513bc2588781ced7b4ee1d2081",
+      "elf_machine": "x86-64",
+      "origin": "com.android.tools.build:aapt2:jar:8.9.3-12782657:linux",
+      "origin_container_sha256": "8c73ebe54ab56b2d64ad499afb10f1864112b3003218befc98cd604b80c71399",
+      "origin_local_path": "/root/.gradle/caches/modules-2/files-2.1/com.android.tools.build/aapt2/8.9.3-12782657/3aaa2b742784ee41d76e42d0f559db804ce4f6a6/aapt2-8.9.3-12782657-linux.jar",
+      "origin_url": "https://dl.google.com/dl/android/maven2/com/android/tools/build/aapt2/8.9.3-12782657/aapt2-8.9.3-12782657-linux.jar",
+      "version_output": "Android Asset Packaging Tool (aapt) 2.19-12782657",
+      "needed_libraries": ["libdl.so.2", "libpthread.so.0", "libm.so.6", "librt.so.1", "libgcc_s.so.1", "libc.so.6", "ld-linux-x86-64.so.2"]
+    },
+    "vendor/qemu-x86_64/usr/bin/qemu-x86_64": {
+      "sha256": "66a3c42b9275c8468c7b12305be1ded0264e332758bfb6c86e9a1cd476732a22",
+      "elf_machine": "AArch64",
+      "static": true,
+      "origin_package": "Ubuntu 26.04 resolute qemu-user 1:10.2.1+ds-1ubuntu3 arm64",
+      "origin_deb_sha256": "92161a53740f6e18ad3aaee754ba06c80cc3c95ac09ccdcf2078ac547c8a61df",
+      "origin_url": "http://mirrors.aliyun.com/ubuntu-ports/pool/universe/q/qemu/qemu-user_10.2.1+ds-1ubuntu3_arm64.deb",
+      "version_output": "qemu-x86_64 version 10.2.1 (Debian 1:10.2.1+ds-1ubuntu3)"
+    }
+  },
+  "x86_64_runtime_root": {
+    "root": "vendor/x86root",
+    "sources": [
+      {
+        "package": "libc6 2.43-2ubuntu2 amd64",
+        "deb_sha256": "c13775dc0c984403f3fcad229d14507a9f387763bd07ace1e5f93897ee6b8434",
+        "url": "http://mirrors.aliyun.com/ubuntu/pool/main/g/glibc/libc6_2.43-2ubuntu2_amd64.deb"
+      },
+      {
+        "package": "libgcc-s1 16-20260322-1ubuntu1 amd64",
+        "deb_sha256": "2fb4d81c14fdf34251639ae82f5181f9f98480ea16125d535571ac1be9db3065",
+        "url": "http://mirrors.aliyun.com/ubuntu/pool/main/g/gcc-16/libgcc-s1_16-20260322-1ubuntu1_amd64.deb"
+      }
+    ],
+    "layout": "lib64/ld-linux-x86-64.so.2 and lib/x86_64-linux-gnu/{libc.so.6,libm.so.6,libdl.so.2,libpthread.so.0,librt.so.1,libgcc_s.so.1} copied as real files (workspace does not need symlinks)"
+  },
+  "fixture_android_jar": {
+    "path": "/root/workspace/aicode-src-tmp/android-sdk/platforms/android-36/android.jar",
+    "sha256": "90aac4fab55caa58da95573644b32f135f6952c69d1dadb6b4a251fa0471202e"
+  },
+  "local_aapt2_2_19": {
+    "path": "/usr/lib/android-sdk/build-tools/debian/aapt2",
+    "sha256": "6c9036160fefb4dd35f691578fa5a5a267cd4db7b37418a21a3fac2038a9c26c",
+    "version_output": "Android Asset Packaging Tool (aapt) 2.19-debian",
+    "android36_result": "compile rc=0; link rc=1: LoadedArsc.cpp:94 RES_TABLE_TYPE_TYPE entry offsets overlap actual entry data / Failed to load resources table in APK android.jar"
+  },
+  "runtime_note": "Workspace FUSE mount does not preserve the executable bit (files show mode 660); android36_aapt2.py stages the two binaries to /tmp/bm-resource-toolchain with mode 755 and invokes qemu-x86_64 -L vendor/x86root <staged aapt2>."
+}
