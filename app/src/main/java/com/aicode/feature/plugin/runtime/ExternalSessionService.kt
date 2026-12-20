@@ -378,7 +378,8 @@ class ExternalSessionService @Inject constructor(
                             arguments = elementToText(tcObj["arguments"]),
                             result = tcObj["result"]?.let(::elementToText),
                             isError = tcObj["isError"]?.booleanVal() ?: false,
-                            status = tcObj["status"]?.stringVal().orEmpty()
+                            status = tcObj["status"]?.stringVal().orEmpty(),
+                            durationMillis = tcObj.toolDurationMillis()
                         )
                     )
                 }
@@ -407,7 +408,8 @@ class ExternalSessionService @Inject constructor(
                 arguments = elementToText(obj["arguments"] ?: obj["args"]),
                 result = (obj["result"] ?: obj["output"])?.takeUnless { it is JsonNull }?.let(::elementToText),
                 isError = obj["isError"]?.booleanVal() ?: false,
-                status = obj["status"]?.stringVal().orEmpty()
+                status = obj["status"]?.stringVal().orEmpty(),
+                durationMillis = obj.toolDurationMillis()
             )
             "attachment", "file", "image" -> ExternalMessageBlock.Attachment(
                 name = obj["name"]?.stringVal() ?: obj["fileName"]?.stringVal().orEmpty(),
@@ -441,6 +443,10 @@ class ExternalSessionService @Inject constructor(
 
         fun JsonElement.longVal(): Long? =
             (this as? JsonPrimitive)?.takeIf { !it.isString }?.longOrNull
+
+        fun JsonObject.toolDurationMillis(): Int? =
+            (this["durationMillis"] ?: this["durationMs"])?.longVal()
+                ?.takeIf { it in 0L..Int.MAX_VALUE.toLong() }?.toInt()
 
         fun elementToText(element: JsonElement?): String = when (element) {
             null, JsonNull -> ""

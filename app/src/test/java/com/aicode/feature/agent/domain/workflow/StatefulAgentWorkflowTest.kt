@@ -806,7 +806,7 @@ class StatefulAgentWorkflowTest {
     }
 
     @Test
-    fun successfulReadsAcrossIndependentAreasPromptOnceAndPreserveMainWork() = runTest {
+    fun successfulReadsAcrossIndependentAreasDoNotInjectUserMessages() = runTest {
         val readTool = mockk<com.aicode.feature.agent.domain.tool.AgentTool>(relaxed = true)
         every { readTool.name } returns "readFile"
         every { readTool.toJsonSchema() } returns mapOf(
@@ -843,11 +843,7 @@ class StatefulAgentWorkflowTest {
         val reminderMessages = requests.flatMap { messages ->
             messages.filterIsInstance<AgentMessage.UserMessage>().filter { it.content.contains("Application workflow reminder") }
         }
-        assertEquals(1, reminderMessages.map { it.id }.distinct().size)
-        assertTrue(reminderMessages.first().content.contains("auth, billing"))
-        assertTrue(requests[1].any {
-            it is AgentMessage.UserMessage && it.content.contains("Application workflow reminder")
-        })
+        assertTrue(reminderMessages.isEmpty())
         assertTrue(events.last() is AgentEvent.Completed)
         io.mockk.coVerify(exactly = 3) { readTool.executeWithContext(any(), any()) }
         io.mockk.coVerify(exactly = 3) { policy.evaluate(readTool, "readFile", any(), any()) }
@@ -904,6 +900,41 @@ class StatefulAgentWorkflowTest {
             it is AgentMessage.UserMessage && it.content.contains("Application workflow reminder")
         } })
         io.mockk.coVerify(exactly = 1) { taskTool.executeWithContext(any(), any()) }
+    }
+
+    @Test
+    fun toolElapsedDurationReachesCompletionEventAndNextModelHistory() = runTest {
+        var now = 1_000L
+        every { SystemClock.elapsedRealtime() } answers { now }
+        val tool = mockk<com.aicode.feature.agent.domain.tool.AgentTool>(relaxed = true)
+        every { tool.name } returns "readFile"
+        every { tool.toJsonSchema() } returns emptyMap()
+        every { tools.getTool("readFile") } returns tool
+        coEvery { policy.evaluate(tool, "readFile", any(), any()) } returns
+            com.aicode.feature.agent.domain.permission.ToolPermissionPolicyEngine.EvalResult(
+                com.aicode.feature.agent.domain.permission.ToolPermissionPolicyEngine.Verdict.ALLOW, emptyList()
+            )
+        coEvery { tool.executeWithContext(any(), any()) } answers {
+            now += 700
+            com.aicode.feature.agent.domain.tool.ToolResult.Success(
+                kotlinx.serialization.json.JsonPrimitive("ok")
+            )
+        }
+        every { outputStore.process(any(), any(), any()) } answers { thirdArg() }
+        val requests = mutableListOf<List<AgentMessage>>()
+        every { provider.completeStream(any(), capture(requests), any(), any()) } returnsMany listOf(
+            flowOf(AIStreamChunk.Final(AIResponse("", toolCalls = listOf(
+                ToolCall("timed", "readFile", emptyMap())
+            )))),
+            flowOf(AIStreamChunk.Final(AIResponse("done")))
+        )
+
+        val events = collectEvents()
+
+        assertEquals(700, events.filterIsInstance<AgentEvent.ToolCallFinished>().single().durationMillis)
+        val toolResult = requests[1].filterIsInstance<AgentMessage.ToolResultMessage>()
+            .single { it.id == "timed" }
+        assertEquals(700, toolResult.durationMs)
     }
 
     @Test

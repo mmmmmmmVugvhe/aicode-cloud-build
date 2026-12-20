@@ -6,7 +6,7 @@ import kotlinx.serialization.Serializable
 enum class TeamStatus { RUNNING, PAUSED, STOPPED, COMPLETED }
 
 @Serializable
-enum class TeamTaskStatus { PENDING, RUNNING, AWAITING_REVIEW, ACCEPTED, FAILED, BLOCKED }
+enum class TeamTaskStatus { PENDING, RUNNING, AWAITING_REVIEW, ACCEPTED, FAILED, BLOCKED, CANCELLED }
 
 @Serializable
 data class TeamEvent(
@@ -27,6 +27,14 @@ data class TeamTask(
     val writePaths: List<String> = emptyList(),
     val tier: String = "standard",
     val readOnly: Boolean = true,
+    val fileToolsOnly: Boolean = false,
+    /**
+     * Opt-in cooperative editing: tasks that both set this may run concurrently even when their
+     * declared write scopes overlap. Conflicts are still caught by the workspace file lock and the
+     * per-session write-before-version check (STALE_FILE), so a stale edit is rejected, never
+     * silently merged.
+     */
+    val sharedWrites: Boolean = false,
     val status: TeamTaskStatus = TeamTaskStatus.PENDING,
     val attempt: Int = 0,
     val sessionId: String? = null,
@@ -77,5 +85,12 @@ data class TeamRun(
     val finalAccepted: Boolean = false,
     val finalEvidence: String = "",
     val finalReviewActive: Boolean = false,
-    val finalReviewNeedsConfirmation: Boolean = false
+    val finalReviewNeedsConfirmation: Boolean = false,
+    /** Null on legacy records; new runs snapshot the client's selection. */
+    val dispatchMode: TeamDispatchMode? = null,
+    val customization: TeamCustomization = TeamCustomization(),
+    /** Durable coordinator wake: capacity pressure is a queue, never implicit cancellation. */
+    val coordinatorWakePending: Boolean = false,
+    val coordinatorWakeReason: String = "",
+    val finalReviewQueued: Boolean = false
 )

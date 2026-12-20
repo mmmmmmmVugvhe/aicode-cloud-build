@@ -54,7 +54,10 @@ data class AgentMessageEntity(
     val cachedInputTokens: Int = 0,
     @ColumnInfo(defaultValue = "0")
     val isContextExcluded: Boolean = false,
-    val compactedBySummaryId: String? = null
+    val compactedBySummaryId: String? = null,
+    // ASSISTANT：首字延迟与模型调用总耗时；TOOL：工具执行耗时（ms）。只能追加在末尾：备份 DTO 按位置参数映射。
+    val ttfbMillis: Int? = null,
+    val durationMillis: Int? = null
 ) {
     fun toUIMessage(): AgentUIMessage {
         val roleEnum = MessageRole.valueOf(role)
@@ -72,10 +75,13 @@ data class AgentMessageEntity(
             isContextSummary = isContextSummary,
             isCompactionFailure = roleEnum == MessageRole.TOOL && toolName == COMPACTION_FAILURE_TOOL_NAME,
             isBackgroundNotification = roleEnum == MessageRole.USER &&
-                content.startsWith(BACKGROUND_NOTIFICATION_PREFIX),
+                (content.startsWith(BACKGROUND_NOTIFICATION_PREFIX) ||
+                    content.startsWith("Execution evidence review (application reminder, not new task authorization).")),
             inputTokens = inputTokens,
             outputTokens = outputTokens,
-            cachedInputTokens = cachedInputTokens
+            cachedInputTokens = cachedInputTokens,
+            ttfbMillis = ttfbMillis,
+            durationMillis = durationMillis
         )
     }
 

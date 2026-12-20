@@ -18,11 +18,12 @@
 
 这套任务编排对支持结构化工具调用的国产模型和其他模型采用相同入口，不按供应商隐藏 `task`。
 
-- 多步骤任务先明确目标、依赖和完成标准；能独立交付的部分可实际派给 1–2 个子代理，主会话继续处理主线，最后核验与整合。
+- 多步骤任务先明确目标、依赖和完成标准；按独立、边界清晰的工作项一次批量派发，数量受全局活动子代理槽位和并发上限约束，主会话继续处理主线，最后核验与整合。
 - 派发时给每个子任务填写有意义的短标题、文件/模块边界和验证标准。多个独立分支可一次批量派发；主代理保留集成与至少一块可继续工作的主线。
+- 若已启用团队且适合当前任务，建议一次提交包含全部工作项、依赖关系和验收标准的完整任务图。普通子代理与团队派发不互为前置步骤，不强制串行；仍须遵守现有权限、工作区隔离与并发限制。
 - 应用会在探索到多个工作区域后的工具批次结束时进行一次协作检查，避免等到准备结束才提醒。检查支持工作区绝对路径、相对路径和 `~/workspace`；已成功派发后不重复提醒。
 - 子代理可通过 `messageParent(progress=true)` 更新父会话卡片上的最近阶段进度；它是异步离散更新，不是实时 token 流。普通 `messageParent` 用于阻塞、求助或需要主代理决策；点击子代理卡片可进入该会话查看流式内容。
-- 简单或紧密耦合的工作无需拆分；无依赖工具调用可并行，有前后依赖则顺序执行；子代理完成按通知处理并核验证据。失败、完成和停止按各自终态处理。用户手动停止的子代理不会被主动重启，派发也不放宽原有权限。
+- 简单、紧密耦合或强依赖的工作无需拆分；无依赖工具调用可并行，有前后依赖则顺序执行；子代理完成按通知处理并核验证据。失败、完成和停止按各自终态处理。用户手动停止的子代理不会被主动重启，派发也不放宽原有权限。
 - 规则适用于共用工具调用链的模型。模型或接口本身不支持工具调用时，提示词无法替它获得调用能力；这类限制应如实说明，不能用文本或 JSON 代码块假装已派发。
 
 ## 使用方法
@@ -51,12 +52,15 @@
 
 ### 面板、状态与会话跳转
 
+主会话的派工设置默认收起为当前模式摘要。点击摘要可展开模式选项及完整说明；选择用于后续新团队，已有团队的实际模式在团队详情中查看。
+
 团队建立后，A、B 和所属 C 会话的**聊天输入区上方**都会显示同一项目的可折叠面板：
 
-- 摘要显示项目状态、**已验收任务数 / 总任务数**、当前 C 运行数、并发上限和 C 派工预算。C 的执行、逐项审查与最终集成审查都会消耗派工预算，B 的唤醒不计入。
-- 展开后可以查看各任务的状态、执行轮次、实际记录的执行模型、依赖以及失败、阻塞或返工原因；继续展开任务行，可进入已有执行和独立审查会话。尚未派发或已不可用的会话入口会禁用，不会另开一个会话代替。
+- 摘要显示项目状态、进度、**已验收任务数 / 总任务数**、每秒刷新的已用时间与随团队记录更新的预计剩余时间范围。执行、审查、等待和返工会调整预计范围；暂停、停止、阻塞或等待可用执行槽时显示等待提示，不给确定倒计时。只有最终项目验收通过才显示 100%；完成或停止后面板自动收起为摘要，仍可点开查看结果。
+- 展开后可以查看目标、当前 C 运行数、并发上限和 C 派工预算。C 的执行、逐项审查与最终集成审查都会消耗派工预算，B 的唤醒不计入。
+- 任务列表默认只显示标题和状态；点击任务行可展开进度、执行轮次、实际记录的执行模型、产出路径、依赖以及失败、阻塞或返工原因，并进入已有执行和独立审查会话。尚未派发或已不可用的会话入口会禁用，不会另开一个会话代替。
 - 点 A、B 或 C 的入口可直接切换会话，查看完整工具记录、产出和审查证据。当前所在会话会单独标注。
-- 详情区域限高并可滚动；键盘或审批面板出现时会收起团队详情，给输入和审批留出空间。
+- 团队设置与详情区域限高并可滚动；键盘或审批面板出现时会收起设置和详情。输入框与模型、运行模式按钮优先保留正常高度，窄屏下底部选项可横向滚动。
 
 | 状态 | 表示什么、如何处理 |
 | --- | --- |
@@ -89,7 +93,7 @@
 ::: details English: Raccoon fast team
 Fast team is **off by default**, available only for the Raccoon provider, and requires a compatible AiCode host as well as the plugin. Enable it in the Raccoon plugin panel before starting a new team. A stays available for conversation; B coordinates and accepts work; C runs tasks and separate read-only reviews. Write tasks share a workspace and run serially; read-only tasks may run in parallel. This is not a Shell write sandbox.
 
-The collapsible panel above the input shows accepted tasks, live C runs, models, dependencies, reasons and budgets, with links to existing A/B/C sessions. Accepted tasks alone do not complete the project: a separate integration review and final acceptance are required. Defaults are 3 concurrent C sessions, 3 attempts per task and 40 C dispatches; reviews use dispatch budget, B does not. Team policies are fixed at creation. Additional coordination and reviews cost tokens and may increase latency.
+Dispatch settings start as a compact mode summary; tap to view options and full guidance for new teams. The panel above the input shows status, progress, accepted tasks, elapsed time updated every second, and an estimated remaining range refreshed with team records. Estimates pause when the team is paused, stopped, blocked, or waiting for an execution slot; queued work has no fixed countdown. 100% requires final project acceptance. Completion and stop automatically collapse the panel to a summary that can still be expanded for results. Expand the panel for live C runs and budgets, then expand individual tasks for models, dependencies, progress, reasons, artifacts, and existing A/B/C session links. Team controls scroll within a bounded area and collapse when the keyboard or approval panels appear; input and model/mode controls keep their normal height, with horizontally scrollable bottom options on narrow screens. Accepted tasks alone do not complete the project: a separate integration review and final acceptance are required. Defaults are 3 concurrent C sessions, 3 attempts per task and 40 C dispatches; reviews use dispatch budget, B does not. Team policies are fixed at creation. Additional coordination and reviews cost tokens and may increase latency.
 
 Only a paused team can resume, after B/C have stopped and you have checked interrupted work. Stop and completion are terminal. Interrupted teams reload paused; recovery preserves records but does not promise lossless replay or roll back files. Changing the plugin switch affects new teams; control an existing team in its panel.
 :::

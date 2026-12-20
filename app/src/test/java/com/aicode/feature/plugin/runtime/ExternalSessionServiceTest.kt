@@ -185,6 +185,7 @@ class ExternalSessionServiceTest {
                             put("arguments", "{\"cmd\":\"ls\"}")
                             put("result", "ok")
                             put("isError", false)
+                            put("durationMillis", 700)
                         })
                         add(buildJsonObject {
                             put("type", "attachment")
@@ -215,6 +216,7 @@ class ExternalSessionServiceTest {
         assertTrue(msg.blocks[0] is ExternalMessageBlock.Reasoning)
         assertTrue(msg.blocks[1] is ExternalMessageBlock.Text)
         assertTrue(msg.blocks[2] is ExternalMessageBlock.Tool)
+        assertEquals(700, (msg.blocks[2] as ExternalMessageBlock.Tool).durationMillis)
         assertTrue(msg.blocks[3] is ExternalMessageBlock.Attachment)
         assertTrue(msg.blocks[4] is ExternalMessageBlock.Notice)
     }

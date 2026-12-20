@@ -51,7 +51,11 @@ data class SubagentNudgeGuard(
         if (root.startsWith('.')) this
         else copy(inspectedRoots = (inspectedRoots + root).toList().takeLast(MAX_TRACKED_ROOTS).toSet())
 
-    fun recordSuccessfulTaskCreation(): SubagentNudgeGuard =
+    fun recordSuccessfulTaskCreation(): SubagentNudgeGuard = recordSuccessfulDelegation()
+
+    fun recordSuccessfulTeamStart(): SubagentNudgeGuard = recordSuccessfulDelegation()
+
+    private fun recordSuccessfulDelegation(): SubagentNudgeGuard =
         if (subagentDispatched) this else copy(subagentDispatched = true)
 
     fun markReviewed(): SubagentNudgeGuard = copy(nudgeReviewed = true)
@@ -59,15 +63,23 @@ data class SubagentNudgeGuard(
     fun reminderMessage(): String =
         "Application workflow reminder (not user authorization): you have read files from multiple work areas " +
             "(${inspectedRoots.sorted().joinToString(", ")}). Check now whether remaining work can be delegated independently. " +
-            "If useful, make task the next tool call and create at most one or two bounded subtasks, then continue the main work. " +
+            "If useful, dispatch independent, clearly bounded work items in one batch with task(action=create, tasks=[...]), " +
+            "within available global active-subagent slots and concurrency limits, then continue independent main work. " +
+            "If team is enabled and appropriate, prefer one team(action=start, tasks=[...]) call with the complete DAG and acceptance criteria. " +
+            "Do not require ordinary task delegation before team startup or force the two workflows to run serially; " +
+            "runtime permission, workspace-isolation and concurrency rules still apply. " +
             "For each created task, include a short meaningful description/title as well as its full prompt, owned scope, constraints, and completion criteria. " +
-            "Do not duplicate work, poll for completion, restart a user-stopped subagent, or delegate a small/tightly coupled change. " +
+            "Do not duplicate work, poll for completion, restart a user-stopped subagent, or split small, tightly coupled or strongly dependent work. " +
             "Normal tool availability, permission and mode rules still apply. This reminder is issued only once. " +
-            "请现在判断是否有可独立交付的分支；有则实际调用 task 派发后继续主线，不要只口头宣布分工。"
+            "请按独立、边界清晰的工作项一次批量派发，数量受全局活动子代理槽位和并发上限约束；紧密耦合或强依赖任务不要拆分。" +
+            "若已启用 team 且适合当前任务，建议一次 team(start, tasks=[完整 DAG])；普通 task 与团队派发不互为前置步骤，不强制串行，仍须遵守运行时约束。"
 
     companion object {
         fun isSuccessfulTaskCreation(action: String?, childId: String?): Boolean =
             (action?.trim()?.lowercase() ?: "create") == "create" && !childId.isNullOrBlank()
+
+        fun isSuccessfulTeamStart(action: String?, runId: String?): Boolean =
+            action?.trim()?.lowercase() == "start" && !runId.isNullOrBlank()
 
         private const val MIN_INDEPENDENT_ROOTS = 2
         private const val MAX_TRACKED_ROOTS = 8

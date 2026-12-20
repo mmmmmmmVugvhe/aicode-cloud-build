@@ -70,12 +70,15 @@ data class AIResponse(
 
         /**
          * 需要向用户解释而非静默完成的 stop_reason。
-         * 前两个是 Anthropic；大写那组是 Gemini generateContent 的 finishReason（安全拦截 /
-         * 禁止内容 / 黑名单 / 敏感信息）；最后两个是 Gemini Interactions 的 status。
+         * 包括 Anthropic 拒答/上下文超限，OpenAI/DeepSeek 内容过滤、推理资源不足或生成中断，
+         * Gemini generateContent 的安全拦截/禁止内容/黑名单/敏感信息，以及 Interactions 的失败/预算耗尽。
          */
         val ABORT_STOP_REASONS = setOf(
             "refusal",
             "model_context_window_exceeded",
+            "insufficient_system_resource",
+            "aborted",
+            "content_filter",
             "SAFETY",
             "PROHIBITED_CONTENT",
             "BLOCKLIST",

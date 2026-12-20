@@ -276,16 +276,16 @@ internal object PluginWebViewFactory {
     }
 }
 
-/** 插件页 HTML 的 CSP：脚本允许包内、内联与 https 远程；iframe 允许 https；object 阻断。 */
+/** 插件页 HTML 的 CSP：脚本允许包内、内联与阿里云验证码（*.alicdn.com）；阻断其它远程脚本、iframe 与 object。 */
 internal const val HTML_CONTENT_SECURITY_POLICY: String =
     "default-src 'self' appassets.androidplatform.net data: blob:; " +
-        "script-src 'self' appassets.androidplatform.net 'unsafe-inline' 'unsafe-eval' https:; " +
+        "script-src 'self' appassets.androidplatform.net 'unsafe-inline' 'unsafe-eval' https://*.alicdn.com; " +
         "style-src 'self' appassets.androidplatform.net 'unsafe-inline' https: data:; " +
         "img-src 'self' appassets.androidplatform.net data: blob: https:; " +
         "font-src 'self' appassets.androidplatform.net data: https:; " +
         "media-src 'self' appassets.androidplatform.net data: blob: https:; " +
         "connect-src 'self' appassets.androidplatform.net http: https:; " +
-        "frame-src 'self' appassets.androidplatform.net https:; " +
+        "frame-src 'none'; " +
         "object-src 'none'; " +
         "base-uri 'none'; " +
         "frame-ancestors 'none';"

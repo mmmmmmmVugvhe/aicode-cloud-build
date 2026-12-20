@@ -41,6 +41,7 @@ import com.aicode.feature.settings.data.repository.ApprovalNotificationSettingsR
 import com.aicode.feature.settings.data.repository.ModelReasoningEffortRepository
 import com.aicode.feature.settings.data.repository.StartupSessionMode
 import com.aicode.feature.agent.domain.model.AgentContext
+import com.aicode.feature.agent.domain.model.AgentExecutionMode
 import com.aicode.feature.agent.domain.model.AgentImage
 import com.aicode.feature.agent.domain.model.AgentMessage
 import com.aicode.feature.agent.domain.model.AgentMode
@@ -63,6 +64,7 @@ import com.aicode.core.watch.asDirtySignal
 import com.aicode.feature.agent.domain.subagent.SubAgentDigester
 import com.aicode.feature.agent.domain.subagent.SubAgentDigest
 import com.aicode.feature.agent.domain.subagent.SubAgentEventType
+import com.aicode.feature.agent.domain.team.TeamDispatchMode
 import com.aicode.feature.agent.domain.team.TeamRun
 import com.aicode.feature.agent.domain.workflow.AgentWorkflow
 import com.aicode.feature.agent.domain.workflow.AgentWorkflowRegistry
@@ -253,7 +255,32 @@ class AIAgentViewModel @Inject constructor(
     val subAgentCards: StateFlow<Map<String, SubAgentCardState>> = agentRunManager.subAgentCards
 
     val teamRuns: StateFlow<List<TeamRun>> = agentRunManager.teamRuns
+    val teamDispatchMode: StateFlow<TeamDispatchMode> = _currentSessionId
+        .flatMapLatest { agentRunManager.teamDispatchMode(it) }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, TeamDispatchMode.DIRECT_FOUR)
+    val teamCustomization: StateFlow<com.aicode.feature.agent.domain.team.TeamCustomization> = _currentSessionId
+        .flatMapLatest { agentRunManager.teamCustomization(it) }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, com.aicode.feature.agent.domain.team.TeamCustomization())
     val teamControlError: StateFlow<String?> = agentRunManager.teamControlError
+
+    val teamEnabled: StateFlow<Boolean> = _currentSessionId
+        .flatMapLatest { agentRunManager.teamEnabled(it) }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, false)
+
+    fun setTeamEnabled(enabled: Boolean) {
+        val sessionId = _currentSessionId.value ?: return
+        agentRunManager.setTeamEnabled(sessionId, enabled)
+    }
+
+    fun setTeamDispatchMode(mode: TeamDispatchMode) {
+        val sessionId = _currentSessionId.value ?: return
+        agentRunManager.setTeamDispatchMode(sessionId, mode)
+    }
+
+    fun setTeamCustomization(value: com.aicode.feature.agent.domain.team.TeamCustomization) {
+        val sessionId = _currentSessionId.value ?: return
+        agentRunManager.setTeamCustomization(sessionId, value)
+    }
 
     val agentState: StateFlow<AgentUIState> = combine(
         _currentSessionId,
@@ -472,6 +499,7 @@ class AIAgentViewModel @Inject constructor(
     private val _currentWorkspace = MutableStateFlow<String>("")
     fun setWorkspace(path: String) {
         if (path.isBlank() || _currentWorkspace.value == path) return
+        dismissFileMention()
         _currentWorkspace.value = path
         // 展开状态、目录缓存与整树重读由 browseScopeFlow 的收集方按新工作区统一重置（见 init）。
         // 搜索限定当前工作区，切区后旧结果无意义，一并清空。
@@ -1365,6 +1393,14 @@ class AIAgentViewModel @Inject constructor(
     val currentSessionMode: StateFlow<AgentMode> = currentSessionState.map { it?.mode ?: AgentMode.BUILD }
         .stateIn(viewModelScope, SharingStarted.Eagerly, AgentMode.BUILD)
 
+    val currentSessionExecutionMode: StateFlow<AgentExecutionMode> =
+        currentSessionState.map { it?.executionMode ?: AgentExecutionMode.WORKSPACE }
+            .stateIn(viewModelScope, SharingStarted.Eagerly, AgentExecutionMode.WORKSPACE)
+
+    val sandboxAvailable: StateFlow<Boolean> = executionModeHolder.activeBackend
+        .map { it.id == ExecutionBackendRegistry.BUILTIN_LOCAL_PROOT_ID }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, true)
+
     /** 当前会话的持续目标（goal）快照；null 表示未设定目标。 */
     val currentSessionGoal: StateFlow<SessionGoalUi?> = currentSessionState
         .map { s ->
@@ -1583,6 +1619,7 @@ class AIAgentViewModel @Inject constructor(
                     return@collect
                 }
                 browseScope = scope
+                withContext(Dispatchers.Main.immediate) { dismissFileMention() }
                 // 切到新工作区：恢复该工作区上次持久化的展开状态（无记录则只展开根），旧缓存整体作废。
                 _expandedPaths.value = loadExpansion(scope.workspace)
                 _browseState.value = FileBrowseState.Loading
@@ -1887,6 +1924,21 @@ class AIAgentViewModel @Inject constructor(
         }
     }
 
+    fun setSessionExecutionMode(mode: AgentExecutionMode) {
+        val sid = _currentSessionId.value ?: return
+        if (mode == AgentExecutionMode.SANDBOX && !sandboxAvailable.value) return
+        viewModelScope.launch {
+            sessionUseCase.updateExecutionMode(sid, mode)
+        }
+    }
+
+    fun clearSessionSandbox() {
+        val sid = _currentSessionId.value ?: return
+        viewModelScope.launch {
+            sessionUseCase.clearSandbox(sid)
+        }
+    }
+
     val workflows: StateFlow<List<WorkflowDescriptor>> = workflowRegistry.workflows
 
     fun setSessionWorkflow(workflowId: String?) {
@@ -1936,27 +1988,49 @@ class AIAgentViewModel @Inject constructor(
     val fileMentionState: StateFlow<FileMentionState> = _fileMentionState.asStateFlow()
 
     private var fileMentionJob: Job? = null
+    private var fileMentionGeneration = 0L
+    private var fileMentionScope: List<String>? = null
+
+    private fun currentFileMentionScope(): List<String> {
+        val backend = executionModeHolder.currentBackend()
+        return listOf(_currentWorkspace.value, browseScope?.profileId.orEmpty(), backend.id, backend.environmentCacheKey())
+    }
 
     /**
      * 打开 `@` 菜单：当前无清单时拉取一次；一次 `@` 会话内（[dismissFileMention] 前）不重复拉取。
      */
     fun requestFileMention() {
+        val scope = currentFileMentionScope()
+        if (fileMentionScope != scope) dismissFileMention()
         val current = _fileMentionState.value
-        if (current is FileMentionState.Ready || current is FileMentionState.Loading) return
+        if (current is FileMentionState.Ready || current is FileMentionState.Loading || current is FileMentionState.Preparing) return
         fileMentionJob?.cancel()
+        fileMentionScope = scope
+        val generation = ++fileMentionGeneration
         _fileMentionState.value = FileMentionState.Loading
         fileMentionJob = viewModelScope.launch {
-            val result = fileMentionRepository.loadFiles(_currentWorkspace.value)
-            _fileMentionState.value = when (result) {
-                is FileMentionRepository.LoadResult.Success -> FileMentionState.Ready(result.files)
-                FileMentionRepository.LoadResult.Unavailable -> FileMentionState.Unavailable
-                is FileMentionRepository.LoadResult.Failed -> FileMentionState.Error(result.message)
-            }
+            do {
+                val result = fileMentionRepository.loadFiles(scope.first())
+                if (generation != fileMentionGeneration) return@launch
+                if (scope != currentFileMentionScope()) {
+                    dismissFileMention()
+                    return@launch
+                }
+                _fileMentionState.value = when (result) {
+                    is FileMentionRepository.LoadResult.Success -> FileMentionState.Ready(result.files)
+                    is FileMentionRepository.LoadResult.Preparing -> FileMentionState.Preparing(result.message)
+                    FileMentionRepository.LoadResult.Unavailable -> FileMentionState.Unavailable
+                    is FileMentionRepository.LoadResult.Failed -> FileMentionState.Error(result.message)
+                }
+                if (result is FileMentionRepository.LoadResult.Preparing) kotlinx.coroutines.delay(1000L)
+            } while (result is FileMentionRepository.LoadResult.Preparing)
         }
     }
 
     /** 关闭 `@` 菜单：丢弃清单，下次打开重新拉取，保证拿到最新文件列表。 */
     fun dismissFileMention() {
+        fileMentionGeneration++
+        fileMentionScope = null
         fileMentionJob?.cancel()
         fileMentionJob = null
         _fileMentionState.value = FileMentionState.Idle
@@ -1964,6 +2038,7 @@ class AIAgentViewModel @Inject constructor(
 
     /** 在已就绪的清单里匹配当前查询；未就绪返回空。 */
     fun matchFileMentions(query: String): List<String> {
+        if (fileMentionScope != currentFileMentionScope()) return emptyList()
         val files = (_fileMentionState.value as? FileMentionState.Ready)?.files ?: return emptyList()
         return fileMentionRepository.match(files, query)
     }
@@ -2254,7 +2329,9 @@ class AIAgentViewModel @Inject constructor(
                         attachments = event.attachments,
                         inputTokens = event.inputTokens,
                         outputTokens = event.outputTokens,
-                        cachedInputTokens = event.cachedInputTokens
+                        cachedInputTokens = event.cachedInputTokens,
+                        ttfbMillis = event.ttfbMillis,
+                        durationMillis = event.durationMillis
                     )
                     is AgentEvent.ToolCallFinished -> AgentUIMessage(
                         id = "tool_${event.id}",
@@ -2264,7 +2341,8 @@ class AIAgentViewModel @Inject constructor(
                         toolName = event.toolName,
                         toolArgs = event.argsPreview.orEmpty(),
                         isError = event.isError,
-                        attachments = event.attachments
+                        attachments = event.attachments,
+                        durationMillis = event.durationMillis
                     )
                     else -> null
                 }

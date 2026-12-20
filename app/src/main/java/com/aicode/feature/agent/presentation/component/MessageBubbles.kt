@@ -82,9 +82,10 @@ import kotlin.math.roundToInt
 private const val MESSAGE_ENTRY_ANIM_MS = 260
 private val MESSAGE_ENTRY_RISE = 10.dp
 
-/** 一轮任务的划分结果：轮起点 + 轮内所有助手消息（1 轮 n 步）+ 轮末那条。 */
+/** 一轮任务的划分结果：轮起点 + 轮内全部消息 + 轮内所有助手消息（1 轮 n 步）+ 轮末那条。 */
 private data class AgentTurn(
     val startMillis: Long,
+    val messages: List<AgentUIMessage>,
     val assistantMessages: List<AgentUIMessage>,
     val endMessage: AgentUIMessage
 )
@@ -96,7 +97,13 @@ private data class AgentTurn(
 internal data class TurnUsage(
     val inputTokens: Int = 0,
     val outputTokens: Int = 0,
-    val cachedInputTokens: Int = 0
+    val cachedInputTokens: Int = 0,
+    /** 轮内所有调用「总耗时 − 首字延迟」之和（ms）：纯生成时间，吞吐的分母。 */
+    val generationMillis: Long = 0,
+    /** 轮次：本轮内的模型调用轮数（工具循环下 1 轮任务可含 n 轮）。 */
+    val rounds: Int = 0,
+    /** 并发：本轮单个步骤内并行执行的工具调用数峰值（无工具时为 0）。 */
+    val maxParallelTools: Int = 0
 )
 
 /**
@@ -116,29 +123,78 @@ private fun splitTurns(messages: List<AgentUIMessage>, lastTurnFinished: Boolean
     val turns = mutableListOf<AgentTurn>()
     var turnStart: Long? = null
     var assistants = mutableListOf<AgentUIMessage>()
+    var body = mutableListOf<AgentUIMessage>()
     turnMessages.forEachIndexed { index, message ->
         when (message.role) {
             MessageRole.USER -> {
                 turnStart = message.timestamp
                 assistants = mutableListOf()
+                body = mutableListOf()
             }
             MessageRole.ASSISTANT -> {
                 val start = turnStart ?: return@forEachIndexed
                 assistants += message
+                body += message
                 val isTurnEnd = if (index == turnMessages.lastIndex) {
                     lastTurnFinished
                 } else {
                     turnMessages[index + 1].role == MessageRole.USER
                 }
                 if (isTurnEnd) {
-                    turns += AgentTurn(start, assistants.toList(), message)
+                    turns += AgentTurn(start, body.toList(), assistants.toList(), message)
                     assistants = mutableListOf()
+                    body = mutableListOf()
                 }
             }
-            MessageRole.TOOL -> Unit
+            MessageRole.TOOL -> if (turnStart != null) body += message
         }
     }
     return turns
+}
+
+/**
+ * 同一批并发工具的结果事件在批末连续落库，时间戳彼此相差极小；两批工具之间隔着一次模型调用。
+ * 无耗时字段（1.3.97 前的历史消息、被拒绝未执行的调用）时按该最小窗口当成同一批。
+ */
+private const val MIN_TOOL_BATCH_WINDOW_MS = 100L
+
+private data class TurnToolStats(
+    /** 有工具调用的模型轮数（每个工具批次对应一轮）。 */
+    val toolRounds: Int,
+    /** 单个步骤内并行工具数的峰值。 */
+    val maxParallelTools: Int
+)
+
+/**
+ * 按工具执行区间统计单轮任务内的工具并发：每条 TOOL 消息的区间为
+ * [timestamp − durationMillis, timestamp]，区间重叠的工具属于同一并发批次。
+ * 用扫描线求最大重叠数（并发数）与区间簇数（工具轮次）。
+ */
+private fun computeTurnToolStats(messages: List<AgentUIMessage>): TurnToolStats {
+    val events = ArrayList<Pair<Long, Int>>()
+    for (message in messages) {
+        if (message.role != MessageRole.TOOL) continue
+        val duration = (message.durationMillis ?: 0).coerceAtLeast(0).toLong()
+        val start = message.timestamp - maxOf(duration, MIN_TOOL_BATCH_WINDOW_MS)
+        // 同一时刻先结束再开始，避免相邻批次的区间首尾相接被当成重叠。
+        events += start to 1
+        events += message.timestamp to -1
+    }
+    if (events.isEmpty()) return TurnToolStats(toolRounds = 0, maxParallelTools = 0)
+    events.sortWith(compareBy<Pair<Long, Int>> { it.first }.thenBy { it.second })
+    var active = 0
+    var toolRounds = 0
+    var maxParallel = 0
+    for ((_, delta) in events) {
+        if (delta > 0) {
+            if (active == 0) toolRounds += 1
+            active += 1
+            if (active > maxParallel) maxParallel = active
+        } else {
+            active -= 1
+        }
+    }
+    return TurnToolStats(toolRounds, maxParallel)
 }
 
 /**
@@ -164,15 +220,26 @@ internal fun computeTurnUsage(
     messages: List<AgentUIMessage>,
     lastTurnFinished: Boolean
 ): Map<String, TurnUsage> = splitTurns(messages, lastTurnFinished).associate { turn ->
+    val toolStats = computeTurnToolStats(turn.messages)
     turn.endMessage.id to TurnUsage(
         inputTokens = turn.assistantMessages.sumOf { it.inputTokens },
         outputTokens = turn.assistantMessages.sumOf { it.outputTokens },
-        cachedInputTokens = turn.assistantMessages.sumOf { it.cachedInputTokens }
+        cachedInputTokens = turn.assistantMessages.sumOf { it.cachedInputTokens },
+        generationMillis = turn.assistantMessages.sumOf { msg ->
+            val total = msg.durationMillis ?: return@sumOf 0L
+            (total - (msg.ttfbMillis ?: 0)).coerceAtLeast(0).toLong()
+        },
+        // 每个工具批次对应一轮模型调用，最后的收尾助手回复再算一轮。
+        rounds = toolStats.toolRounds + 1,
+        maxParallelTools = toolStats.maxParallelTools
     )
 }
 
-/** 任务耗时格式化：不足 1 分钟显示 `12s`，不足 1 小时显示 `2:05`，更长显示 `1:02:05`。 */
-internal fun formatTaskDuration(millis: Long): String {
+/** 任务耗时格式化：不足 1 分钟显示 `12s`，不足 1 小时显示 `2:05`，更长显示 `1:02:05`；工具耗时可选亚秒精度。 */
+internal fun formatTaskDuration(millis: Long, includeSubSeconds: Boolean = false): String {
+    if (includeSubSeconds && millis in 0..999) {
+        return String.format(java.util.Locale.US, "%.1fs", millis / 1000.0)
+    }
     val totalSeconds = ((millis + 500) / 1000).coerceAtLeast(1)
     val hours = totalSeconds / 3600
     val minutes = (totalSeconds % 3600) / 60
@@ -193,6 +260,16 @@ internal fun formatCacheHitRate(inputTokens: Int, cachedInputTokens: Int): Strin
     if (inputTokens <= 0 || cachedInputTokens <= 0) return null
     val rate = (cachedInputTokens * 100.0 / inputTokens).coerceAtMost(100.0)
     return "${rate.roundToInt()}%"
+}
+
+/**
+ * 单轮吞吐：输出 tokens ÷ 纯生成时间（各次调用「总耗时 − 首字延迟」之和）。
+ * 无输出或无计时（旧消息、未走流式计时的调用）时返回 null，不占位。
+ */
+internal fun formatThroughput(outputTokens: Int, generationMillis: Long): String? {
+    if (outputTokens <= 0 || generationMillis <= 0) return null
+    val rate = outputTokens * 1000.0 / generationMillis
+    return "${rate.roundToInt()} tok/s"
 }
 
 @Composable
@@ -410,7 +487,9 @@ internal fun AgentMessageItem(
                     formatCacheHitRate(it.inputTokens, it.cachedInputTokens)
                 }
                 val durationText = taskDurationMs?.let { formatTaskDuration(it) }
-                val hasMeta = isUser || tokenStats != null || cacheHitRate != null || durationText != null
+                val throughputText = turnUsage?.let { formatThroughput(it.outputTokens, it.generationMillis) }
+                val hasMeta = isUser || tokenStats != null || cacheHitRate != null || durationText != null ||
+                    throughputText != null
                 val actionsVisible = isUser || showActions
                 if ((hasContent || hasAttachments) && message.role != MessageRole.TOOL && isChunkFooter &&
                     (actionsVisible || hasMeta)
@@ -456,6 +535,11 @@ internal fun AgentMessageItem(
                         if (tokenStats != null) {
                             if (emitted) Spacer(Modifier.width(Spacing.sm))
                             ChatMetaText(text = tokenStats)
+                            emitted = true
+                        }
+                        if (throughputText != null) {
+                            if (emitted) Spacer(Modifier.width(Spacing.sm))
+                            ChatMetaText(text = throughputText)
                             emitted = true
                         }
                         if (cacheHitRate != null) {
@@ -525,8 +609,22 @@ internal fun TurnCollapseHeader(
     durationMs: Long?,
     expanded: Boolean,
     onToggle: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    turnUsage: TurnUsage? = null
 ) {
+    val statParts = ArrayList<String>(3)
+    val usage = turnUsage
+    if (usage != null && usage.rounds > 0) {
+        statParts += stringResource(R.string.chat_turn_stat_rounds, usage.rounds)
+    }
+    if (usage != null && usage.maxParallelTools > 0) {
+        statParts += stringResource(R.string.chat_turn_stat_parallel, usage.maxParallelTools)
+    }
+    val cacheHitRate = if (usage != null) formatCacheHitRate(usage.inputTokens, usage.cachedInputTokens) else null
+    if (cacheHitRate != null) {
+        statParts += stringResource(R.string.chat_turn_stat_cache, cacheHitRate)
+    }
+    val statText = statParts.joinToString("·")
     Row(
         modifier = modifier
             .fillMaxWidth()
@@ -553,6 +651,17 @@ internal fun TurnCollapseHeader(
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )
+        if (statText.isNotEmpty()) {
+            Spacer(Modifier.width(Spacing.sm))
+            Text(
+                text = statText,
+                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f),
+                style = MaterialTheme.typography.labelSmall,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f, fill = false)
+            )
+        }
         Spacer(Modifier.width(Spacing.xs))
         ExpandableChevronIcon(
             expanded = expanded,

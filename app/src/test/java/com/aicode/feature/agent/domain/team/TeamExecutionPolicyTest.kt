@@ -18,12 +18,12 @@ class TeamExecutionPolicyTest {
         val enabled = parse("{\"version\":1,\"enabled\":true}")
         assertTrue(enabled.enabled)
         assertEquals(ReviewMode.FINAL_ONLY, enabled.reviewMode)
-        assertEquals(6, enabled.maxParallel)
+        assertEquals(8, enabled.maxParallel)
         assertEquals(40, enabled.maxDispatches)
     }
 
     @Test fun malformedOrOutOfBudgetPoliciesFailClosed() {
-        listOf("\"maxParallel\":7", "\"maxParallel\":0", "\"maxAttempts\":4", "\"maxDispatches\":61",
+        listOf("\"maxParallel\":9", "\"maxParallel\":0", "\"maxAttempts\":4", "\"maxDispatches\":61",
             "\"maxDispatches\":0", "\"maxParallel\":[]", "\"maxAttempts\":true").forEach { field ->
             assertFalse(field, parse("{\"version\":1,\"enabled\":true,$field}").enabled)
         }
@@ -44,9 +44,9 @@ class TeamExecutionPolicyTest {
         assertEquals(ReviewMode.FINAL_ONLY, parse("{\"version\":1,\"enabled\":true,\"reviewMode\":[]}").reviewMode)
     }
 
-    @Test fun acceptsSixParallelWorkers() {
-        val policy = parse("{\"version\":1,\"enabled\":true,\"maxParallel\":6}")
+    @Test fun acceptsEightParallelWorkers() {
+        val policy = parse("{\"version\":1,\"enabled\":true,\"maxParallel\":8}")
         assertTrue(policy.enabled)
-        assertEquals(6, policy.maxParallel)
+        assertEquals(8, policy.maxParallel)
     }
 }

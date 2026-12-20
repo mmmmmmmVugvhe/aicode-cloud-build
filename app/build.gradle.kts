@@ -1,5 +1,6 @@
 import java.io.FileInputStream
 import java.util.Properties
+import org.gradle.api.tasks.testing.Test
 
 plugins {
     id("com.android.application")
@@ -176,8 +177,8 @@ android {
             applicationIdSuffix = ".debug"
         }
         release {
-            isMinifyEnabled = true
-            isShrinkResources = true
+            isMinifyEnabled = !providers.gradleProperty("aicode.fast").orNull.toBoolean()
+            isShrinkResources = isMinifyEnabled
             if (keystorePropertiesFile.exists()) {
                 signingConfig = signingConfigs.getByName("release")
             }
@@ -280,6 +281,19 @@ android {
     }
 }
 
+// 测试进程不继承 Gradle daemon 的堆大小，分批重启可释放 Robolectric 和 MockK 占用的内存。
+// CI 为 2 vCPU：两个 fork 吃满双核，单 fork 堆上限不变，总内存仍可证；
+// forkEvery 从 48 提到 150，2700+ 测试类的 JVM 重启次数减少约 2/3，少花几分钟在进程启动上。
+if (providers.environmentVariable("GITHUB_ACTIONS").orNull == "true") {
+    tasks.withType<Test>().configureEach {
+        if (name == "testArmsoloDebugUnitTest") {
+            maxHeapSize = "1536m"
+            maxParallelForks = 2
+            forkEvery = 150L
+        }
+    }
+}
+
 // 彻底禁用 lintVital<Flavor>Release 任务（三 flavor 各一个），
 // 使其不进入 assembleRelease 的任务图——比 lint.checkReleaseBuilds=false 更省构建开销与内存。
 // 仅在 release 任务图执行前禁用，避免影响开发期 debug lint。
@@ -289,7 +303,7 @@ gradle.projectsEvaluated {
 
 dependencies {
     // Compose BOM
-    val composeBom = platform("androidx.compose:compose-bom:2026.01.00")
+    val composeBom = platform("androidx.compose:compose-bom:2026.01.01")
     implementation(composeBom)
     implementation("androidx.compose.material3:material3")
     implementation("androidx.compose.ui:ui")

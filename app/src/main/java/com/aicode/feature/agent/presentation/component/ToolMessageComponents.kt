@@ -289,6 +289,13 @@ internal fun ToolMessageBody(
                 // 折叠态也看得见，不必展开才知道它在跑。
                 Spacer(Modifier.width(Spacing.sm))
                 RippleText(text = stringResource(toolRunningLabelRes(message.toolName)))
+            } else if (message.durationMillis != null) {
+                Spacer(Modifier.width(Spacing.sm))
+                Text(
+                    text = formatTaskDuration(message.durationMillis.toLong(), includeSubSeconds = true),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = MaterialTheme.typography.labelSmall
+                )
             }
             if (edit != null) {
                 DiffStat(added = edit.added, removed = edit.removed)
@@ -659,6 +666,7 @@ internal fun AgentUIMessage.isToolRunning(liveOutput: String?): Boolean =
 internal fun ToolCallGroupHeader(
     count: Int,
     running: Boolean,
+    durationMs: Long?,
     expanded: Boolean,
     onToggle: () -> Unit,
     modifier: Modifier = Modifier
@@ -691,6 +699,15 @@ internal fun ToolCallGroupHeader(
                 text = stringResource(R.string.chat_tool_calls_count, count),
                 highlight = if (running) Color.White else null
             )
+        }
+        if (!running && durationMs != null) {
+            Spacer(Modifier.width(Spacing.sm))
+            Text(
+                text = formatTaskDuration(durationMs, includeSubSeconds = true),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style = MaterialTheme.typography.labelSmall
+            )
+            Spacer(Modifier.width(Spacing.sm))
         }
         ExpandableChevronIcon(
             expanded = expanded,

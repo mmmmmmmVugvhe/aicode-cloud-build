@@ -23,24 +23,33 @@ object ContextTokenEstimator {
     }
 
     fun estimate(message: AgentMessage, charsPerToken: Int = ModelContextPolicy.CHARS_PER_TOKEN): Int {
-        val text: String
+        // 分段累加而不是先拼成一条字符串：长会话里单条消息的拼接串本身就是一次大分配。
+        var tokens = 0L
         val images: Int
         when (message) {
             is AgentMessage.UserMessage -> {
-                text = message.content
+                tokens = ModelContextPolicy.estimateTextTokens(message.content, charsPerToken).toLong()
                 images = message.images.size
             }
             is AgentMessage.AssistantMessage -> {
-                text = message.content + message.reasoning + message.toolCalls.joinToString { it.name + gson.toJson(it.arguments) }
+                tokens = ModelContextPolicy.estimateTextTokens(message.content, charsPerToken).toLong() +
+                    ModelContextPolicy.estimateTextTokens(message.reasoning, charsPerToken).toLong()
+                message.toolCalls.forEach { call ->
+                    tokens += ModelContextPolicy.estimateTextTokens(call.name, charsPerToken).toLong() +
+                        ModelContextPolicy.estimateTextTokens(gson.toJson(call.arguments), charsPerToken).toLong()
+                }
                 images = message.images.size
             }
             is AgentMessage.ToolResultMessage -> {
-                text = message.toolName + (message.modelResult ?: modelToolResultText(message.toolName, message.result) ?: message.result)
+                tokens = ModelContextPolicy.estimateTextTokens(message.toolName, charsPerToken).toLong() +
+                    ModelContextPolicy.estimateTextTokens(
+                        message.modelResult ?: modelToolResultText(message.toolName, message.result) ?: message.result,
+                        charsPerToken
+                    ).toLong()
                 images = message.images.size
             }
         }
-        return (ModelContextPolicy.estimateTextTokens(text, charsPerToken).toLong() + images * 4_096L + 12)
-            .coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+        return (tokens + images * 4_096L + 12).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
     }
 
     /**

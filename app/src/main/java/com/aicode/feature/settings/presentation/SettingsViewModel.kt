@@ -119,8 +119,12 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.mapLatest
+import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
@@ -266,10 +270,11 @@ data class TokenStatsUiState(
     val providerKeyCounts: Map<String, Int> = emptyMap()
 )
 
-private data class ModelStatsPaging(
-    val paged: List<com.aicode.feature.agent.data.local.dao.ModelCallStats>,
-    val page: Int,
-    val total: Int
+private data class TokenStatsFilter(
+    val period: TokenStatsPeriod,
+    val providerId: String?,
+    val model: String?,
+    val configuredProviders: List<AIProviderConfig>
 )
 
 /** 技能列表页的 UI 状态：技能 + 来源作用域 + 启停状态。 */
@@ -349,7 +354,7 @@ private fun padTrend(
     }
 }
 
-@OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+@OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class, kotlinx.coroutines.FlowPreview::class)
 @HiltViewModel
 class SettingsViewModel @Inject constructor(
     @param:ApplicationContext private val context: Context,
@@ -1186,105 +1191,114 @@ class SettingsViewModel @Inject constructor(
             }
 
             launch {
-                combine(
+                val filters = combine(
                     _tokenStatsPeriod,
                     _filterProviderId,
-                    _filterModel
-                ) { period, filterProviderId, filterModel ->
-                    Triple(period, filterProviderId, filterModel)
-                }.flatMapLatest { (period, filterProviderId, filterModel) ->
-                    val start = period.startMillis(System.currentTimeMillis())
-                    val tz = java.util.TimeZone.getDefault().getOffset(System.currentTimeMillis()).toLong()
-                    combine(
-                        combine(
-                            if (period == TokenStatsPeriod.TODAY) {
-                                llmCallRecordDao.getHourStats(start, tz, filterProviderId, filterModel)
-                            } else {
-                                llmCallRecordDao.getDayStats(start, tz, filterProviderId, filterModel)
-                            },
-                            llmCallRecordDao.getSummary(start, filterProviderId, filterModel)
-                        ) { rawTrend, summary -> rawTrend to summary },
-                        combine(
-                            llmCallRecordDao.getProviderStats(start, filterProviderId, filterModel),
-                            _providerStatsPage
-                        ) { list, page ->
-                            val total = list.size
-                            val lastPage = if (total == 0) 0 else (total - 1) / STATS_PAGE_SIZE
-                            val safePage = page.coerceIn(0, lastPage)
-                            val paged = list.drop(safePage * STATS_PAGE_SIZE).take(STATS_PAGE_SIZE)
-                            Triple(paged, safePage, total)
-                        },
-                        combine(
-                            combine(
-                                llmCallRecordDao.getModelStats(start, filterProviderId, filterModel),
-                                _modelStatsPage
-                            ) { list, page ->
-                                val total = list.size
-                                val lastPage = if (total == 0) 0 else (total - 1) / STATS_PAGE_SIZE
-                                val safePage = page.coerceIn(0, lastPage)
-                                val paged = list.drop(safePage * STATS_PAGE_SIZE).take(STATS_PAGE_SIZE)
-                                ModelStatsPaging(paged, safePage, total)
-                            },
-                            // 总费用必须带渠道聚合：自定义单价按渠道存储，丢渠道就会取错价。
-                            llmCallRecordDao.getModelProviderCostStats(start, filterProviderId, filterModel)
-                        ) { modelPaging, costStats -> modelPaging to costStats },
-                        // 明细分页：页号或总数变化时重查当前页，其余聚合不重复计算
-                        combine(_tokenStatsPage, llmCallRecordDao.getCallsCount(start, filterProviderId, filterModel)) { page, total -> page to total }
-                            .flatMapLatest { (page, total) ->
-                                llmCallRecordDao.getRecentCalls(start, CALLS_PAGE_SIZE, page * CALLS_PAGE_SIZE, filterProviderId, filterModel)
-                                    .map { calls -> Triple(calls, total, page) }
-                            },
-                        // 可选筛选选项列表（全局不限过滤条件时的渠道与模型列表）
-                        combine(
-                            llmCallRecordDao.getProviderStats(start),
-                            llmCallRecordDao.getModelStats(start),
-                            _providers
-                        ) { allProviders, allModels, configuredProviders ->
-                            val providerList = (allProviders.mapNotNull { p ->
-                                val id = p.providerId ?: return@mapNotNull null
-                                id to (p.providerName ?: id)
-                            } + configuredProviders.map { it.id to it.name }).distinctBy { it.first }
-                            val modelList = allModels.mapNotNull { it.model }.distinct()
-                            val keyCounts = configuredProviders.associate { it.id to it.apiKeys.size }
-                            Triple(providerList, modelList, keyCounts)
-                        }
-                    ) { (rawTrend, summary), (pProviders, pPage, pTotal), (modelPaging, costStats), (calls, total, page), (availableProviders, availableModels, keyCounts) ->
-                        val trend = padTrend(period, rawTrend, tz)
-                        val costs = withContext(Dispatchers.Default) {
-                            val perCall = calls.associate {
-                                it.record.id to callCostUsd(it.record.providerId, it.record.model, it.record.inputTokens.toLong(), it.record.cachedInputTokens.toLong(), it.record.outputTokens.toLong(), it.record.cacheCreationTokens.toLong())
-                            }
-                            val periodTotal = costStats.sumOf { s ->
-                                callCostUsd(s.providerId, s.model, s.inputTokens, s.cachedInputTokens, s.outputTokens, s.cacheCreationTokens) ?: 0.0
-                            }
-                            perCall to periodTotal
-                        }
-                        TokenStatsUiState(
-                            period = period,
-                            summary = summary,
-                            trend = trend,
-                            providers = pProviders,
-                            models = modelPaging.paged,
-                            recentCalls = calls,
-                            callsPage = page,
-                            callsTotal = total,
-                            providersPage = pPage,
-                            providersTotal = pTotal,
-                            modelsPage = modelPaging.page,
-                            modelsTotal = modelPaging.total,
-                            totalCostUsd = costs.second,
-                            recentCallCosts = costs.first,
-                            filterProviderId = filterProviderId,
-                            filterModel = filterModel,
-                            availableProviders = availableProviders,
-                            availableModels = availableModels,
-                            providerKeyCounts = keyCounts
-                        )
+                    _filterModel,
+                    _providers
+                ) { period, filterProviderId, filterModel, configuredProviders ->
+                    TokenStatsFilter(period, filterProviderId, filterModel, configuredProviders)
+                }
+                val pages = combine(_tokenStatsPage, _providerStatsPage, _modelStatsPage) { calls, providers, models ->
+                    intArrayOf(calls, providers, models)
+                }
+                // 统计表在一次任务里会高频插入；直接监听五路聚合 Flow 等于每次插入都全表聚合并整页重组，
+                // 页面被后台写入打到点不动。改为筛选/页码变化立即取快照，数据变更用轻量 COUNT 去抖后合并刷新。
+                val dataChanges = llmCallRecordDao.getCallsCount(0L)
+                    .debounce(800L)
+                    // 首屏立即加载，去抖只合并后续高频插入，不让进入页面先白等一拍。
+                    .onStart { emit(-1) }
+                combine(filters, pages, dataChanges) { filter, page, _ -> filter to page }
+                    .mapLatest { (filter, page) ->
+                        loadTokenStats(filter, page[0], page[1], page[2])
                     }
-                }.collectLatest { _tokenStats.value = it }
+                    .collectLatest { _tokenStats.value = it }
             }
         }
     }
+
+    private suspend fun loadTokenStats(
+        filter: TokenStatsFilter,
+        callsPage: Int,
+        providerStatsPage: Int,
+        modelStatsPage: Int
+    ): TokenStatsUiState = withContext(Dispatchers.IO) {
+        val period = filter.period
+        val filterProviderId = filter.providerId
+        val filterModel = filter.model
+        val configuredProviders = filter.configuredProviders
+        val start = period.startMillis(System.currentTimeMillis())
+        val tz = java.util.TimeZone.getDefault().getOffset(System.currentTimeMillis()).toLong()
+        val trendDeferred = async {
+            if (period == TokenStatsPeriod.TODAY) {
+                llmCallRecordDao.getHourStats(start, tz, filterProviderId, filterModel).first()
+            } else {
+                llmCallRecordDao.getDayStats(start, tz, filterProviderId, filterModel).first()
+            }
+        }
+        val summaryDeferred = async { llmCallRecordDao.getSummary(start, filterProviderId, filterModel).first() }
+        val providerStatsDeferred = async { llmCallRecordDao.getProviderStats(start, filterProviderId, filterModel).first() }
+        val modelStatsDeferred = async { llmCallRecordDao.getModelStats(start, filterProviderId, filterModel).first() }
+        val costStatsDeferred = async { llmCallRecordDao.getModelProviderCostStats(start, filterProviderId, filterModel).first() }
+        val callsTotalDeferred = async { llmCallRecordDao.getCallsCount(start, filterProviderId, filterModel).first() }
+        val callsDeferred = async {
+            llmCallRecordDao.getRecentCalls(start, CALLS_PAGE_SIZE, callsPage * CALLS_PAGE_SIZE, filterProviderId, filterModel).first()
+        }
+        val allProvidersDeferred = async { llmCallRecordDao.getProviderStats(start).first() }
+        val allModelsDeferred = async { llmCallRecordDao.getModelStats(start).first() }
+
+        val providerStats = providerStatsDeferred.await()
+        val providerLastPage = if (providerStats.isEmpty()) 0 else (providerStats.size - 1) / STATS_PAGE_SIZE
+        val providerPage = providerStatsPage.coerceIn(0, providerLastPage)
+        val pagedProviders = providerStats.drop(providerPage * STATS_PAGE_SIZE).take(STATS_PAGE_SIZE)
+
+        val modelStats = modelStatsDeferred.await()
+        val modelLastPage = if (modelStats.isEmpty()) 0 else (modelStats.size - 1) / STATS_PAGE_SIZE
+        val modelPage = modelStatsPage.coerceIn(0, modelLastPage)
+        val pagedModels = modelStats.drop(modelPage * STATS_PAGE_SIZE).take(STATS_PAGE_SIZE)
+
+        val calls = callsDeferred.await()
+        val total = callsTotalDeferred.await()
+        val costStats = costStatsDeferred.await()
+        val costs = withContext(Dispatchers.Default) {
+            val perCall = calls.associate {
+                it.record.id to callCostUsd(it.record.providerId, it.record.model, it.record.inputTokens.toLong(), it.record.cachedInputTokens.toLong(), it.record.outputTokens.toLong(), it.record.cacheCreationTokens.toLong())
+            }
+            val periodTotal = costStats.sumOf { s ->
+                callCostUsd(s.providerId, s.model, s.inputTokens, s.cachedInputTokens, s.outputTokens, s.cacheCreationTokens) ?: 0.0
+            }
+            perCall to periodTotal
+        }
+        val providerList = (allProvidersDeferred.await().mapNotNull { p ->
+            val id = p.providerId ?: return@mapNotNull null
+            id to (p.providerName ?: id)
+        } + configuredProviders.map { it.id to it.name }).distinctBy { it.first }
+        val modelList = allModelsDeferred.await().mapNotNull { it.model }.distinct()
+        val keyCounts = configuredProviders.associate { it.id to it.apiKeys.size }
+
+        TokenStatsUiState(
+            period = period,
+            summary = summaryDeferred.await(),
+            trend = padTrend(period, trendDeferred.await(), tz),
+            providers = pagedProviders,
+            models = pagedModels,
+            recentCalls = calls,
+            callsPage = callsPage,
+            callsTotal = total,
+            providersPage = providerPage,
+            providersTotal = providerStats.size,
+            modelsPage = modelPage,
+            modelsTotal = modelStats.size,
+            totalCostUsd = costs.second,
+            recentCallCosts = costs.first,
+            filterProviderId = filterProviderId,
+            filterModel = filterModel,
+            availableProviders = providerList,
+            availableModels = modelList,
+            providerKeyCounts = keyCounts
+        )
+    }
+
 
     fun upsertMcpServer(originalName: String?, initialScope: McpScope?, config: McpServerConfig, scope: McpScope) {
         viewModelScope.launch {

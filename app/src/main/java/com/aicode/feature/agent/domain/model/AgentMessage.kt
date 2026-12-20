@@ -41,7 +41,8 @@ sealed class AgentMessage {
         val images: List<AgentImage> = emptyList(),
         /** 仅喂模型的精简结果文本；null 时回退用 [result]。UI 与持久化仍用 result。 */
         val modelResult: String? = null,
-        val messageId: String = "tool_$id"
+        val messageId: String = "tool_$id",
+        val durationMs: Int = 0
     ) : AgentMessage()
 }
 
@@ -94,7 +95,9 @@ data class AgentContext(
     val teamProviderId: String? = null,
     val teamModel: String = "",
     val teamInstructions: String? = null,
-    val turn: WorkflowTurnContext? = null
+    val turn: WorkflowTurnContext? = null,
+    /** 会话沙箱根；非空时文件工具与命令统一重定向到该目录。 */
+    val sandboxRoot: String? = null
 ) {
     /**
      * 工具授权判定用的有效模式：goal 自主循环激活期间按 AUTO 放行（保留灾难性安全防护），

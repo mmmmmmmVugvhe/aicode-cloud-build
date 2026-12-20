@@ -2,7 +2,6 @@ package com.aicode.feature.settings.presentation.component
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -12,12 +11,12 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.DropdownMenu
@@ -42,10 +41,14 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.unit.sp
 import com.aicode.R
 import com.aicode.core.theme.Radius
@@ -87,8 +90,6 @@ import kotlin.math.min
 private val INPUT_COLOR = TokenStatsPalette.Input
 private val OUTPUT_COLOR = TokenStatsPalette.Output
 private val CACHE_COLOR = TokenStatsPalette.Cache
-private val ERROR_COLOR = TokenStatsPalette.Error
-private val CANCELLED_COLOR = TokenStatsPalette.Cancelled
 private val SUCCESS_COLOR = Color(0xFF2E7D32)
 private val WARNING_COLOR = Color(0xFFE65100)
 
@@ -173,11 +174,22 @@ internal fun TokenStatsSection(
                     SummaryCard(
                         label = stringResource(R.string.settings_token_stats_total),
                         value = if (hasData) formatTokenCount(summary.inputTokens + summary.outputTokens) else "-",
+                        sub = if (hasData) stringResource(
+                            R.string.settings_token_stats_token_breakdown,
+                            formatTokenCount(summary.inputTokens),
+                            formatTokenCount(summary.outputTokens)
+                        ) else null,
                         modifier = Modifier.weight(1f)
                     )
                     SummaryCard(
                         label = stringResource(R.string.settings_token_stats_requests),
-                        value = if (hasData) summary.calls.toString() else "-",
+                        value = if (hasData) String.format(Locale.getDefault(), "%,d", summary.calls) else "-",
+                        sub = if (hasData && summary.errors > 0) {
+                            stringResource(
+                                R.string.settings_token_stats_request_failures,
+                                String.format(Locale.getDefault(), "%,d", summary.errors)
+                            )
+                        } else null,
                         modifier = Modifier.weight(1f)
                     )
                 }
@@ -187,7 +199,7 @@ internal fun TokenStatsSection(
                 ) {
                     SummaryCard(
                         label = stringResource(R.string.settings_token_stats_cost),
-                        value = formatCostUsd(state.totalCostUsd),
+                        value = if (hasData) formatCostUsd(state.totalCostUsd) else "-",
                         modifier = Modifier.weight(1f)
                     )
                     SummaryCard(
@@ -519,16 +531,16 @@ private fun TokenStatsFilterBar(
 private fun SummaryCard(label: String, value: String, sub: String? = null, modifier: Modifier = Modifier) {
     Surface(
         modifier = modifier,
-        shape = RoundedCornerShape(14.dp),
+        shape = RoundedCornerShape(Radius.lg),
         color = MaterialTheme.semanticColors.cardSurface
     ) {
-        Column(modifier = Modifier.padding(horizontal = Spacing.md, vertical = 12.dp)) {
+        Column(modifier = Modifier.padding(horizontal = Spacing.md, vertical = Spacing.md)) {
             Text(
                 text = label,
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
-            Spacer(Modifier.height(4.dp))
+            Spacer(Modifier.height(Spacing.xs))
             Text(
                 text = value,
                 style = MaterialTheme.typography.titleLarge,
@@ -536,16 +548,16 @@ private fun SummaryCard(label: String, value: String, sub: String? = null, modif
                 color = MaterialTheme.colorScheme.onSurface
             )
             if (sub != null) {
-                Spacer(Modifier.height(2.dp))
+                Spacer(Modifier.height(Spacing.xs))
                 Text(
                     text = sub,
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1
+                    maxLines = 2
                 )
             } else {
                 // 无副文本时占位，保持四张卡片等高
-                Spacer(Modifier.height(2.dp + 16.dp))
+                Spacer(Modifier.height(Spacing.xs + 16.dp))
             }
         }
     }
@@ -876,15 +888,6 @@ private fun StatsPaginationBar(
     }
 }
 
-private val COL_MODEL_W = 150.dp
-private val COL_PROVIDER_W = 100.dp
-private val COL_TIME_W = 120.dp
-private val COL_STATUS_W = 70.dp
-private val COL_TOKENS_W = 60.dp
-private val COL_DURATION_W = 62.dp
-private val COL_EFFORT_W = 72.dp
-private val COL_COST_W = 80.dp
-
 @Composable
 private fun CallRecordsTable(
     calls: List<RecentCallRecord>,
@@ -893,85 +896,308 @@ private fun CallRecordsTable(
     total: Int,
     onSelectPage: (Int) -> Unit
 ) {
-    val textColor = MaterialTheme.colorScheme.onSurface
-    val mutedColor = MaterialTheme.colorScheme.onSurfaceVariant
+    var expandedCallId by remember(calls.map { it.record.id }) { mutableStateOf<Long?>(null) }
     Column {
-        // 表头与数据行共用一个横向滚动容器，滑动时保持列对齐
-        Row(modifier = Modifier.horizontalScroll(rememberScrollState())) {
-            Column {
-                Row(modifier = Modifier.padding(horizontal = Spacing.md, vertical = 8.dp)) {
-                    TableCell(stringResource(R.string.settings_token_stats_col_time), mutedColor, COL_TIME_W, FontWeight.Medium)
-                    TableCell(stringResource(R.string.settings_token_stats_col_provider), mutedColor, COL_PROVIDER_W, FontWeight.Medium)
-                    TableCell(stringResource(R.string.settings_token_stats_col_model), mutedColor, COL_MODEL_W, FontWeight.Medium)
-                    TableCell(stringResource(R.string.settings_token_stats_col_reasoning_effort), mutedColor, COL_EFFORT_W, FontWeight.Medium)
-                    TableCell(stringResource(R.string.settings_token_stats_col_reasoning_wire), mutedColor, COL_EFFORT_W, FontWeight.Medium)
-                    TableCell(stringResource(R.string.settings_token_stats_col_status), mutedColor, COL_STATUS_W, FontWeight.Medium)
-                    TableCell(stringResource(R.string.settings_token_stats_col_input), mutedColor, COL_TOKENS_W, FontWeight.Medium)
-                    TableCell(stringResource(R.string.settings_token_stats_col_output), mutedColor, COL_TOKENS_W, FontWeight.Medium)
-                    TableCell(stringResource(R.string.settings_token_stats_col_cached_read), mutedColor, COL_TOKENS_W, FontWeight.Medium)
-                    TableCell(stringResource(R.string.settings_token_stats_col_cached_write), mutedColor, COL_TOKENS_W, FontWeight.Medium)
-                    TableCell(stringResource(R.string.settings_token_stats_col_cache_hit_rate), mutedColor, COL_TOKENS_W, FontWeight.Medium)
-                    TableCell(stringResource(R.string.settings_token_stats_col_ttfb), mutedColor, COL_DURATION_W, FontWeight.Medium)
-                    TableCell(stringResource(R.string.settings_token_stats_col_duration), mutedColor, COL_DURATION_W, FontWeight.Medium)
-                    TableCell(stringResource(R.string.settings_token_stats_col_cost), mutedColor, COL_COST_W, FontWeight.Medium)
+        Text(
+            text = stringResource(R.string.settings_token_stats_output_rate_description),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(Spacing.md)
+        )
+        SettingsDivider()
+        calls.forEachIndexed { index, call ->
+            if (index > 0) SettingsDivider()
+            CallRecordRow(
+                call = call,
+                cost = costs[call.record.id],
+                expanded = expandedCallId == call.record.id,
+                onToggleExpanded = {
+                    expandedCallId = if (expandedCallId == call.record.id) null else call.record.id
                 }
-                calls.forEach { call ->
-                    CallRecordRow(call, costs[call.record.id], textColor, mutedColor)
+            )
+        }
+        if (total > CALLS_PAGE_SIZE) {
+            SettingsDivider()
+            StatsPaginationBar(
+                page = page,
+                total = total,
+                pageSize = CALLS_PAGE_SIZE,
+                onSelectPage = onSelectPage
+            )
+        }
+    }
+}
+
+@Composable
+private fun CallRecordRow(
+    call: RecentCallRecord,
+    cost: Double?,
+    expanded: Boolean,
+    onToggleExpanded: () -> Unit
+) {
+    val record = call.record
+    val model = record.model ?: stringResource(R.string.settings_token_stats_unknown)
+    val provider = call.providerName ?: record.providerId ?: stringResource(R.string.settings_token_stats_unknown)
+    val outputTokensPerSecond = calculateOutputTokensPerSecond(record.outputTokens, record.durationMillis, record.status)
+    val outputRate = formatOutputRate(outputTokensPerSecond)
+    val statusLabel = formatCallStatus(record.status)
+    val collapsedState = stringResource(R.string.settings_token_stats_call_collapsed)
+    val expandedState = stringResource(R.string.settings_token_stats_call_expanded)
+    val description = stringResource(
+        R.string.settings_token_stats_call_accessibility,
+        model,
+        provider,
+        formatCallTime(record.createdAt),
+        statusLabel,
+        formatTokenCount(record.outputTokens.toLong()),
+        outputRate
+    )
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = Spacing.md, vertical = Spacing.md)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 48.dp)
+                .clip(RoundedCornerShape(Radius.mdLarge))
+                .clickable(
+                    onClickLabel = stringResource(
+                        if (expanded) R.string.settings_token_stats_collapse_call
+                        else R.string.settings_token_stats_expand_call
+                    ),
+                    role = Role.Button,
+                    onClick = onToggleExpanded
+                )
+                .semantics {
+                    contentDescription = description
+                    stateDescription = if (expanded) expandedState else collapsedState
                 }
+                .padding(vertical = Spacing.sm),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(Spacing.sm)
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = model,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Spacer(Modifier.height(Spacing.xs))
+                Text(
+                    text = stringResource(
+                        R.string.settings_token_stats_call_subtitle,
+                        provider,
+                        formatCallTime(record.createdAt)
+                    ),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            CallStatusBadge(status = record.status, label = statusLabel)
+            Icon(
+                imageVector = FeatherIcons.ChevronDown,
+                contentDescription = null,
+                tint = MaterialTheme.semanticColors.subtleText,
+                modifier = Modifier
+                    .size(20.dp)
+                    .rotate(if (expanded) 180f else 0f)
+            )
+        }
+
+        Spacer(Modifier.height(Spacing.md))
+
+        Column(verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+            CallTokenMetric(
+                label = stringResource(R.string.settings_token_stats_output_speed),
+                value = outputRate,
+                highlight = outputTokensPerSecond != null,
+                modifier = Modifier.fillMaxWidth()
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
+                verticalAlignment = Alignment.Top
+            ) {
+                CallTokenMetric(
+                    label = stringResource(R.string.settings_token_stats_col_input),
+                    value = formatTokenCount(record.inputTokens.toLong()),
+                    modifier = Modifier.weight(1f)
+                )
+                CallTokenMetric(
+                    label = stringResource(R.string.settings_token_stats_col_output),
+                    value = formatTokenCount(record.outputTokens.toLong()),
+                    modifier = Modifier.weight(1f)
+                )
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
+                verticalAlignment = Alignment.Top
+            ) {
+                CallTokenMetric(
+                    label = stringResource(R.string.settings_token_stats_col_ttfb),
+                    value = formatDuration(record.ttfbMillis, stringResource(R.string.settings_token_stats_timing_not_available)),
+                    modifier = Modifier.weight(1f)
+                )
+                CallTokenMetric(
+                    label = stringResource(R.string.settings_token_stats_col_duration),
+                    value = formatDuration(record.durationMillis?.takeIf { it > 0 }, stringResource(R.string.settings_token_stats_timing_not_available)),
+                    modifier = Modifier.weight(1f)
+                )
             }
         }
-        StatsPaginationBar(
-            page = page,
-            total = total,
-            pageSize = CALLS_PAGE_SIZE,
-            onSelectPage = onSelectPage
+
+        if (expanded) {
+            Spacer(Modifier.height(Spacing.md))
+            SettingsDivider()
+            Spacer(Modifier.height(Spacing.md))
+            CallExpandedDetails(call = call, cost = cost)
+        }
+    }
+}
+
+@Composable
+private fun CallTokenMetric(
+    label: String,
+    value: String,
+    modifier: Modifier = Modifier,
+    highlight: Boolean = false
+) {
+    val containerColor = if (highlight) {
+        MaterialTheme.colorScheme.primaryContainer
+    } else {
+        MaterialTheme.semanticColors.mutedSurface
+    }
+    val valueColor = if (highlight) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface
+    Column(
+        modifier = modifier
+            .clip(RoundedCornerShape(Radius.md))
+            .background(containerColor)
+            .padding(horizontal = Spacing.sm, vertical = Spacing.sm)
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelMedium,
+            color = if (highlight) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        Spacer(Modifier.height(Spacing.xs))
+        Text(
+            text = value,
+            style = MaterialTheme.typography.bodyMedium,
+            fontWeight = FontWeight.SemiBold,
+            color = valueColor
         )
     }
 }
 
 @Composable
-private fun CallRecordRow(call: RecentCallRecord, cost: Double?, textColor: Color, mutedColor: Color) {
-    val statusColor = when (call.record.status) {
-        "error" -> ERROR_COLOR
-        "cancelled" -> CANCELLED_COLOR
-        else -> TokenStatsPalette.Progress
+private fun CallStatusBadge(status: String, label: String) {
+    val (containerColor, textColor) = when (status) {
+        "error" -> MaterialTheme.colorScheme.errorContainer to MaterialTheme.colorScheme.onErrorContainer
+        "success" -> MaterialTheme.semanticColors.successContainer to MaterialTheme.semanticColors.onSuccessContainer
+        else -> MaterialTheme.semanticColors.mutedSurface to MaterialTheme.colorScheme.onSurfaceVariant
     }
-    Row(modifier = Modifier.padding(horizontal = Spacing.md, vertical = 6.dp)) {
-        TableCell(formatCallTime(call.record.createdAt), mutedColor, COL_TIME_W)
-        TableCell(call.providerName ?: call.record.providerId ?: stringResource(R.string.settings_token_stats_unknown), textColor, COL_PROVIDER_W)
-        TableCell(call.record.model ?: stringResource(R.string.settings_token_stats_unknown), textColor, COL_MODEL_W)
-        TableCell(call.record.reasoningEffort ?: "-", mutedColor, COL_EFFORT_W)
-        // 发生降级时显示「原档位 → 实际发出」，否则只显示实际发出的思考参数。
-        TableCell(
-            call.record.reasoningClampedFrom?.let { from -> "$from → ${call.record.reasoningWire}" }
-                ?: call.record.reasoningWire
-                ?: "-",
-            mutedColor,
-            COL_EFFORT_W
+    Surface(
+        shape = RoundedCornerShape(Radius.pill),
+        color = containerColor
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall,
+            fontWeight = FontWeight.Medium,
+            color = textColor,
+            modifier = Modifier.padding(horizontal = Spacing.sm, vertical = Spacing.xs),
+            maxLines = 1
         )
-        TableCell(call.record.status, statusColor, COL_STATUS_W, FontWeight.Medium)
-        TableCell(call.record.inputTokens.toString(), textColor, COL_TOKENS_W)
-        TableCell(call.record.outputTokens.toString(), textColor, COL_TOKENS_W)
-        TableCell(call.record.cachedInputTokens.toString(), textColor, COL_TOKENS_W)
-        TableCell(call.record.cacheCreationTokens.toString(), textColor, COL_TOKENS_W)
-        TableCell(formatRecordCacheHitRate(call.record), textColor, COL_TOKENS_W)
-        TableCell(formatDuration(call.record.ttfbMillis?.toDouble()), mutedColor, COL_DURATION_W)
-        TableCell(formatDuration(call.record.durationMillis?.toDouble()), mutedColor, COL_DURATION_W)
-        TableCell(if (cost == null) "-" else formatCostUsd(cost), textColor, COL_COST_W)
     }
 }
 
 @Composable
-private fun TableCell(text: String, color: Color, width: Dp, fontWeight: FontWeight = FontWeight.Normal) {
-    Text(
-        text = text,
-        style = MaterialTheme.typography.bodySmall,
-        color = color,
-        fontWeight = fontWeight,
-        maxLines = 1,
-        overflow = TextOverflow.Ellipsis,
-        modifier = Modifier.width(width)
+private fun CallExpandedDetails(call: RecentCallRecord, cost: Double?) {
+    val record = call.record
+    val provider = call.providerName ?: record.providerId ?: stringResource(R.string.settings_token_stats_unknown)
+    val reasoningWire = record.reasoningClampedFrom?.let { from -> "$from → ${record.reasoningWire}" }
+        ?: record.reasoningWire
+        ?: stringResource(R.string.settings_token_stats_not_available)
+    val details = listOf(
+        stringResource(R.string.settings_token_stats_call_kind) to formatCallKind(record.kind),
+        stringResource(R.string.settings_token_stats_col_status) to formatCallStatus(record.status),
+        stringResource(R.string.settings_token_stats_col_time) to formatCallTime(record.createdAt),
+        stringResource(R.string.settings_token_stats_col_provider) to provider,
+        stringResource(R.string.settings_token_stats_col_model) to (record.model ?: stringResource(R.string.settings_token_stats_unknown)),
+        stringResource(R.string.settings_token_stats_col_reasoning_effort) to (record.reasoningEffort ?: stringResource(R.string.settings_token_stats_not_available)),
+        stringResource(R.string.settings_token_stats_col_reasoning_wire) to reasoningWire,
+        stringResource(R.string.settings_token_stats_col_input) to record.inputTokens.toString(),
+        stringResource(R.string.settings_token_stats_col_output) to record.outputTokens.toString(),
+        stringResource(R.string.settings_token_stats_col_cached_read) to record.cachedInputTokens.toString(),
+        stringResource(R.string.settings_token_stats_col_cached_write) to record.cacheCreationTokens.toString(),
+        stringResource(R.string.settings_token_stats_col_cache_hit_rate) to formatRecordCacheHitRate(record),
+        stringResource(R.string.settings_token_stats_col_ttfb) to formatDuration(record.ttfbMillis, stringResource(R.string.settings_token_stats_timing_not_available)),
+        stringResource(R.string.settings_token_stats_col_duration) to formatDuration(record.durationMillis?.takeIf { it > 0 }, stringResource(R.string.settings_token_stats_timing_not_available)),
+        stringResource(R.string.settings_token_stats_output_speed) to formatOutputRate(calculateOutputTokensPerSecond(record.outputTokens, record.durationMillis, record.status)),
+        stringResource(R.string.settings_token_stats_col_cost) to if (cost == null) stringResource(R.string.settings_token_stats_not_available) else formatCostUsd(cost)
     )
+
+    val detailRows = details.chunked(2)
+    detailRows.forEachIndexed { index, row ->
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(Spacing.md),
+            verticalAlignment = Alignment.Top
+        ) {
+            row.forEach { (label, value) ->
+                CallDetailMetric(label = label, value = value, modifier = Modifier.weight(1f))
+            }
+            if (row.size == 1) Spacer(Modifier.weight(1f))
+        }
+        if (index < detailRows.lastIndex) Spacer(Modifier.height(Spacing.md))
+    }
+}
+
+@Composable
+private fun CallDetailMetric(label: String, value: String, modifier: Modifier = Modifier) {
+    Column(modifier = modifier) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        Text(
+            text = value,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurface
+        )
+    }
+}
+
+@Composable
+private fun formatOutputRate(rate: Double?): String {
+    if (rate == null) return stringResource(R.string.settings_token_stats_not_available)
+    return stringResource(R.string.settings_token_stats_output_rate_value, rate)
+}
+
+@Composable
+private fun formatCallStatus(status: String): String = when (status) {
+    "success" -> stringResource(R.string.settings_token_stats_status_success)
+    "error" -> stringResource(R.string.settings_token_stats_status_error)
+    "cancelled" -> stringResource(R.string.settings_token_stats_status_cancelled)
+    else -> status.ifBlank { stringResource(R.string.settings_token_stats_unknown) }
+}
+
+@Composable
+private fun formatCallKind(kind: String): String = when (kind) {
+    "chat" -> stringResource(R.string.settings_token_stats_kind_chat)
+    "compaction" -> stringResource(R.string.settings_token_stats_kind_compaction)
+    "vision" -> stringResource(R.string.settings_token_stats_kind_vision)
+    else -> kind.ifBlank { stringResource(R.string.settings_token_stats_kind_other) }
 }
 
 /** 与对话页头部一致的 token 缩写格式（见 MarkdownContent.formatTokenCount）：1234 -> 1.2k。 */
@@ -1003,8 +1229,8 @@ private fun formatCacheHitRate(s: CallSummary): String {
     return String.format(Locale.getDefault(), "%.1f%%", rate)
 }
 
-private fun formatDuration(ms: Double?): String {
-    if (ms == null) return "-"
-    return if (ms >= 1000) String.format(Locale.getDefault(), "%.1fs", ms / 1000)
-    else "${ms.toInt()}ms"
+private fun formatDuration(ms: Int?, unavailable: String): String {
+    if (ms == null || ms < 0) return unavailable
+    return if (ms >= 1000) String.format(Locale.getDefault(), "%.1fs", ms / 1000.0)
+    else "${ms}ms"
 }

@@ -73,7 +73,9 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.channelFlow
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.onCompletion
+import com.aicode.feature.workspace.domain.SandboxPathOverride
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -166,9 +168,7 @@ class StatefulAgentWorkflow @Inject constructor(
         val approvedToolCalls: List<ToolCall> = emptyList(),
         /** 被策略/系统拒绝（非用户拒绝）的 tool 结果，key = toolCall.id */
         val rejectedToolResults: Map<String, ToolBatchResult> = emptyMap(),
-        val executionGuard: AgentExecutionGuard = AgentExecutionGuard(),
-        val subagentNudgeEnabled: Boolean = false,
-        val subagentNudgeGuard: SubagentNudgeGuard = SubagentNudgeGuard()
+        val executionGuard: AgentExecutionGuard = AgentExecutionGuard()
     )
 
     /** 改变状态的动作 (Action) */
@@ -220,7 +220,8 @@ class StatefulAgentWorkflow @Inject constructor(
         val isError: Boolean,
         /** 仅 sendFile 等展示型工具：随结果附带的文件卡片元数据，供 UI 渲染，不回放进模型上下文。 */
         val attachments: List<AgentAttachment> = emptyList(),
-        val images: List<AgentImage> = emptyList()
+        val images: List<AgentImage> = emptyList(),
+        val durationMs: Int = 0
     )
 
     /** 需要在外部环境中执行的副作用 (SideEffect) */
@@ -299,6 +300,8 @@ class StatefulAgentWorkflow @Inject constructor(
         val provider = createStandaloneProvider(config, sessionId)
         val history = messagePersistenceUseCase.buildHistory(sessionId, "__manual_compress__")
         if (history.size <= 2) return false
+        // 手动压缩读的是 Room 历史，先等队列里残留的写入完成，再决定从哪条开始压缩。
+        messagePersistenceUseCase.awaitQueued()
         val compactionProvider = resolveCompactionFallbackProvider(sessionId) ?: provider
         // 摘要仍用专用压缩模型（尊重用户选择），但保留最近消息的窗口预算按主聊天模型算，
         // 与自动压缩一致——否则小窗口的压缩模型会让手动压缩保留的最近上下文偏少。
@@ -369,16 +372,6 @@ class StatefulAgentWorkflow @Inject constructor(
                             executionGuard = newState.executionGuard.copy(completionReviewed = true)
                         )
                         effects.add(AgentSideEffect.PersistUser(review))
-                        effects.add(AgentSideEffect.CallLlm)
-                    } else if (newState.subagentNudgeEnabled && newState.subagentNudgeGuard.needsNudge) {
-                        val reminder = AgentMessage.UserMessage(
-                            content = newState.subagentNudgeGuard.reminderMessage()
-                        )
-                        newState = newState.copy(
-                            messages = newState.messages + reminder,
-                            subagentNudgeGuard = newState.subagentNudgeGuard.markReviewed()
-                        )
-                        effects.add(AgentSideEffect.PersistUser(reminder))
                         effects.add(AgentSideEffect.CallLlm)
                     } else {
                         newState = newState.copy(isFinished = true)
@@ -495,61 +488,19 @@ class StatefulAgentWorkflow @Inject constructor(
                             toolName = batchResult.toolName,
                             result = batchResult.result,
                             images = batchResult.images,
-                            modelResult = modelToolResultText(batchResult.toolName, batchResult.result)
+                            modelResult = modelToolResultText(batchResult.toolName, batchResult.result),
+                            durationMs = batchResult.durationMs
                         )
                     )
                 }
                 val guard = state.executionGuard.recordBatch(outcomes)
-                val taskSucceeded = outcomes.any { outcome ->
-                    outcome.call.name == "task" && !outcome.isError &&
-                        runCatching {
-                            val result = kotlinx.serialization.json.Json.parseToJsonElement(outcome.result).jsonObject
-                            result["status"]?.jsonPrimitive?.contentOrNull == "success" &&
-                                SubagentNudgeGuard.isSuccessfulTaskCreation(
-                                    outcome.call.arguments["action"]?.jsonPrimitive?.contentOrNull,
-                                    ((result["data"] as? kotlinx.serialization.json.JsonObject)?.get("id")
-                                        as? kotlinx.serialization.json.JsonPrimitive)?.contentOrNull
-                                )
-                        }.getOrDefault(false)
-                }
-                var subagentGuard = state.subagentNudgeGuard
-                if (taskSucceeded) subagentGuard = subagentGuard.recordSuccessfulTaskCreation()
-                if (!taskSucceeded && state.subagentNudgeEnabled) {
-                    outcomes.filterNot { it.isError }.forEach { outcome ->
-                        // 不只 readFile：把 search/list/Bash/terminal/读写工具的成功结果也折算成工作模块，
-                        // 否则 DeepSeek 惯用的 search/list/Bash 探索永远不触发派遣提醒。
-                        val candidates = LinkedHashSet<String>()
-                        val args = outcome.call.arguments
-                        val arg = { key: String -> args[key]?.jsonPrimitive?.contentOrNull }
-                        when (outcome.call.name) {
-                            "readFile", "viewImage", "editFile", "writeFile", "sendFile" ->
-                                arg("path")?.let(candidates::add)
-                            "list" -> arg("args")?.split(Regex("\\s+"))
-                                ?.firstOrNull { it.isNotBlank() && !it.startsWith("-") }?.let(candidates::add)
-                            "search" -> Regex("((?:/|~/)[^\\s:\"']+):\\d+").findAll(outcome.result).take(20)
-                                .forEach { candidates.add(it.groupValues[1]) }
-                            "Bash", "terminal" -> arg("command")?.let { cmd ->
-                                Regex("((?:/|~/)[^\\s:\"'|>&;]+)").findAll(cmd).take(20)
-                                    .forEach { candidates.add(it.groupValues[1]) }
-                            }
-                        }
-                        val result = runCatching {
-                            kotlinx.serialization.json.Json.parseToJsonElement(outcome.result).jsonObject
-                        }.getOrNull()
-                        ((result?.get("data") as? kotlinx.serialization.json.JsonObject)
-                            ?.get("path") as? kotlinx.serialization.json.JsonPrimitive)?.contentOrNull
-                            ?.let(candidates::add)
-                        candidates.forEach { subagentGuard = subagentGuard.recordSuccessfulRead(it) }
-                    }
-                }
                 newState = state.copy(
                     messages = state.messages + appendedMessages,
                     batchToolCalls = emptyList(),
                     pendingPermissionCalls = emptyList(),
                     approvedToolCalls = emptyList(),
                     rejectedToolResults = emptyMap(),
-                    executionGuard = guard,
-                    subagentNudgeGuard = subagentGuard
+                    executionGuard = guard
                 )
                 if (guard.shouldStop) {
                     newState = newState.copy(
@@ -558,16 +509,6 @@ class StatefulAgentWorkflow @Inject constructor(
                         errorCode = "REPEATED_TOOL_FAILURE"
                     )
                 } else {
-                    if (newState.subagentNudgeEnabled && newState.subagentNudgeGuard.needsNudge) {
-                        val reminder = AgentMessage.UserMessage(
-                            content = newState.subagentNudgeGuard.reminderMessage()
-                        )
-                        newState = newState.copy(
-                            messages = newState.messages + reminder,
-                            subagentNudgeGuard = newState.subagentNudgeGuard.markReviewed()
-                        )
-                        effects.add(AgentSideEffect.PersistUser(reminder))
-                    }
                     if (guard.shouldWarn) {
                         val warning = AgentMessage.UserMessage(
                             content = "Execution reminder: ${guard.repeatedFailureTool} has returned the same error " +
@@ -618,10 +559,7 @@ class StatefulAgentWorkflow @Inject constructor(
                 )
             }
         var currentContext = context
-        var state = AgentSessionState(
-            subagentNudgeEnabled = context.agentDefinition == null && tools.any { it.name == "task" },
-            subagentNudgeGuard = SubagentNudgeGuard(projectRoot = context.projectRoot)
-        )
+        var state = AgentSessionState()
         var currentTools = tools
         val actionQueue = ArrayDeque<AgentAction>()
         // 模式提醒仅在模式变化时随最新用户消息注入一次（不进 system，避免切换时 system 前缀变化打断缓存）。
@@ -659,6 +597,9 @@ class StatefulAgentWorkflow @Inject constructor(
         )
         // 压缩失败后本轮（本次用户请求内）不再重复尝试压缩，避免每次 LLM 调用都白试一次。
         var compactionAttemptFailed = false
+        // 压缩专用 provider 按 run 缓存：设置项与 provider 实例都不必每次模型调用重读重建。
+        var cachedCompactionProvider: AIProvider? = null
+        var compactionProviderResolved = false
         val metadata = modelMetadataService.resolve(aiProvider.providerId, when (aiProvider) {
             is AnthropicAdapter -> ProviderType.ANTHROPIC
             is GeminiAdapter -> ProviderType.GEMINI
@@ -704,6 +645,14 @@ class StatefulAgentWorkflow @Inject constructor(
                             context = currentContext,
                             tools = currentTools,
                             provider = aiProvider,
+                            supportsVision = metadata.supportsVision,
+                            resolveCompactionProvider = {
+                                if (!compactionProviderResolved) {
+                                    cachedCompactionProvider = resolveCompactionFallbackProvider(currentContext.sessionId)
+                                    compactionProviderResolved = true
+                                }
+                                cachedCompactionProvider ?: aiProvider
+                            },
                             systemPrompt = systemPrompt,
                             inputBudget = inputBudget,
                             baselineEstimate = baselineEstimate,
@@ -871,6 +820,9 @@ class StatefulAgentWorkflow @Inject constructor(
             toolCalls = hookToolCalls,
             errorCode = code
         )
+    }.let { flow ->
+        val root = context.sandboxRoot
+        if (root != null) flow.flowOn(SandboxPathOverride(root)) else flow
     }
     }
 
@@ -879,6 +831,8 @@ class StatefulAgentWorkflow @Inject constructor(
         context: AgentContext,
         tools: List<AgentTool>,
         provider: AIProvider,
+        supportsVision: Boolean,
+        resolveCompactionProvider: suspend () -> AIProvider,
         systemPrompt: String,
         inputBudget: Int,
         baselineEstimate: Int,
@@ -891,18 +845,27 @@ class StatefulAgentWorkflow @Inject constructor(
         hookAgentName: String?,
         sendEvent: suspend (AgentEvent) -> Unit
     ): LlmCallResult {
-        val compactionProvider = resolveCompactionFallbackProvider(context.sessionId) ?: provider
+        val compactionProvider = resolveCompactionProvider()
+        val roomSessionId = when (val turn = context.turn) {
+            null -> context.sessionId
+            else -> (turn.sessionRef as? SessionRef.Room)?.opaqueId
+        }
         var currentState = state
         var currentBaselineEstimate = baselineEstimate
         var currentBaselineUsage = baselineUsage
         var didCompactionAttemptFail = compactionAttemptFailed
         var didAttemptOverflowRecovery = overflowRecoveryAttempted
         var compactedMessages = currentState.messages
+        var preCompactionEstimate: Int? = null
+        var didCompact = false
 
         if (!didCompactionAttemptFail) {
+            // 压缩要读 Room 历史；工具循环已不逐条等待落库，在这里统一等一次队列。
+            messagePersistenceUseCase.awaitQueued()
             val estimate = kotlinx.coroutines.withContext(Dispatchers.Default) {
                 ContextTokenEstimator.estimate(systemPrompt, currentState.messages, tools)
             }
+            preCompactionEstimate = estimate
             val predictedInput = ContextTokenEstimator.calibrated(
                 estimate,
                 currentBaselineEstimate,
@@ -911,7 +874,7 @@ class StatefulAgentWorkflow @Inject constructor(
             val compaction = contextCompactor.compactIfNeeded(
                 currentState.messages,
                 compactionProvider,
-                context.sessionId.takeIf { context.turn == null },
+                roomSessionId,
                 windowProvider = provider,
                 systemPrompt = systemPrompt,
                 tools = tools,
@@ -924,6 +887,7 @@ class StatefulAgentWorkflow @Inject constructor(
             )
             compactedMessages = compaction.messages
             if (compaction.compacted) {
+                didCompact = true
                 currentState = currentState.copy(messages = compaction.messages)
                 currentBaselineUsage = 0
                 currentBaselineEstimate = 0
@@ -938,9 +902,12 @@ class StatefulAgentWorkflow @Inject constructor(
             }
         }
 
-        val requestEstimate = kotlinx.coroutines.withContext(Dispatchers.Default) {
-            ContextTokenEstimator.estimate(systemPrompt, compactedMessages, tools)
-        }
+        // 未发生压缩时请求消息与压缩判断时逐字相同，直接复用那次估算；
+        // 只有真压缩过、或此前失败未估算时才重扫全量历史与工具 schema。
+        val requestEstimate = preCompactionEstimate?.takeUnless { didCompact }
+            ?: kotlinx.coroutines.withContext(Dispatchers.Default) {
+                ContextTokenEstimator.estimate(systemPrompt, compactedMessages, tools)
+            }
         val predictedInput = ContextTokenEstimator.calibrated(
             requestEstimate,
             currentBaselineEstimate,
@@ -976,13 +943,14 @@ class StatefulAgentWorkflow @Inject constructor(
         val callStartWall = System.currentTimeMillis()
         var callError: String? = null
         var callCompleted = false
+        var effectiveInputTokens = 0
+        var effectiveOutputTokens = 0
         var hookToolCalls = 0
         val responseMessageId = UUID.randomUUID().toString()
         val stream = StreamAccumulator(callStartElapsed, responseMessageId, emit = sendEvent)
         var nextAction: AgentAction? = null
 
         try {
-            val supportsVision = activeModelSupportsVision(context)
             val messagesToSend = sanitizeImagesForModel(compactedMessages, supportsVision)
             provider.completeStream(
                 systemPrompt = systemPrompt,
@@ -1009,12 +977,24 @@ class StatefulAgentWorkflow @Inject constructor(
                 callCompleted = true
             }
 
+            if (callCompleted) {
+                // 上游不回 usage 时用本地估算兜底，失败或取消仍记 0。
+                effectiveInputTokens = aiResponse.inputTokens.takeIf { it > 0 } ?: requestEstimate
+                effectiveOutputTokens = aiResponse.outputTokens.takeIf { it > 0 } ?: ContextTokenEstimator.estimate(
+                    AgentMessage.AssistantMessage(
+                        content = aiResponse.content,
+                        reasoning = stream.reasoning.toString().ifEmpty { aiResponse.reasoning.orEmpty() },
+                        toolCalls = aiResponse.toolCalls
+                    )
+                )
+            }
+
             if (aiResponse.stopReason == "model_context_window_exceeded" && !didAttemptOverflowRecovery) {
                 didAttemptOverflowRecovery = true
                 val recovery = contextCompactor.compactIfNeeded(
                     currentState.messages,
                     compactionProvider,
-                    context.sessionId.takeIf { context.turn == null },
+                    roomSessionId,
                     force = true,
                     windowProvider = provider,
                     systemPrompt = systemPrompt,
@@ -1048,7 +1028,9 @@ class StatefulAgentWorkflow @Inject constructor(
                 }
 
                 if (aiResponse.content.isNotBlank() || aiResponse.toolCalls.isNotEmpty() || attachments.isNotEmpty()) {
-                    val persisted = kotlinx.coroutines.CompletableDeferred<Unit>()
+                    // 不再为每条助手消息等 Room 落库：enqueue 本身保序，等待只把工具循环串行化。
+                    // 需要读已持久化历史的地方（压缩）自行 awaitQueued。
+                    val callElapsedMs = (SystemClock.elapsedRealtime() - callStartElapsed).toInt()
                     sendEvent(
                         AgentEvent.AssistantText(
                             aiResponse.content,
@@ -1058,13 +1040,13 @@ class StatefulAgentWorkflow @Inject constructor(
                             aiResponse.inputTokens,
                             aiResponse.outputTokens,
                             aiResponse.cachedInputTokens,
-                            aiResponse.thinkingBlocksJson ?: "",
+                            thinkingBlocksJson = aiResponse.thinkingBlocksJson ?: "",
                             attachments = attachments,
                             messageId = responseMessageId,
-                            persisted = persisted
+                            ttfbMillis = stream.ttfbElapsed?.toInt(),
+                            durationMillis = callElapsedMs
                         )
                     )
-                    persisted.await()
                 }
                 nextAction = AgentAction.LlmResponse(
                     if (persistedImages.isNotEmpty()) responseWithReasoning.copy(images = persistedImages)
@@ -1080,7 +1062,7 @@ class StatefulAgentWorkflow @Inject constructor(
                 val recovery = contextCompactor.compactIfNeeded(
                     currentState.messages,
                     compactionProvider,
-                    context.sessionId.takeIf { context.turn == null },
+                    roomSessionId,
                     force = true,
                     windowProvider = provider,
                     systemPrompt = systemPrompt,
@@ -1121,8 +1103,8 @@ class StatefulAgentWorkflow @Inject constructor(
                     callError != null -> "error"
                     else -> "cancelled"
                 },
-                inputTokens = usage?.inputTokens ?: 0,
-                outputTokens = usage?.outputTokens ?: 0,
+                inputTokens = effectiveInputTokens,
+                outputTokens = effectiveOutputTokens,
                 toolCalls = usage?.toolCalls?.size ?: 0,
                 durationMs = durationMillis,
                 stopReason = usage?.stopReason,
@@ -1136,8 +1118,8 @@ class StatefulAgentWorkflow @Inject constructor(
                             providerId = provider.providerId.ifBlank { null },
                             model = provider.model,
                             kind = "chat",
-                            inputTokens = usage?.inputTokens ?: 0,
-                            outputTokens = usage?.outputTokens ?: 0,
+                            inputTokens = effectiveInputTokens,
+                            outputTokens = effectiveOutputTokens,
                             cachedInputTokens = usage?.cachedInputTokens ?: 0,
                             durationMillis = durationMillis,
                             status = when {
@@ -1160,8 +1142,8 @@ class StatefulAgentWorkflow @Inject constructor(
                             reasoningWire = reasoningPlan.wireSummary(),
                             reasoningClampedFrom = reasoningPlan.clampedFrom(context.reasoningEffort),
                             kind = "chat",
-                            inputTokens = usage?.inputTokens ?: 0,
-                            outputTokens = usage?.outputTokens ?: 0,
+                            inputTokens = effectiveInputTokens,
+                            outputTokens = effectiveOutputTokens,
                             cachedInputTokens = usage?.cachedInputTokens ?: 0,
                             cacheCreationTokens = usage?.cacheCreationTokens ?: 0,
                             ttfbMillis = stream.ttfbElapsed?.toInt(),
@@ -1303,7 +1285,20 @@ class StatefulAgentWorkflow @Inject constructor(
                 )
                 transform.data?.let { rawResult = replaceToolResultData(rawResult, it) }
             }
-            batchResults.add(ToolBatchResult(toolCall.id, toolCall.name, rawResult, isError, runResult.attachments, runResult.images))
+            val durationMs = toolStartedAt[toolCall.id]?.let {
+                (SystemClock.elapsedRealtime() - it).toInt()
+            } ?: 0
+            batchResults.add(
+                ToolBatchResult(
+                    id = toolCall.id,
+                    toolName = toolCall.name,
+                    result = rawResult,
+                    isError = isError,
+                    attachments = runResult.attachments,
+                    images = runResult.images,
+                    durationMs = durationMs
+                )
+            )
         }
 
         batchResults.forEach { result ->
@@ -1351,7 +1346,6 @@ class StatefulAgentWorkflow @Inject constructor(
         }
 
         batchResults.forEach { result ->
-            val persisted = kotlinx.coroutines.CompletableDeferred<Unit>()
             sendEvent(
                 AgentEvent.ToolCallFinished(
                     result.id,
@@ -1359,10 +1353,9 @@ class StatefulAgentWorkflow @Inject constructor(
                     result.result,
                     result.isError,
                     attachments = result.attachments,
-                    persisted = persisted
+                    durationMillis = result.durationMs
                 )
             )
-            persisted.await()
         }
         if (notifySessionId != null && notifications.isNotEmpty()) {
             agentNotificationCenter.ack(notifySessionId, notifications.map { it.seq })
@@ -1538,19 +1531,6 @@ class StatefulAgentWorkflow @Inject constructor(
         }
         val processed = toolOutputStore.process(toolCall.name, toolCall.id, result)
         ToolRunResult(processed.toTransportString(), processed is ToolResult.Error)
-    }
-
-    private suspend fun activeModelSupportsVision(context: AgentContext): Boolean {
-        val turn = context.turn
-        val config = if (turn?.providerId.isNullOrBlank()) {
-            resolveProviderConfig(context.sessionId)
-        } else {
-            findProviderConfig(turn.providerId!!)?.copy(
-                selectedModel = turn.model?.takeIf { it.isNotBlank() } ?: turn.model.orEmpty()
-            )
-        } ?: return false
-        val metadata = modelMetadataService.resolve(config.id, config.type, config.effectiveModel)
-        return metadata.supportsVision
     }
 
     /**

@@ -170,7 +170,7 @@ class OpenAIAdapterTest {
         val reqSlot = slot<ChatCompletionRequest>()
         coEvery { api.createChatCompletion(any(), any(), any(), capture(reqSlot)) } returns response()
 
-        // DeepSeek / Kimi / GLM：只有 thinking.type=disabled 能真关，effort="none" 无效。
+        // Chat Completions 路径继续用兼容服务支持的 thinking 开关。
         adapter(api).apply { model = "deepseek-v4-pro" }.complete("", emptyList(), reasoningEffort = "none")
         assertEquals(mapOf("type" to "disabled"), reqSlot.captured.thinking)
         assertNull(reqSlot.captured.reasoning_effort)
@@ -188,6 +188,44 @@ class OpenAIAdapterTest {
         // 思考恒开的模型（gpt-6-astra）：降为最低档而不是发关闭。
         adapter(api).apply { model = "gpt-6-astra" }.complete("", emptyList(), reasoningEffort = "none")
         assertEquals("low", reqSlot.captured.reasoning_effort)
+    }
+
+    @Test
+    fun complete_deepSeekSendsEffortSwitchAndConfiguredOutputLimit() = runTest {
+        val api = api()
+        val reqSlot = slot<ChatCompletionRequest>()
+        coEvery { api.createChatCompletion(any(), any(), any(), capture(reqSlot)) } returns response()
+
+        adapter(api).apply {
+            model = "deepseek-v4-pro"
+            baseUrl = "https://api.deepseek.com/"
+            maxOutputTokens = 4096
+        }.complete("", emptyList(), reasoningEffort = "high")
+
+        assertEquals(4096, reqSlot.captured.max_tokens)
+        assertEquals("high", reqSlot.captured.reasoning_effort)
+        assertEquals(mapOf("type" to "enabled"), reqSlot.captured.thinking)
+
+        adapter(api).apply { model = "gpt-4-turbo" }
+            .complete("", emptyList(), reasoningEffort = "high")
+        assertNull(reqSlot.captured.max_tokens)
+    }
+
+    @Test
+    fun complete_nonOfficialDeepSeekEndpointDoesNotSendVendorSpecificFields() = runTest {
+        val api = api()
+        val reqSlot = slot<ChatCompletionRequest>()
+        coEvery { api.createChatCompletion(any(), any(), any(), capture(reqSlot)) } returns response()
+
+        adapter(api).apply {
+            model = "deepseek-v4-pro"
+            baseUrl = "https://proxy.example/"
+            maxOutputTokens = 4096
+        }.complete("", emptyList(), reasoningEffort = "high")
+
+        assertNull(reqSlot.captured.max_tokens)
+        assertNull(reqSlot.captured.thinking)
+        assertEquals("high", reqSlot.captured.reasoning_effort)
     }
 
     @Test
@@ -478,6 +516,28 @@ class OpenAIAdapterTest {
     }
 
     @Test
+    fun responsesComplete_deepSeekDisableAndOutputLimitUseResponsesFields() = runTest {
+        val api = api()
+        val reqSlot = slot<Map<String, Any?>>()
+        coEvery { api.createResponses(any(), any(), any(), capture(reqSlot)) } returns com.google.gson.JsonObject().apply {
+            addProperty("status", "completed")
+            add("output", com.google.gson.JsonArray())
+        }
+
+        adapter(api).apply {
+            model = "deepseek-v4-pro"
+            baseUrl = "https://api.deepseek.com/"
+            useResponseApi = true
+            maxOutputTokens = 8192
+        }.complete("", emptyList(), reasoningEffort = "none")
+
+        val req = reqSlot.captured
+        assertEquals(8192, req["max_output_tokens"])
+        assertEquals("none", (req["reasoning"] as Map<*, *>)["effort"])
+        assertTrue(!req.containsKey("thinking"))
+    }
+
+    @Test
     fun responsesStream_fastModeAddsServiceTier() = runTest {
         val api = api()
         val reqSlot = slot<Any>()
@@ -489,6 +549,22 @@ class OpenAIAdapterTest {
             .completeStream("", emptyList(), fastMode = true).toList()
 
         assertEquals("fast", (reqSlot.captured as Map<*, *>)["service_tier"])
+    }
+
+    @Test
+    fun responsesStream_usesConfiguredOutputLimit() = runTest {
+        val api = api()
+        val reqSlot = slot<Any>()
+        every { api.streamResponses(any(), any(), any(), capture(reqSlot)) } returns sseCall(
+            "data: {\"type\":\"response.completed\",\"response\":{\"id\":\"resp_1\",\"status\":\"completed\",\"output\":[]}}"
+        )
+
+        adapter(api).apply {
+            useResponseApi = true
+            maxOutputTokens = 1024
+        }.completeStream("", emptyList()).toList()
+
+        assertEquals(1024, (reqSlot.captured as Map<*, *>)["max_output_tokens"])
     }
 
     @Test
@@ -507,6 +583,18 @@ class OpenAIAdapterTest {
 
         assertEquals("length", result.stopReason)
         assertTrue(!reqSlot.captured.containsKey("service_tier"))
+    }
+
+    @Test
+    fun complete_deepSeekAbortFinishReasonsAreNotNormalCompletion() = runTest {
+        listOf("insufficient_system_resource", "aborted", "content_filter").forEach { reason ->
+            val api = api()
+            coEvery { api.createChatCompletion(any(), any(), any(), any()) } returns response(finishReason = reason)
+
+            val result = adapter(api).apply { model = "deepseek-v4-pro" }.complete("", emptyList())
+
+            assertTrue("Expected $reason to be treated as an abort", result.isAborted)
+        }
     }
 
     // ── Chat Completions 流式 ─────────────────────────────────────────

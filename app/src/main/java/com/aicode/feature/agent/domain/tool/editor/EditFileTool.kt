@@ -131,8 +131,9 @@ class EditFileTool @Inject constructor(
         context: AgentContext
     ): ToolResult {
         val path = args["path"]?.jsonPrimitive?.contentOrNull
-            ?: return ToolResult.Error("缺少必需参数：path", "MISSING_PATH")
-        return withEditGuards(path, context.sessionId) { performEdit(path, args) }
+            ?: return ToolResult.Error(missingPathMessage(), "MISSING_PATH")
+        val editCount = (args["edits"] as? JsonArray)?.size ?: 1
+        return withEditGuards(path, context.sessionId) { performEdit(path, args, editCount) }
     }
 
     /**
@@ -144,8 +145,9 @@ class EditFileTool @Inject constructor(
      */
     override suspend fun execute(args: Map<String, JsonElement>): ToolResult {
         val path = args["path"]?.jsonPrimitive?.contentOrNull
-            ?: return ToolResult.Error("缺少必需参数：path", "MISSING_PATH")
-        return performEdit(path, args)
+            ?: return ToolResult.Error(missingPathMessage(), "MISSING_PATH")
+        val editCount = (args["edits"] as? JsonArray)?.size ?: 1
+        return performEdit(path, args, editCount)
     }
 
     /**
@@ -197,22 +199,44 @@ class EditFileTool @Inject constructor(
         } ?: return null
         if (recorded == current) return null
         FileLogger.w(TAG, "edit_file 拒绝过期写: $key（记录版本与当前不一致）")
-        return ToolResult.Error(staleFileMessage(key), STALE_FILE_CODE)
+        return ToolResult.Error(staleFileMessageWithCurrent(key, current), STALE_FILE_CODE)
     }
 
-    /** 真正的编辑逻辑：不涉及锁与版本，纯粹按 [args] 完成一次「读-改-写」。 */
-    private suspend fun performEdit(path: String, args: Map<String, JsonElement>): ToolResult {
+    /**
+     * 过期写的提示：在共享文案 [staleFileMessage] 之上补上「当前磁盘指纹」，让模型能区分
+     * 「确实被别人改了」和「自己上一轮已经在别处改过」，从而直接重新读取而不是盲目重试。
+     */
+    private fun staleFileMessageWithCurrent(key: String, currentFingerprint: String): String =
+        staleFileMessage(key) + "\n当前磁盘内容指纹：$currentFingerprint"
+
+    /**
+     * 真正的编辑逻辑：不涉及锁与版本，纯粹按 [args] 完成一次「读-改-写」。
+     *
+     * [editCount] 是本批声明的编辑条数，只用于失败文案里讲清「整批未生效」。
+     */
+    private suspend fun performEdit(
+        path: String,
+        args: Map<String, JsonElement>,
+        editCount: Int
+    ): ToolResult {
         return try {
             val edits = parseEdits(args)
-                ?: return ToolResult.Error("缺少必需参数：edits", "MISSING_EDITS")
+                ?: return ToolResult.Error(missingEditsMessage(), "MISSING_EDITS")
 
             // 逐个校验编辑本身的合法性（空 old_string / 无变化），避免无意义改动。
             edits.forEachIndexed { i, e ->
                 if (e.oldString.isEmpty()) {
-                    return ToolResult.Error("第 ${i + 1} 个编辑的 old_string 不能为空，创建文件请用 writeFile", "EMPTY_OLD_STRING")
+                    return ToolResult.Error(
+                        "第 ${i + 1} 个编辑的 old_string 不能为空，创建文件请用 writeFile。" + batchNotApplied(editCount),
+                        "EMPTY_OLD_STRING"
+                    )
                 }
                 if (e.oldString == e.newString) {
-                    return ToolResult.Error("第 ${i + 1} 个编辑的 old_string 与 new_string 相同，无需修改", "NO_OP")
+                    return ToolResult.Error(
+                        "第 ${i + 1} 个编辑的 old_string 与 new_string 完全相同，这条编辑不会产生任何修改，请删除该条编辑后重发。" +
+                            batchNotApplied(editCount),
+                        "NO_OP"
+                    )
                 }
             }
 
@@ -222,7 +246,7 @@ class EditFileTool @Inject constructor(
                 return ToolResult.Error("文件不存在：$path", "FILE_NOT_FOUND")
             }
 
-            // 先在内存里顺序应用所有编辑；任一失败立刻返回、绝不写盘（全有或全无）。
+            // 一旦进入匹配循环，此前的编辑只存在于内存；任何失败都整批不写盘，文案里要讲明。
             var content = fileAccess.readFile(path)
             val hunks = ArrayList<Hunk>(edits.size)
             var totalReplacements = 0
@@ -234,14 +258,14 @@ class EditFileTool @Inject constructor(
                 if (occurrences == 0) {
                     FileLogger.w(TAG, "edit_file 第 ${i + 1} 个编辑未匹配: $path")
                     return ToolResult.Error(
-                        "第 ${i + 1} 个编辑未在文件中找到 old_string，请确认内容（含缩进，LF/CRLF 换行差异除外）与当前文件完全一致",
+                        noMatchMessage(i, e.oldString, content) + batchNotApplied(editCount),
                         "NO_MATCH"
                     )
                 }
                 if (occurrences > 1 && !e.replaceAll) {
                     FileLogger.w(TAG, "edit_file 第 ${i + 1} 个编辑匹配 $occurrences 处且非 replace_all: $path")
                     return ToolResult.Error(
-                        "第 ${i + 1} 个编辑的 old_string 在文件中匹配到 $occurrences 处，请提供更长的唯一上下文，或对该编辑设置 replace_all=true",
+                        multipleMatchesMessage(i, occurrences, matches, content) + batchNotApplied(editCount),
                         "MULTIPLE_MATCHES"
                     )
                 }
@@ -299,8 +323,133 @@ class EditFileTool @Inject constructor(
             )
         } catch (e: Exception) {
             FileLogger.e(TAG, "edit_file 异常", e)
-            ToolResult.Error(e.message ?: "编辑文件失败", "EDIT_ERROR")
+            val reason = e.message ?: "编辑文件失败"
+            // 异常可能发生在读、匹配或写盘任一阶段；写盘是整篇覆盖，抛异常时文件状态无法断言，
+            // 因此只承诺「不会部分生效」，并提示模型在怀疑写盘中断时重新读取确认。
+            ToolResult.Error("$reason（本次编辑不会部分生效；如怀疑写入中断，请重新读取该文件确认）", "EDIT_ERROR")
         }
+    }
+
+    /**
+     * path 缺失时的文案：直接给可照抄的最小调用形状，避免模型只收到「required field is missing」后盲试。
+     */
+    private fun missingPathMessage(): String =
+        "缺少必需参数：path。正确调用形状：{\"path\":\"~/workspace/<文件>\"," +
+            "\"edits\":[{\"old_string\":\"<原文>\",\"new_string\":\"<新文>\"}]}"
+
+    /** edits 缺失 / 结构不对时的文案，同样给出最小调用形状。 */
+    private fun missingEditsMessage(): String =
+        "缺少必需参数：edits（需为非空数组，每个元素含 old_string 与 new_string）。正确调用形状：" +
+            "{\"path\":\"~/workspace/<文件>\",\"edits\":[{\"old_string\":\"<原文>\",\"new_string\":\"<新文>\"}]}"
+
+    /**
+     * 删除 / 写入失败的文案：明确告诉模型「本批一条都没落盘」，否则它会按「前面的已经生效」去补偿。
+     */
+    private fun batchNotApplied(editCount: Int): String =
+        if (editCount > 1) "\n（本批 $editCount 个编辑均未写入，文件保持原样，请整批重发）"
+        else "\n（文件保持原样）"
+
+    /**
+     * 未匹配时的诊断：不只是「没找到」，而是给出最接近的位置、行号与实际出现次数，
+     * 并按「首末行都在此 → 缩进/空白不一致」「首行在此 → 首行缩进不一致」分类，让模型一次改对。
+     *
+     * 相似度的锚点取 old_string 首个与最后一个非空行的去空白文本：模型最常见的错误是多/少缩进、
+     * 行尾多了 `{` 或注释，首末行通常仍能对上。所有行号与片段都直接从 [content] 取，保证非虚构。
+     */
+    private fun noMatchMessage(index: Int, oldString: String, content: String): String {
+        // 先把 old_string 的换行归一到 LF，与 content 的匹配口径一致。
+        val normalizedOld = oldString.replace("\r\n", "\n")
+        val candidates = buildNearestCandidates(normalizedOld, content)
+        val header = "第 ${index + 1} 个编辑未找到 old_string（与当前文件内容不一致，LF/CRLF 差异除外）。"
+        if (candidates.isEmpty()) {
+            return header + "\n文件中没有任何行与 old_string 的首行/末行相近；" +
+                "请重新读取该文件，确认真实内容后再构造 old_string。"
+        }
+        val sb = StringBuilder(header)
+        sb.append("\n最接近的位置（行号取自当前文件实际内容）：")
+        candidates.forEach { c -> sb.append('\n').append(c.render()) }
+        sb.append("\n下一步：按上面候选行的真实拼写与缩进修正 old_string，不要改未匹配的部分。")
+        return sb.toString()
+    }
+
+    /**
+     * 计算「最接近的匹配位置」：old_string 首个/最后一个非空行（去首尾空白）在 [content] 各行的命中。
+     * 首末两行都命中的候选排最前，说明差异只在空白/缩进；否则按首次出现顺序排列。
+     */
+    private fun buildNearestCandidates(normalizedOld: String, content: String): List<NearMiss> {
+        val oldLines = normalizedOld.split("\n")
+        val firstNeedle = oldLines.firstOrNull { it.isNotBlank() }?.trim() ?: return emptyList()
+        val lastNeedle = oldLines.lastOrNull { it.isNotBlank() }?.trim()
+        val needles = setOfNotNull(firstNeedle, lastNeedle)
+
+        val fileLines = content.lines()
+        val hitCounts = LinkedHashMap<Int, Int>()
+        fileLines.forEachIndexed { i, line ->
+            val t = line.trim()
+            if (t.isNotEmpty() && needles.contains(t)) hitCounts[i] = (hitCounts[i] ?: 0) + 1
+        }
+        if (hitCounts.isEmpty()) return emptyList()
+
+        return hitCounts.entries
+            .sortedWith(compareByDescending<Map.Entry<Int, Int>> { it.value }.thenBy { it.key })
+            .take(MAX_NEAR_CANDIDATES)
+            .map { (lineIndex, hitCount) ->
+                val actual = fileLines[lineIndex]
+                NearMiss(
+                    lineNo = lineIndex + 1,
+                    snippet = actual,
+                    contextBefore = if (lineIndex > 0) fileLines[lineIndex - 1] else null,
+                    contextAfter = if (lineIndex + 1 < fileLines.size) fileLines[lineIndex + 1] else null,
+                    hitBothEdges = needles.size > 1 && hitCount == needles.size,
+                    sameAsOldFirst = actual.trim() == firstNeedle
+                )
+            }
+    }
+
+    /** 一处「接近」的候选位置，[lineNo] 为 1 基行号。 */
+    private data class NearMiss(
+        val lineNo: Int,
+        val snippet: String,
+        val contextBefore: String?,
+        val contextAfter: String?,
+        val hitBothEdges: Boolean,
+        val sameAsOldFirst: Boolean
+    ) {
+        fun render(): String {
+            val sb = StringBuilder("· 第 $lineNo 行：").append(preview(snippet))
+            when {
+                hitBothEdges -> sb.append("  [首末行都在此，仅缩进/空白不一致]")
+                sameAsOldFirst -> sb.append("  [首行内容一致，仅缩进/空白不一致]")
+                else -> sb.append("  [与 old_string 首行/末行相近]")
+            }
+            contextBefore?.let { sb.append("\n  上一行：").append(preview(it)) }
+            contextAfter?.let { sb.append("\n  下一行：").append(preview(it)) }
+            return sb.toString()
+        }
+    }
+
+    /**
+     * 多处匹配时：列出每一处的行号与该处首行内容，让模型直接挑目标、补上下文或开 replace_all。
+     */
+    private fun multipleMatchesMessage(
+        index: Int,
+        occurrences: Int,
+        matches: List<Pair<Int, Int>>,
+        content: String
+    ): String {
+        val sb = StringBuilder(
+            "第 ${index + 1} 个编辑的 old_string 匹配到 $occurrences 处（行号取自当前文件实际内容）："
+        )
+        matches.take(MAX_LISTED_OCCURRENCES).forEachIndexed { n, (start, _) ->
+            val lineNo = content.substring(0, start).count { it == '\n' } + 1
+            val line = content.substring(start).substringBefore('\n')
+            sb.append("\n· 第 ${n + 1} 处：第 $lineNo 行：").append(preview(line))
+        }
+        if (occurrences > MAX_LISTED_OCCURRENCES) {
+            sb.append("\n（仅列出前 $MAX_LISTED_OCCURRENCES 处，共 $occurrences 处）")
+        }
+        sb.append("\n下一步：在 old_string 里补更多上下文使它唯一，或对该编辑设置 replace_all=true 全部替换。")
+        return sb.toString()
     }
 
     /**
@@ -372,4 +521,22 @@ class EditFileTool @Inject constructor(
         }
         return null
     }
+
+    private companion object {
+        /** 未匹配时最多回报的候选位置数：够模型挑对一处，又不至于把上下文撑爆。 */
+        const val MAX_NEAR_CANDIDATES = 3
+
+        /** 多处匹配时最多列出的出现位置数。 */
+        const val MAX_LISTED_OCCURRENCES = 10
+
+        /** 单行片段预览的最大字符数。 */
+        const val MAX_PREVIEW_CHARS = 200
+
+        /** 单行片段预览：超长时截断，避免把整行长代码灌回模型。 */
+        fun preview(line: String): String {
+            val t = if (line.length > MAX_PREVIEW_CHARS) line.take(MAX_PREVIEW_CHARS) + "…" else line
+            return t.replace("\t", "\\t")
+        }
+    }
 }
+

@@ -39,8 +39,11 @@ class TeamTransitionsTest {
     }
 
     @Test fun enforcesProviderDAGPathNormalizationAndReadOnlyScope() {
+        val selectedProvider = TeamTransitions.create("x", "root", "coord", "goal", "other")
+        assertEquals("other", selectedProvider.providerId)
+        TeamTransitions.validate(selectedProvider)
         assertThrows<IllegalArgumentException> {
-            TeamTransitions.create("x", "root", "coord", "goal", "other")
+            TeamTransitions.create("x", "root", "coord", "goal", " ")
         }
         assertThrows<IllegalArgumentException> {
             TeamTransitions.addTasks(run(), listOf(task("bad", writePaths = listOf("../escape"), readOnly = false)))
@@ -82,6 +85,18 @@ class TeamTransitionsTest {
         state = TeamTransitions.decide(state, "a", false, "Reject stale review", "", "v1")
         assertEquals(2, state.tasks.single().attempt)
         assertThrows<IllegalArgumentException> { TeamTransitions.start(state, "a", "a-worker-3") }
+    }
+
+    @Test fun reworkPreservesThePreviousReportForTheNextWorkerAttempt() {
+        var state = TeamTransitions.addTasks(run(), listOf(task("a", writePaths = listOf("src"), readOnly = false)))
+        state = TeamTransitions.start(state, "a", "a-worker-1")
+        state = TeamTransitions.finish(state, "a-worker-1", "previous report", true, "v1")
+        state = TeamTransitions.rework(state, "a", "Add the missing section")
+        val reworked = state.tasks.single()
+        assertEquals("previous report", reworked.output)
+        assertEquals(TeamTaskStatus.PENDING, reworked.status)
+        val next = TeamTransitions.start(state, "a", "a-worker-2")
+        assertEquals("", next.tasks.single().output)
     }
 
     @Test fun reworkBlocksInFlightDescendantsAndRecoveryNeverSilentlyReschedulesThem() {

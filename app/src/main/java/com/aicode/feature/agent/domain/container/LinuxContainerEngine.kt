@@ -7,6 +7,7 @@ import com.aicode.R
 import com.aicode.feature.settings.data.repository.ExecutionMode
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -27,6 +28,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import java.io.InputStreamReader
 import java.util.concurrent.atomic.AtomicBoolean
 import javax.inject.Inject
@@ -71,6 +73,20 @@ data class ProotInvocation(
         get() = (System.getenv() + env).map { "${it.key}=${it.value}" }.toTypedArray()
 }
 
+internal fun parseFastdExec2Response(resp: String): CommandResult? {
+    val firstTab = resp.indexOf('\t')
+    if (firstTab < 0) return null
+    val secondTab = resp.indexOf('\t', firstTab + 1)
+    if (secondTab < 0) return null
+    val code = resp.substring(0, firstTab).toIntOrNull() ?: return null
+    val truncated = when (resp.substring(firstTab + 1, secondTab)) {
+        "0" -> false
+        "1" -> true
+        else -> return null
+    }
+    return CommandResult(resp.substring(secondTab + 1), code, truncated)
+}
+
 @Singleton
 class LinuxContainerEngine @Inject constructor(
     @param:ApplicationContext private val context: android.content.Context,
@@ -94,6 +110,92 @@ class LinuxContainerEngine @Inject constructor(
 
     /** 当前在途的初始化 job（受 [initMutex] 保护），完成后置 null。 */
     private var initJob: Job? = null
+
+    private data class RsliveSession(
+        val namespace: String,
+        val process: Process,
+        val ready: CompletableDeferred<Unit>
+    )
+
+    private val rsliveMutex = Mutex()
+    private var rsliveSession: RsliveSession? = null
+
+    override suspend fun prepareRslive(projectPath: String) = withContext(Dispatchers.IO) {
+        notReadyHint()?.let { throw ContainerNotInitializedException(it) }
+        val profile = currentProfile
+        val namespace = rsliveNamespace(profile, projectPath)
+        val session = rsliveMutex.withLock {
+            rsliveSession?.takeIf { it.namespace == namespace && it.process.isAlive } ?: run {
+                rsliveSession?.process?.let { previous ->
+                    previous.destroy()
+                    if (!previous.waitFor(1, java.util.concurrent.TimeUnit.SECONDS)) previous.destroyForcibly()
+                }
+                containerInstaller.extractRslive()
+                val invocation = buildStdioInvocation(
+                    "/root/.aicode/bin/rslive-app", listOf("serve"), projectPath,
+                    mapOf("RS_ROOT" to "/root/workspace", "RS_NAMESPACE" to namespace), profile
+                )
+                val builder = buildProcessBuilder(invocation)
+                builder.redirectErrorStream(true)
+                builder.redirectInput(STDIN_FROM_DEV_NULL)
+                val created = RsliveSession(namespace, builder.start(), CompletableDeferred())
+                rsliveSession = created
+                initScope.launch {
+                    var diagnostic = ""
+                    try {
+                        created.process.inputStream.bufferedReader().useLines { lines ->
+                            lines.forEach { line ->
+                                diagnostic = line.take(1200)
+                                if (line.startsWith("rslive ") && " ready " in line) {
+                                    if (line.endsWith("errors=0 watches_failed=0")) {
+                                        created.ready.complete(Unit)
+                                    } else {
+                                        created.ready.completeExceptionally(IllegalStateException(diagnostic))
+                                        created.process.destroy()
+                                    }
+                                }
+                            }
+                        }
+                    } catch (error: Exception) {
+                        created.ready.completeExceptionally(error)
+                    } finally {
+                        created.ready.completeExceptionally(IllegalStateException(
+                            diagnostic.ifBlank { context.getString(R.string.chat_mention_engine_stopped) }
+                        ))
+                        if (created.process.isAlive) created.process.destroyForcibly()
+                    }
+                }
+                created
+            }
+        }
+        try {
+            if (withTimeoutOrNull(1500L) { session.ready.await(); true } != true) {
+                throw RslivePreparingException(context.getString(R.string.chat_mention_preparing))
+            }
+        } catch (error: RslivePreparingException) {
+            throw error
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: Exception) {
+            rsliveMutex.withLock {
+                if (rsliveSession === session) {
+                    rsliveSession = null
+                    session.process.destroyForcibly()
+                }
+            }
+            throw error
+        }
+    }
+
+    private fun rsliveNamespace(profile: ContainerProfile, projectPath: String): String =
+        "${context.packageName}:${profile.id}:$projectPath"
+
+    private fun rsliveEnvironment(profile: ContainerProfile, projectPath: String?): Map<String, String> =
+        if (projectPath == null) emptyMap() else mapOf(
+            "AICODE_RSLIVE_BIN" to "/root/.aicode/bin/rslive-app",
+            "AICODE_RSLIVE_ROOT" to "/root/workspace",
+            "AICODE_RSLIVE_NAMESPACE" to rsliveNamespace(profile, projectPath)
+        )
 
     /**
      * 当前选中的 profile（缓存自 [containerSettingsRepository.activeProfileIdFlow]，避免同步读 DataStore）。
@@ -299,8 +401,76 @@ class LinuxContainerEngine @Inject constructor(
     ): CommandResult = withContext(Dispatchers.IO) {
         // 未就绪时不自动初始化，直接返回引导文案，由用户去终端页完成初始化。
         notReadyHint()?.let { return@withContext CommandResult(it, null) }
+        // 真实工作区走 fastd（宿主原生，绕 FUSE），沙箱走 PRoot（隔离）。
+        if (projectPath == null || projectPath.startsWith("/root/workspace")) {
+            fastdExec(command, projectPath ?: "/root/workspace", timeoutMs)?.let { return@withContext it }
+        }
         val r = execCaptured(command, projectPath, timeoutMs)
         CommandResult(r.output, r.exitCode, r.truncated)
+    }
+
+    /** fastd 宿主原生执行（绕 FUSE）。仅连接不可用返回 null 回退 PRoot；已连接后的失败直接报错，避免重放命令。 */
+    private fun fastdExec(command: String, cwd: String, timeoutMs: Long): CommandResult? {
+        val socketTimeout = timeoutMs.coerceIn(1000L, 180000L).toInt()
+        val uds = try {
+            android.net.LocalSocket().also { socket ->
+                socket.connect(
+                    android.net.LocalSocketAddress(
+                        "/data/user/0/com.aicode.beta/files/aicode/fastd.sock",
+                        android.net.LocalSocketAddress.Namespace.FILESYSTEM
+                    )
+                )
+            }
+        } catch (e: Exception) {
+            null
+        }
+        if (uds != null) {
+            return try {
+                uds.soTimeout = socketTimeout
+                uds.use { s ->
+                    fastdRoundTrip(s.inputStream, s.outputStream, command, cwd)
+                        ?: CommandResult("fastd 响应格式错误，未回退重放命令", null)
+                }
+            } catch (e: Exception) {
+                CommandResult("fastd 请求失败，未回退重放命令：${e.message.orEmpty()}", null)
+            }
+        }
+
+        // 只有连接阶段失败才换通道；请求发出后不重放，避免非幂等命令执行两次。
+        val tcp = try {
+            java.net.Socket().also { it.connect(java.net.InetSocketAddress("127.0.0.1", 7654), 1000) }
+        } catch (e: Exception) {
+            null
+        } ?: return null
+        return try {
+            tcp.soTimeout = socketTimeout
+            tcp.use { s ->
+                fastdRoundTrip(s.getInputStream(), s.getOutputStream(), command, cwd)
+                    ?: CommandResult("fastd 响应格式错误，未回退重放命令", null)
+            }
+        } catch (e: Exception) {
+            CommandResult("fastd 请求失败，未回退重放命令：${e.message.orEmpty()}", null)
+        }
+    }
+
+    private fun fastdRoundTrip(
+        input: java.io.InputStream,
+        output: java.io.OutputStream,
+        command: String,
+        cwd: String
+    ): CommandResult? {
+        val request = "exec2\t$cwd\t$command"
+        val bytes = request.toByteArray(Charsets.UTF_8)
+        output.write(java.nio.ByteBuffer.allocate(4).putInt(bytes.size).array())
+        output.write(bytes)
+        output.flush()
+        val lenBytes = input.readNBytes(4)
+        if (lenBytes.size < 4) return null
+        val len = java.nio.ByteBuffer.wrap(lenBytes).int
+        if (len < 0 || len > 64 * 1024 * 1024) return null
+        val respBytes = input.readNBytes(len)
+        if (respBytes.size != len) return null
+        return parseFastdExec2Response(String(respBytes, Charsets.UTF_8))
     }
 
     /** 一次容器内执行的内部结果：限幅后的完整输出 + 退出码（超时/异常时为 null）。 */
@@ -309,8 +479,7 @@ class LinuxContainerEngine @Inject constructor(
     /**
      * 仅在容器已就绪（rootfs 已安装）时执行命令；不会触发 rootfs 解压。
      *
-     * 供只读工具做性能增强使用：例如 search 可优先用 rg，但不能因为一次自动批准的搜索
-     * 隐式解压容器或联网安装环境。未安装时返回 null。
+     * 只读调用不会隐式解压容器或联网安装环境。未安装时返回 null。
      */
     override suspend fun runCommandSyncIfReady(
         command: String,
@@ -700,7 +869,7 @@ class LinuxContainerEngine @Inject constructor(
         argv.add("exec \"\$0\" \"\$@\"")
         argv.add(program)
         argv.addAll(programArgs)
-        return ProotInvocation(argv, buildContainerEnv(profile) + profile.env + extraEnv)
+        return ProotInvocation(argv, buildContainerEnv(profile) + profile.env + rsliveEnvironment(profile, projectPath) + extraEnv)
     }
 
     /**
@@ -713,7 +882,7 @@ class LinuxContainerEngine @Inject constructor(
         argv.add(defaultShell())
         argv.add("-c")
         argv.add(command)
-        return ProotInvocation(argv, buildContainerEnv(currentProfile) + currentProfile.env)
+        return ProotInvocation(argv, buildContainerEnv(currentProfile) + currentProfile.env + rsliveEnvironment(currentProfile, projectPath))
     }
 
     /**

@@ -251,6 +251,27 @@ class ContainerInstaller @Inject constructor(
         private const val DELETE_PROGRESS_STEP = 2000
     }
 
+    @Volatile private var extractedRslive: File? = null
+
+    @Synchronized
+    fun extractRslive(): File {
+        extractedRslive?.takeIf { it.canExecute() }?.let { return it }
+        val target = File(aicodeDir, "bin/rslive-app")
+        target.parentFile?.mkdirs()
+        val pending = File(target.parentFile, "rslive-app.pending")
+        try {
+            context.assets.open("$ASSET_DIR/rslive.bin").use { input ->
+                pending.outputStream().use { output -> input.copyTo(output) }
+            }
+            Os.chmod(pending.absolutePath, 448)
+            Os.rename(pending.absolutePath, target.absolutePath)
+            extractedRslive = target
+            return target
+        } finally {
+            pending.delete()
+        }
+    }
+
     /** assets 内的架构特定目录 */
     val ASSET_DIR: String
         get() {

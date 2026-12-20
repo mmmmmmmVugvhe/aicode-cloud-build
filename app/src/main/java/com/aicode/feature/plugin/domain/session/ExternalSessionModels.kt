@@ -50,7 +50,8 @@ sealed interface ExternalMessageBlock {
         val arguments: String = "",
         val result: String? = null,
         val isError: Boolean = false,
-        val status: String = ""
+        val status: String = "",
+        val durationMillis: Int? = null
     ) : ExternalMessageBlock
 
     data class Attachment(

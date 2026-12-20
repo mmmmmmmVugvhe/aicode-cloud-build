@@ -1,42 +1,35 @@
 package com.aicode.feature.agent.domain.mention
 
-import com.aicode.feature.agent.domain.container.CommandEngine
+import com.aicode.feature.agent.domain.tool.explorer.RsliveClient
+import com.aicode.feature.agent.domain.tool.explorer.rslivePath
+import kotlinx.coroutines.CancellationException
 import javax.inject.Inject
 
 /**
- * @ 文件引用的文件清单来源：调用容器内 ripgrep 列出工作区文件，并提供内存模糊匹配。
+ * @ 文件引用的文件清单来源：读取 rslive 当前源文件路径表，并提供内存模糊匹配。
  *
  * 清单不跨「@ 会话」缓存——每次打开菜单由调用方拉取最新列表，关闭即丢弃；
  * 一次会话内的按键只在内存里对已拉取的列表做匹配，不再触发命令。
  */
 class FileMentionRepository @Inject constructor(
-    private val commandEngine: CommandEngine
+    private val rsliveClient: RsliveClient
 ) {
 
-    /**
-     * 拉取工作区文件清单。走 `rg --files`：默认遵守 .gitignore，
-     * 自动剪掉 `.git` / `build` 等生成物目录，避免大仓库全量遍历。
-     * 容器未就绪（本地未初始化 / 远程未装 rg）时返回 [LoadResult.Unavailable]。
-     */
     suspend fun loadFiles(projectPath: String): LoadResult {
         if (projectPath.isBlank()) return LoadResult.Unavailable
-        val result = commandEngine.runCommandSyncIfReady(
-            command = RG_FILES_COMMAND,
-            projectPath = projectPath,
-            timeoutMs = TIMEOUT_MS
-        ) ?: return LoadResult.Unavailable
-        // rg 无匹配时退出码为 1（这里即空目录），仅 >1 视为执行错误。
-        if (isRgMissing(result.output) || result.exitCode == 127) return LoadResult.Unavailable
-        if (result.exitCode != null && result.exitCode > 1) {
-            return LoadResult.Failed(result.output.ifBlank { "rg 执行失败" })
+        return try {
+            val reply = rsliveClient.query(listOf("file", "", "--json", "-n", "0"), projectPath, TIMEOUT_MS)
+            val files = reply.rows.asSequence().map(::rslivePath).filter(::isMentionable).distinct().toList()
+            LoadResult.Success(files)
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: RsliveClient.Failure) {
+            when (error.code) {
+                "RSLIVE_UNAVAILABLE" -> LoadResult.Unavailable
+                "RSLIVE_PREPARING" -> LoadResult.Preparing(error.message.orEmpty())
+                else -> LoadResult.Failed(error.message ?: "rslive 文件清单加载失败。")
+            }
         }
-        val files = result.output.lineSequence()
-            .map { it.trim() }
-            .filter { it.isNotEmpty() }
-            .distinct()
-            .take(MAX_FILES)
-            .toList()
-        return LoadResult.Success(files)
     }
 
     /**
@@ -76,23 +69,28 @@ class FileMentionRepository @Inject constructor(
         /** 成功拉到清单（可能为空）。 */
         data class Success(val files: List<String>) : LoadResult
 
-        /** 容器未就绪或未安装 rg，无法搜索。 */
+        data class Preparing(val message: String) : LoadResult
+
+        /** 当前执行环境尚未就绪。 */
         data object Unavailable : LoadResult
 
-        /** rg 执行出错。 */
+        /** 文件清单查询失败。 */
         data class Failed(val message: String) : LoadResult
     }
 
     private companion object {
-        const val RG_FILES_COMMAND = "rg --files --color never"
-        const val TIMEOUT_MS = 10_000L
-        const val MAX_FILES = 20_000
-
+        const val TIMEOUT_MS = 30_000L
         /** 菜单一次最多展示的匹配条数。 */
         const val MAX_RESULTS = 50
 
-        fun isRgMissing(output: String): Boolean =
-            output.contains("command not found", ignoreCase = true) ||
-                output.contains("rg: not found", ignoreCase = true)
+        val EXCLUDED_DIRECTORIES = setOf("build", "node_modules", "vendor", "dist", "target", "out", "__pycache__")
+        val EXCLUDED_EXTENSIONS = setOf("apk", "aab", "dex", "class", "jar", "so", "o", "a", "zip", "gz", "xz", "7z", "png", "jpg", "jpeg", "webp", "gif", "mp4", "pdf")
+
+        fun isMentionable(path: String): Boolean {
+            val parts = path.split('/')
+            return parts.none { it.startsWith('.') } &&
+                parts.dropLast(1).none { it in EXCLUDED_DIRECTORIES } &&
+                path.substringAfterLast('.', "").lowercase() !in EXCLUDED_EXTENSIONS
+        }
     }
 }

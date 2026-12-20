@@ -35,6 +35,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -119,6 +120,13 @@ data class BrowserTabState(
     val devToolsOpen: Boolean = false
 )
 
+/** 截图结果：image 为 null 表示本次没有可信画面（宁可不出图也不返回旧帧）。 */
+data class BrowserScreenshot(
+    val image: AgentImage?,
+    val pageVisibility: String,
+    val warning: String? = null
+)
+
 data class BrowserState(
     val tabs: List<BrowserTabState> = emptyList(),
     val activeTabId: String = "",
@@ -166,6 +174,8 @@ class BrowserManager @Inject constructor(
         private const val SCREENSHOT_QUALITY = 80
         private const val SCREENSHOT_LOAD_TIMEOUT_MS = 10_000L
         private const val SCREENSHOT_SETTLE_MS = 250L
+        private const val SCREENSHOT_VISUAL_TIMEOUT_MS = 3_000L
+        private const val REPAINT_JS_TIMEOUT_MS = 1_500L
         private const val MAX_CONTENT_CHARS = 100_000
         private const val MAX_BACKBONE_NODES = 600
         private const val DOM_STABLE_QUIET_MS = 500L
@@ -1163,20 +1173,31 @@ class BrowserManager @Inject constructor(
 
     suspend fun evaluateJavaScript(script: String, tabId: String? = null): String? = withContext(Dispatchers.Main) {
         val tab = resolveTab(tabId)
-        val callId = UUID.randomUUID().toString()
-        val deferred = CompletableDeferred<String>()
-        tab.pendingJsCalls[callId] = deferred
 
         // 彻底废除 eval，改用 async IIFE 包装并直接 await。
         // 单表达式自动补 return（支持 Promise 自动展开等待，且不受 CSP unsafe-eval 限制）；
-        // 语句体（顶层含 ; / 换行或以语句关键字开头）原样放入函数体，值由脚本自行 return。
-        val trimmed = script.trim()
-        val body = if (isExpressionScript(trimmed)) {
-            val expr = trimmed.trimEnd().removeSuffix(";").trimEnd()
-            "return ($expr);"
-        } else {
-            trimmed
+        // 语句体末尾若是独立的表达式语句也自动补 return，否则原样放入函数体，值由脚本自行 return。
+        val body = buildScriptBody(script.trim())
+
+        // 后台标签的定时器/Promise 会被 Chromium 节流，首次超时不代表脚本有错，原样重试一次再判失败
+        var lastTimeout: TimeoutCancellationException? = null
+        repeat(2) { attempt ->
+            try {
+                return@withContext evaluateJavaScriptOnce(tab, body)
+            } catch (e: TimeoutCancellationException) {
+                lastTimeout = e
+                if (attempt == 0) {
+                    FileLogger.w(TAG, "evaluate 超时，自动重试一次 (tab=${tab.id})")
+                }
+            }
         }
+        throw lastTimeout ?: IllegalStateException("evaluate 重试后仍无结果")
+    }
+
+    private suspend fun evaluateJavaScriptOnce(tab: TabHolder, body: String): String? {
+        val callId = UUID.randomUUID().toString()
+        val deferred = CompletableDeferred<String>()
+        tab.pendingJsCalls[callId] = deferred
 
         val wrapped = """
             (function(){
@@ -1195,7 +1216,7 @@ class BrowserManager @Inject constructor(
 
         tab.webView.evaluateJavascript(wrapped) { }
         try {
-            withTimeout(EVAL_TIMEOUT_MS) { deferred.await() }
+            return withTimeout(EVAL_TIMEOUT_MS) { deferred.await() }
         } catch (e: Exception) {
             tab.pendingJsCalls.remove(callId)
             throw e
@@ -1767,48 +1788,107 @@ class BrowserManager @Inject constructor(
             """{"from":$before,"to":$after}"""
         }
 
-    suspend fun screenshot(tabId: String? = null): AgentImage? = withContext(Dispatchers.Main) {
+    suspend fun screenshot(tabId: String? = null): BrowserScreenshot = withContext(Dispatchers.Main) {
         val tab = resolveTab(tabId)
         val wv = tab.webView
 
         // 导航进行中 WebView 显示的仍是上一个页面，此时绘制会截到旧画面，先等加载结束
         awaitPageLoaded(tab)
 
-        // 离屏兜底尺寸：若未被系统布局过（w/h <= 0），手动测量布局
-        if (wv.width <= 0 || wv.height <= 0) {
-            val density = appContext.resources.displayMetrics.density
-            val width = (HEADLESS_WIDTH_DP * density).toInt().coerceAtLeast(1)
-            val height = (HEADLESS_HEIGHT_DP * density).toInt().coerceAtLeast(1)
-            wv.measure(
-                View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
-                View.MeasureSpec.makeMeasureSpec(height, View.MeasureSpec.EXACTLY)
-            )
-            wv.layout(0, 0, width, height)
-        }
-        if (wv.width <= 0 || wv.height <= 0) return@withContext null
+        val pageVisibility = readPageVisibility(wv)
+        val hiddenWarning = if (pageVisibility == "hidden") {
+            "页面不可见(document.visibilityState=hidden)，已强制唤醒渲染并重绘；若画面仍与当前 DOM 不符，请先 selectTab/newTab 切到前台标签再截图。"
+        } else null
 
-        // 等待视觉状态就绪（API 23+ 原生机制，保证光栅化合成完毕）
-        waitForVisualState(wv)
+        // 后台标签会被 onPause、甚至从宿主容器摘除，Chromium 不再 layout/paint，display list 停在旧帧。
+        // 绘制前必须重新唤醒渲染管线，并保证整个绘制期间 WebView 处于 VISIBLE。
+        ensureTabReadyForAutomation(tab)
+        val oldVisibility = wv.visibility
+        if (oldVisibility != View.VISIBLE) wv.visibility = View.VISIBLE
 
-        val bitmap = Bitmap.createBitmap(wv.width, wv.height, Bitmap.Config.ARGB_8888)
-        val canvas = Canvas(bitmap)
-
-        // 关键：WebView 处于硬件层时，software Canvas 回读不到 GPU 帧缓冲——离屏未挂载、或挂载到窗口（打开过浏览器面板）都会白屏；
-        // 因此截图期间一律临时切为 LAYER_TYPE_SOFTWARE 遍历 display list 真实绘制到 Bitmap，画完还原。
-        val oldLayerType = wv.layerType
-        wv.setLayerType(View.LAYER_TYPE_SOFTWARE, null)
         try {
-            // 切层会触发一次重绘；等视觉状态与最新内容一致后再绘制，否则会截到切换前的旧帧
-            waitForVisualState(wv)
-            wv.draw(canvas)
-        } finally {
-            wv.setLayerType(oldLayerType, null)
-        }
+            // 离屏兜底尺寸：若未被系统布局过（w/h <= 0），手动测量布局
+            if (wv.width <= 0 || wv.height <= 0) {
+                val density = appContext.resources.displayMetrics.density
+                val width = (HEADLESS_WIDTH_DP * density).toInt().coerceAtLeast(1)
+                val height = (HEADLESS_HEIGHT_DP * density).toInt().coerceAtLeast(1)
+                wv.measure(
+                    View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
+                    View.MeasureSpec.makeMeasureSpec(height, View.MeasureSpec.EXACTLY)
+                )
+                wv.layout(0, 0, width, height)
+            }
+            if (wv.width <= 0 || wv.height <= 0) {
+                return@withContext BrowserScreenshot(null, pageVisibility, "画面未就绪：WebView 尺寸为 0，无法绘制")
+            }
 
-        val baos = ByteArrayOutputStream()
-        bitmap.compress(Bitmap.CompressFormat.JPEG, SCREENSHOT_QUALITY, baos)
-        bitmap.recycle()
-        AgentImage(mimeType = "image/jpeg", base64Data = Base64.encodeToString(baos.toByteArray(), Base64.NO_WRAP))
+            // 读取 offsetHeight 触发同步 reflow，再请求重排与重绘，让 Chromium 生成与当前 DOM 一致的新帧
+            forceRepaint(wv)
+
+            // 等待视觉状态就绪（API 23+ 原生机制，保证光栅化合成完毕）；等不到就不画，避免把旧帧当新图返回
+            if (!waitForVisualState(wv)) {
+                return@withContext BrowserScreenshot(null, pageVisibility, visualNotReadyWarning(pageVisibility))
+            }
+
+            // 关键：WebView 处于硬件层时，software Canvas 回读不到 GPU 帧缓冲——离屏未挂载、或挂载到窗口（打开过浏览器面板）都会白屏；
+            // 因此截图期间一律临时切为 LAYER_TYPE_SOFTWARE 遍历 display list 真实绘制到 Bitmap，画完还原。
+            val oldLayerType = wv.layerType
+            wv.setLayerType(View.LAYER_TYPE_SOFTWARE, null)
+            var bitmap: Bitmap? = null
+            try {
+                // 切层会触发一次重绘；等视觉状态与最新内容一致后再绘制，否则会截到切换前的旧帧
+                if (!waitForVisualState(wv)) {
+                    return@withContext BrowserScreenshot(null, pageVisibility, visualNotReadyWarning(pageVisibility))
+                }
+                // 上面的 reflow/requestLayout 可能已改变实际尺寸，位图按绘制前的真实宽高创建
+                val bmp = Bitmap.createBitmap(wv.width, wv.height, Bitmap.Config.ARGB_8888)
+                bitmap = bmp
+                wv.draw(Canvas(bmp))
+            } finally {
+                wv.setLayerType(oldLayerType, null)
+            }
+
+            val bmp = bitmap ?: return@withContext BrowserScreenshot(null, pageVisibility, visualNotReadyWarning(pageVisibility))
+            val baos = ByteArrayOutputStream()
+            bmp.compress(Bitmap.CompressFormat.JPEG, SCREENSHOT_QUALITY, baos)
+            bmp.recycle()
+            val image = AgentImage(mimeType = "image/jpeg", base64Data = Base64.encodeToString(baos.toByteArray(), Base64.NO_WRAP))
+            BrowserScreenshot(image, pageVisibility, hiddenWarning)
+        } finally {
+            if (wv.visibility != oldVisibility) wv.visibility = oldVisibility
+        }
+    }
+
+    private fun visualNotReadyWarning(pageVisibility: String): String {
+        val base = "画面未就绪：等待 WebView 视觉状态回调超时(${SCREENSHOT_VISUAL_TIMEOUT_MS}ms)，已放弃绘制，不返回可能过期的旧帧。"
+        return if (pageVisibility == "hidden") {
+            base + "该标签当前不可见(hidden)，请先 selectTab 切到前台，或用 newTab 在前台打开同一页面后再截图。"
+        } else {
+            base + "请稍后重试。"
+        }
+    }
+
+    private suspend fun readPageVisibility(wv: WebView): String {
+        return try {
+            withTimeout(REPAINT_JS_TIMEOUT_MS) {
+                unescapeJsString(wv.evaluateJavascriptSync("(function(){return document.visibilityState||'unknown'})()"))
+            }.trim().ifEmpty { "unknown" }
+        } catch (e: TimeoutCancellationException) {
+            "unknown"
+        }
+    }
+
+    /** 强制一次同步 reflow 并请求重绘；后台标签的 JS 可能被节流，这里设短超时，失败仍继续走视觉状态等待。 */
+    private suspend fun forceRepaint(wv: WebView) {
+        try {
+            withTimeout(REPAINT_JS_TIMEOUT_MS) {
+                wv.evaluateJavascriptSync("(function(){return document.body?document.body.offsetHeight:0})()")
+            }
+        } catch (e: TimeoutCancellationException) {
+            FileLogger.w(TAG, "截图前强制 reflow 超时，继续等待视觉状态回调")
+        }
+        wv.requestLayout()
+        wv.invalidate()
     }
 
     /** 页面仍在加载时等待其结束：导航过程中 WebView 呈现的还是上一个页面，直接绘制会截到旧内容。 */
@@ -1821,22 +1901,25 @@ class BrowserManager @Inject constructor(
         }
     }
 
-    private suspend fun waitForVisualState(wv: WebView, timeoutMs: Long = 1_000L) {
+    /** 等到视觉状态回调才返回 true；超时返回 false，由调用方决定放弃绘制，绝不拿旧帧充数。 */
+    private suspend fun waitForVisualState(wv: WebView, timeoutMs: Long = SCREENSHOT_VISUAL_TIMEOUT_MS): Boolean {
         val deferred = CompletableDeferred<Unit>()
         wv.postVisualStateCallback(1L, object : WebView.VisualStateCallback() {
             override fun onComplete(requestId: Long) {
                 deferred.complete(Unit)
             }
         })
-        try {
+        return try {
             withTimeout(timeoutMs) { deferred.await() }
-        } catch (_: Exception) {
-            // 超时兜底，直接继续绘制
+            true
+        } catch (e: TimeoutCancellationException) {
+            FileLogger.w(TAG, "等待视觉状态回调超时(${timeoutMs}ms)")
+            false
         }
     }
 
     suspend fun screenshotIfVisible(tabId: String? = null): AgentImage? =
-        if (isVisible(tabId)) screenshot(tabId) else null
+        if (isVisible(tabId)) screenshot(tabId).image else null
 
     suspend fun getViewportInfo(tabId: String? = null): String = withContext(Dispatchers.Main) {
         val tab = resolveTab(tabId)
@@ -1933,6 +2016,45 @@ class BrowserManager @Inject constructor(
         val deferred = CompletableDeferred<String?>()
         evaluateJavascript(script) { result -> deferred.complete(result) }
         return deferred.await()
+    }
+
+    /**
+     * 生成 async 函数体：单表达式补 return；语句体末尾是独立表达式语句时也补 return，
+     * 否则原样返回。末尾语句含行/块注释时不补，避免把注释包进 return 括号。
+     */
+    private fun buildScriptBody(script: String): String {
+        val s = script.trimEnd().removeSuffix(";").trimEnd()
+        if (s.isEmpty()) return script
+        if (isExpressionScript(s)) return "return ($s);"
+        val tailStart = lastTopLevelStatementStart(s) ?: return script
+        val tailRaw = s.substring(tailStart)
+        val tail = tailRaw.trim()
+        if (tail.isEmpty() || !isExpressionScript(tail)) return script
+        if (tail.contains("//") || tail.contains("/*")) return script
+        val leading = tailRaw.substring(0, tailRaw.length - tailRaw.trimStart().length)
+        return s.substring(0, tailStart) + leading + "return (" + tail + ");"
+    }
+
+    /** 顶层（括号/字符串之外）最后一个 `;` 或换行之后的下标；没有顶层语句分隔时返回 null。 */
+    private fun lastTopLevelStatementStart(script: String): Int? {
+        var depth = 0
+        var quote: Char? = null
+        var start: Int? = null
+        var i = 0
+        while (i < script.length) {
+            val c = script[i]
+            when {
+                quote != null -> {
+                    if (c == '\\') i++ else if (c == quote) quote = null
+                }
+                c == '\'' || c == '"' || c == '`' -> quote = c
+                c == '(' || c == '[' || c == '{' -> depth++
+                c == ')' || c == ']' || c == '}' -> depth--
+                (c == ';' || c == '\n') && depth == 0 -> start = i + 1
+            }
+            i++
+        }
+        return start
     }
 
     /**

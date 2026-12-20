@@ -13,6 +13,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -27,6 +28,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -34,11 +36,14 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
@@ -91,6 +96,7 @@ import com.aicode.feature.onboarding.domain.OnboardingStep
 import com.aicode.feature.onboarding.presentation.onboardingTarget
 import com.aicode.feature.agent.domain.command.SlashCommand
 import com.aicode.feature.agent.domain.command.SlashCommandKind
+import com.aicode.feature.agent.domain.model.AgentExecutionMode
 import com.aicode.feature.agent.domain.model.AgentMode
 import com.aicode.feature.agent.domain.model.GoalStatus
 import com.aicode.feature.agent.presentation.SessionGoalUi
@@ -164,6 +170,10 @@ internal fun ChatInputBar(
     onSelectModel: (String, String) -> Unit,
     currentMode: AgentMode,
     onToggleMode: (AgentMode) -> Unit,
+    executionMode: AgentExecutionMode = AgentExecutionMode.WORKSPACE,
+    onExecutionModeChange: (AgentExecutionMode) -> Unit = {},
+    sandboxAvailable: Boolean = true,
+    onClearSandbox: () -> Unit = {},
     currentGoal: SessionGoalUi? = null,
     onSetGoalPaused: (Boolean) -> Unit = {},
     onClearGoal: () -> Unit = {},
@@ -235,7 +245,7 @@ internal fun ChatInputBar(
             emptyList()
         }
     }
-    LaunchedEffect(mentionQuery) {
+    LaunchedEffect(mentionQuery, fileMentionState is FileMentionState.Idle) {
         if (mentionQuery != null) onFileMentionOpen() else onFileMentionDismiss()
     }
     // 选中文件：把 `@查询词` 替换为 `@相对路径 `，光标移到末尾。
@@ -394,19 +404,27 @@ internal fun ChatInputBar(
                         val mentionHint = when (fileMentionState) {
                             FileMentionState.Idle, FileMentionState.Loading ->
                                 stringResource(R.string.chat_mention_loading)
+                            is FileMentionState.Preparing -> fileMentionState.message
                             FileMentionState.Unavailable ->
                                 stringResource(R.string.chat_mention_unavailable)
                             is FileMentionState.Error ->
-                                stringResource(R.string.chat_mention_error)
+                                stringResource(R.string.chat_mention_error, fileMentionState.message)
                             is FileMentionState.Ready -> null
                         }
                         when {
-                            mentionHint != null -> Text(
-                                mentionHint,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.padding(horizontal = Spacing.md, vertical = Spacing.sm)
-                            )
+                            mentionHint != null -> Column {
+                                Text(
+                                    mentionHint,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(horizontal = Spacing.md, vertical = Spacing.sm)
+                                )
+                                if (fileMentionState is FileMentionState.Error || fileMentionState is FileMentionState.Unavailable) {
+                                    TextButton(onClick = onFileMentionOpen) {
+                                        Text(stringResource(R.string.chat_mention_retry))
+                                    }
+                                }
+                            }
                             mentionFiles.isEmpty() -> Text(
                                 stringResource(R.string.chat_mention_empty),
                                 style = MaterialTheme.typography.bodySmall,
@@ -554,11 +572,15 @@ internal fun ChatInputBar(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .heightIn(min = Spacing.xl * 2)
                         .padding(horizontal = Spacing.xs, vertical = Spacing.xs),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Row(
-                        modifier = Modifier.weight(1f),
+                        modifier = Modifier
+                            .weight(1f)
+                            .heightIn(min = Spacing.xl * 2)
+                            .horizontalScroll(rememberScrollState()),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         val modeColor = when (currentMode) {
@@ -572,9 +594,10 @@ internal fun ChatInputBar(
                             AgentMode.BUILD -> MaterialTheme.semanticColors.onSuccess
                         }
                         Surface(
-                            shape = RoundedCornerShape(16.dp),
+                            shape = RoundedCornerShape(Radius.xl),
                             color = modeColor,
                             modifier = Modifier
+                                .clip(RoundedCornerShape(Radius.xl))
                                 .clickable {
                                     val nextMode = when (currentMode) {
                                         AgentMode.BUILD -> AgentMode.PLAN
@@ -586,16 +609,72 @@ internal fun ChatInputBar(
                         ) {
                             Box(
                                 modifier = Modifier
-                                    .width(46.dp)
-                                    .padding(vertical = 4.dp),
+                                    .widthIn(min = Spacing.xl * 2)
+                                    .heightIn(min = Spacing.xl * 2)
+                                    .padding(horizontal = Spacing.sm, vertical = Spacing.xs),
                                 contentAlignment = Alignment.Center
                             ) {
                                 Text(
                                     text = currentMode.name,
-                                    style = MaterialTheme.typography.labelSmall.copy(
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = modeTextColor,
+                                    maxLines = 1
+                                )
+                            }
+                        }
+                        Spacer(Modifier.width(Spacing.xs))
+
+                        var showExecutionMenu by remember { mutableStateOf(false) }
+                        Box {
+                            val sandboxSelected = executionMode == AgentExecutionMode.SANDBOX
+                            Surface(
+                                shape = RoundedCornerShape(Radius.xl),
+                                color = if (sandboxSelected) MaterialTheme.colorScheme.tertiaryContainer
+                                else MaterialTheme.colorScheme.surfaceVariant,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(Radius.xl))
+                                    .clickable(enabled = sandboxSelected || sandboxAvailable) {
+                                        showExecutionMenu = true
+                                    }
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .widthIn(min = Spacing.xl * 2)
+                                        .heightIn(min = Spacing.xl * 2)
+                                        .padding(horizontal = Spacing.sm, vertical = Spacing.xs),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        text = if (sandboxSelected) "沙箱" else "执行",
+                                        style = MaterialTheme.typography.labelMedium,
                                         fontWeight = FontWeight.Bold,
-                                        color = modeTextColor
+                                        color = if (sandboxSelected) MaterialTheme.colorScheme.onTertiaryContainer
+                                        else MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1
                                     )
+                                }
+                            }
+                            DropdownMenu(
+                                expanded = showExecutionMenu,
+                                onDismissRequest = { showExecutionMenu = false }
+                            ) {
+                                DropdownMenuItem(
+                                    text = { Text("执行") },
+                                    onClick = {
+                                        onExecutionModeChange(AgentExecutionMode.WORKSPACE)
+                                        showExecutionMenu = false
+                                    }
+                                )
+                                DropdownMenuItem(
+                                    text = {
+                                        Text(if (sandboxAvailable) "沙箱" else "沙箱（仅本地 PRoot 可用）")
+                                    },
+                                    enabled = sandboxAvailable,
+                                    onClick = {
+                                        onExecutionModeChange(AgentExecutionMode.SANDBOX)
+                                        showExecutionMenu = false
+                                    }
                                 )
                             }
                         }
@@ -610,7 +689,9 @@ internal fun ChatInputBar(
                             onSelectSuccessInOnboarding = onSelectModelInOnboarding,
                             onSheetDismiss = onModelSheetDismiss,
                             runModelTest = onRunModelTest,
-                            modifier = Modifier.onboardingTarget(OnboardingStep.OPEN_MODEL_PICKER)
+                            modifier = Modifier
+                                .size(Spacing.xl * 2)
+                                .onboardingTarget(OnboardingStep.OPEN_MODEL_PICKER)
                         )
 
                         if (workspaceViewModel != null) {

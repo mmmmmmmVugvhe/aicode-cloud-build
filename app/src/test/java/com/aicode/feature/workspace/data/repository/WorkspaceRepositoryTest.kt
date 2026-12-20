@@ -37,12 +37,14 @@ import io.mockk.mockk
 import java.io.File
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
@@ -203,8 +205,10 @@ class WorkspaceRepositoryTest {
         )
         pluginWorkspaceRegistry.set(adapter.id, listOf(pushed))
 
-        withTimeout(2_000) {
-            repo.current.first { it == pushed }
+        withContext(Dispatchers.Default) {
+            withTimeout(2_000) {
+                repo.current.first { it == pushed }
+            }
         }
         assertEquals(listOf(pushed), repo.workspaces.value)
         assertEquals(pushed, repo.current.value)
@@ -239,8 +243,10 @@ class WorkspaceRepositoryTest {
 
         pluginWorkspaceRegistry.remove(adapter.id, listOf("id-1"))
 
-        withTimeout(2_000) {
-            repo.current.first { it == ws2 }
+        withContext(Dispatchers.Default) {
+            withTimeout(2_000) {
+                repo.current.first { it == ws2 }
+            }
         }
         assertEquals(listOf(ws2), repo.workspaces.value)
         assertEquals(ws2, repo.current.value)

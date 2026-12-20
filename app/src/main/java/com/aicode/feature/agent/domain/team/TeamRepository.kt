@@ -2,6 +2,7 @@ package com.aicode.feature.agent.domain.team
 
 import android.content.Context
 import android.util.AtomicFile
+import com.aicode.core.util.FileLogger
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.io.File
 import java.io.IOException
@@ -46,26 +47,38 @@ class TeamRepository @Inject constructor(
             ids.forEach { id ->
                 val file = File(directory, "$id.json")
                 val backup = File(directory, "$id.json.bak")
-                if (!file.exists() && !backup.exists()) return@forEach
-                if ((file.exists() && (!file.isFile || file.canonicalFile.parentFile != directory.canonicalFile)) ||
-                    (backup.exists() && (!backup.isFile || backup.canonicalFile.parentFile != directory.canonicalFile))) return@forEach
-                val run = try {
-                    AtomicFile(file).openRead().bufferedReader(Charsets.UTF_8).use { reader ->
-                        json.decodeFromString<TeamRun>(reader.readText()).also(TeamTransitions::validate)
+                var run: TeamRun? = null
+                var restoredFromBackup = false
+                listOf(file, backup).forEach { candidate ->
+                    if (!candidate.exists()) return@forEach
+                    if (!candidate.isFile || candidate.canonicalFile.parentFile != directory.canonicalFile) {
+                        FileLogger.w(TAG, "Ignoring invalid team run path: ${candidate.name}")
+                        return@forEach
                     }
-                } catch (_: SerializationException) {
-                    quarantine(file)
-                    return@forEach
-                } catch (_: IllegalArgumentException) {
-                    quarantine(file)
-                    return@forEach
+                    try {
+                        val decoded = candidate.inputStream().bufferedReader(Charsets.UTF_8).use { reader ->
+                            json.decodeFromString<TeamRun>(reader.readText()).also(TeamTransitions::validate)
+                        }
+                        require(decoded.id == id) { "Team run id does not match its file name" }
+                        if (run == null) {
+                            run = decoded
+                            restoredFromBackup = candidate == backup
+                        }
+                    } catch (error: SerializationException) {
+                        FileLogger.w(TAG, "Quarantining unreadable team run ${candidate.name}", error)
+                        quarantine(candidate)
+                    } catch (error: IllegalArgumentException) {
+                        FileLogger.w(TAG, "Quarantining incompatible team run ${candidate.name}", error)
+                        quarantine(candidate)
+                    } catch (error: IOException) {
+                        FileLogger.w(TAG, "Unable to read team run ${candidate.name}; keeping it for the next restart", error)
+                    }
                 }
-                if (run.id != id) {
-                    quarantine(file)
-                    return@forEach
+                val loadedRun = run ?: return@forEach
+                val recovered = TeamTransitions.recover(loadedRun)
+                if (recovered != loadedRun || (restoredFromBackup && !file.exists())) {
+                    writeAtomically(recovered)
                 }
-                val recovered = TeamTransitions.recover(run)
-                if (recovered != run) writeAtomically(recovered)
                 loaded[id] = recovered
             }
             _runs.value = loaded.values.sortedWith(compareByDescending<TeamRun> { it.updatedAt }.thenBy { it.id })
@@ -193,13 +206,22 @@ class TeamRepository @Inject constructor(
 
     private fun quarantine(file: File) {
         val target = File(directory, ".corrupt-${System.currentTimeMillis()}-${UUID.randomUUID()}.json")
-        if (!file.renameTo(target)) throw IOException("Unable to quarantine corrupt team run")
+        val renamed = try {
+            file.renameTo(target)
+        } catch (error: SecurityException) {
+            FileLogger.e(TAG, "Unable to quarantine corrupt team run ${file.name}; other records will still load", error)
+            return
+        }
+        if (!renamed) {
+            FileLogger.e(TAG, "Unable to quarantine corrupt team run ${file.name}; other records will still load")
+        }
     }
 
     private fun sorted(runs: List<TeamRun>): List<TeamRun> =
         runs.sortedWith(compareByDescending<TeamRun> { it.updatedAt }.thenBy { it.id })
 
     private companion object {
+        const val TAG = "TeamRepository"
         val ID_PATTERN = Regex("[A-Za-z0-9_-]{1,128}")
     }
 }

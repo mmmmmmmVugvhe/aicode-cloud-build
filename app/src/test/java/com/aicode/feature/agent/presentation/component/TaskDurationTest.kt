@@ -103,6 +103,13 @@ class TaskDurationTest {
     }
 
     @Test
+    fun format_subseconds_for_tool_duration() {
+        assertEquals("0.0s", formatTaskDuration(0, includeSubSeconds = true))
+        assertEquals("0.7s", formatTaskDuration(700, includeSubSeconds = true))
+        assertEquals("1s", formatTaskDuration(1_000, includeSubSeconds = true))
+    }
+
+    @Test
     fun format_seconds_minutes_hours() {
         assertEquals("1s", formatTaskDuration(200))
         assertEquals("5s", formatTaskDuration(4_600))

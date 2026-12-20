@@ -1,6 +1,13 @@
 package com.aicode.feature.agent.domain.session
 
+import com.aicode.feature.agent.data.local.dao.AgentMessageDao
+import com.aicode.feature.agent.data.local.database.AgentDatabase
 import com.aicode.feature.agent.data.local.entity.AgentMessageEntity
+import com.aicode.feature.agent.presentation.MessageRole
+import io.mockk.coEvery
+import io.mockk.mockk
+import io.mockk.slot
+import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -99,6 +106,27 @@ class MessagePersistenceUseCaseTest {
 
         assertTrue(result.toByteArray(Charsets.UTF_8).size <= MessagePersistenceUseCase.MAX_SNAPSHOT_BYTES)
         assertEquals(0, result.length % 2)
+    }
+
+    @Test
+    fun enqueuePersistsToolDuration() = runTest {
+        val dao = mockk<AgentMessageDao>(relaxed = true)
+        val database = mockk<AgentDatabase>(relaxed = true)
+        val inserted = slot<AgentMessageEntity>()
+        coEvery { dao.insert(capture(inserted)) } returns Unit
+        val useCase = MessagePersistenceUseCase(dao, database)
+
+        useCase.enqueue(
+            sessionId = "session",
+            role = MessageRole.TOOL,
+            content = "done",
+            id = "tool_call",
+            toolCallId = "call",
+            toolName = "Bash",
+            durationMillis = 700
+        ).join()
+
+        assertEquals(700, inserted.captured.durationMillis)
     }
 
     @Test

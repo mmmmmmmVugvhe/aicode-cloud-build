@@ -17,6 +17,24 @@ class TeamRunCompatibilityTest {
 
         assertEquals(ReviewMode.FINAL_ONLY, decoded.reviewMode)
         assertEquals(6, decoded.maxParallel)
+        assertEquals(null, decoded.dispatchMode)
+    }
+
+    @Test fun dispatchModeSnapshotsRoundTripIndependently() {
+        val json = Json { encodeDefaults = false }
+        TeamDispatchMode.entries.forEach { mode ->
+            val run = TeamRun(
+                id = "run-$mode", rootSessionId = "root-$mode", coordinatorSessionId = "coord",
+                goal = "goal", dispatchMode = mode, maxParallel = mode.maxWorkers,
+                createdAt = 1L, updatedAt = 1L
+            )
+            val restored = json.decodeFromString<TeamRun>(
+                json.encodeToString(TeamRun.serializer(), run)
+            )
+            assertEquals(mode, restored.dispatchMode)
+            assertEquals(mode.maxWorkers, restored.maxParallel)
+            assertEquals("root-$mode", restored.rootSessionId)
+        }
     }
 
     @Test fun reviewModeRoundTripsWithoutChangingTheRunContract() {

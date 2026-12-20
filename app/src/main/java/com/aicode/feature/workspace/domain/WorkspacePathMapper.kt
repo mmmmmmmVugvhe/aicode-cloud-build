@@ -120,7 +120,11 @@ class WorkspacePathMapper @Inject constructor(
     }
 
     /** 当前工作区在宿主上的根目录。 */
-    private fun hostRoot(): File = File(workspaceRepository.currentPath())
+    private fun hostRoot(): File {
+        // 团队沙箱：子代理协程安装了 SandboxPathOverride 时，宿主根重定向到沙箱副本
+        SandboxPathOverride.current()?.let { return File(it) }
+        return File(workspaceRepository.currentPath())
+    }
 
     /** [CONTAINER_ROOT] 展开后的绝对路径（`$HOME/workspace`），供路径匹配使用。home 未就绪时回退 `/root`。 */
     private fun resolvedContainerRoot(): String =

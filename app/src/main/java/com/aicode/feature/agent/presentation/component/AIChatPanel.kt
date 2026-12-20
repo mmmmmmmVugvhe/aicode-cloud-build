@@ -27,6 +27,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -34,7 +35,9 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -43,12 +46,14 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import com.aicode.feature.agent.domain.team.TeamStatus
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -74,6 +79,7 @@ import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.unit.Velocity
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
@@ -86,6 +92,7 @@ import com.aicode.core.ui.LocalImageViewer
 import com.aicode.core.ui.readableContentMaxWidth
 import com.aicode.core.ui.rememberImageViewerState
 import com.aicode.core.ui.rememberViewerDecodeSpec
+import com.aicode.feature.agent.domain.team.TeamExecutionPolicy
 import com.aicode.feature.agent.domain.tool.question.UserQuestionAnswer
 import com.aicode.feature.agent.presentation.AgentUIMessage
 import com.aicode.feature.agent.presentation.AgentUIState
@@ -110,6 +117,7 @@ import java.io.File
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
 
@@ -745,11 +753,15 @@ fun AIChatPanel(
 
     val currentSessionId by viewModel.currentSessionId.collectAsStateWithLifecycle()
     val teamRuns by viewModel.teamRuns.collectAsStateWithLifecycle()
+    val teamDispatchMode by viewModel.teamDispatchMode.collectAsStateWithLifecycle()
+    val teamCustomization by viewModel.teamCustomization.collectAsStateWithLifecycle()
+    val teamEnabled by viewModel.teamEnabled.collectAsStateWithLifecycle()
     val teamControlError by viewModel.teamControlError.collectAsStateWithLifecycle()
     val activeExternalSession by viewModel.activeExternalSession.collectAsStateWithLifecycle()
     val currentTeam = remember(teamRuns, currentSessionId, activeExternalSession) {
         if (activeExternalSession == null) findTeamForSession(teamRuns, currentSessionId) else null
     }
+    val displayTeam = currentTeam
     // 工具卡片入场调度：只排本次浏览期间新追加到尾部的 TOOL 消息，逐个错开淡入。
     // 换会话时调度器重建，新会话的存量消息不入场。
     val entryScheduler = remember(currentSessionId) { MessageEntryScheduler() }
@@ -812,6 +824,8 @@ fun AIChatPanel(
     val currentWorkspace = workspaceViewModel?.current?.collectAsStateWithLifecycle()?.value
     val projectRoot = currentWorkspace?.path ?: ""
     val currentMode by viewModel.currentSessionMode.collectAsStateWithLifecycle()
+    val currentExecutionMode by viewModel.currentSessionExecutionMode.collectAsStateWithLifecycle()
+    val sandboxAvailable by viewModel.sandboxAvailable.collectAsStateWithLifecycle()
     val currentGoal by viewModel.currentSessionGoal.collectAsStateWithLifecycle()
     val slashCommands by viewModel.slashCommands.collectAsStateWithLifecycle()
     val fileMentionState by viewModel.fileMentionState.collectAsStateWithLifecycle()
@@ -1529,6 +1543,7 @@ fun AIChatPanel(
                     running = header.running,
                     durationMs = header.endMessageId?.let { taskDurations[it] },
                     expanded = header.expanded,
+                    turnUsage = header.endMessageId?.let { turnUsages[it] },
                     onToggle = {
                         viewModel.setTurnExpanded(header.key, !header.expanded)
                         onToolItemToggled()
@@ -1551,9 +1566,14 @@ fun AIChatPanel(
                 )
             }
             group != null -> {
+                val running = group.any { it.id in runningToolIds || it.isToolRunning(null) }
+                val durationMs = group.mapNotNull { it.durationMillis?.toLong() }
+                    .takeIf { !running && it.size == group.size }
+                    ?.sum()
                 ToolCallGroupHeader(
                     count = group.size,
-                    running = group.any { it.id in runningToolIds || it.isToolRunning(null) },
+                    running = running,
+                    durationMs = durationMs,
                     expanded = item.groupExpanded,
                     onToggle = {
                         viewModel.setToolExpanded(item.key, !item.groupExpanded)
@@ -1868,18 +1888,64 @@ fun AIChatPanel(
                 }
             }
 
-            currentTeam?.let { team ->
-                val teamSessionStates by viewModel.agentStates.collectAsStateWithLifecycle()
+            val showTeamDispatchSelector = activeExternalSession == null && currentSession?.parentId == null
+            if (showTeamDispatchSelector) {
+                // Measure the input before allocating the remaining height to team controls.
+                Column(
+                    modifier = Modifier
+                        .weight(1f, fill = false)
+                        .heightIn(max = LocalConfiguration.current.screenHeightDp.dp * 0.4f)
+                        .verticalScroll(rememberScrollState())
+                ) {
+                    if (showTeamDispatchSelector) {
+                        key(currentSessionId, activeProvider?.id) {
+                            TeamDispatchModeSelector(
+                                mode = teamDispatchMode,
+                                customization = teamCustomization,
+                                availableModels = activeProvider?.models.orEmpty(),
+                                onModeSelected = viewModel::setTeamDispatchMode,
+                                onCustomizationChanged = viewModel::setTeamCustomization,
+                                teamEnabled = teamEnabled,
+                                onTeamEnabledChange = viewModel::setTeamEnabled,
+                                forceCollapse = pendingPermission != null || pendingQuestion != null ||
+                                    planApproval != null || imeVisible,
+                                modifier = Modifier.padding(horizontal = Spacing.lg, vertical = Spacing.xs)
+                            )
+                        }
+                    }
+                }
+            }
+
+            displayTeam?.let { team ->
+                val teamSessionIds = remember(team) {
+                    buildSet {
+                        add(team.coordinatorSessionId)
+                        addAll(team.dispatchedSessionIds)
+                        team.finalReviewSessionId?.let(::add)
+                        team.tasks.forEach { task ->
+                            task.sessionId?.let(::add)
+                            task.reviewSessionId?.let(::add)
+                            task.activeSessionId?.let(::add)
+                        }
+                    }
+                }
+                val runningTeamSessionIds by remember(viewModel, teamSessionIds) {
+                    viewModel.agentStates.map { states ->
+                        teamSessionIds.filterTo(mutableSetOf()) { id ->
+                            states[id] is AgentUIState.Loading || states[id] is AgentUIState.Streaming
+                        }
+                    }.distinctUntilChanged()
+                }.collectAsStateWithLifecycle(initialValue = emptySet())
                 val rootSessions by viewModel.sessions.collectAsStateWithLifecycle()
                 val subSessions by viewModel.subSessionsByParent.collectAsStateWithLifecycle()
                 val teamSessionsById = remember(rootSessions, subSessions) {
                     (rootSessions + subSessions.values.flatten()).associateBy { it.id }
                 }
-                TeamDashboard(
+                TeamDashboardV3(
                     team = team,
                     currentSessionId = currentSessionId,
                     sessionsById = teamSessionsById,
-                    sessionStates = teamSessionStates,
+                    runningSessionIds = runningTeamSessionIds,
                     onOpenSession = viewModel::selectSession,
                     onPause = viewModel::pauseTeam,
                     onResume = viewModel::resumeTeam,
@@ -1889,10 +1955,23 @@ fun AIChatPanel(
                     forceCollapse = pendingPermission != null || pendingQuestion != null ||
                         planApproval != null || imeVisible,
                     onExpandedChange = { teamExpanded = it },
+                    history = teamRuns,
                     modifier = Modifier
                         .padding(horizontal = Spacing.lg)
                         .graphicsLayer { alpha = floatingPanelAlpha }
                 )
+            }
+
+            val backgroundTeam = teamRuns.firstOrNull {
+                it.id != displayTeam?.id && (it.status == TeamStatus.RUNNING || it.status == TeamStatus.PAUSED)
+            }
+            if (backgroundTeam != null) {
+                TextButton(
+                    onClick = { viewModel.selectSession(backgroundTeam.rootSessionId) },
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text("其他会话团队运行中：${backgroundTeam.goal.take(24)}")
+                }
             }
 
             ChatInputBar(
@@ -1913,6 +1992,10 @@ fun AIChatPanel(
                 },
                 currentMode = currentMode,
                 onToggleMode = { viewModel.setSessionMode(it) },
+                executionMode = currentExecutionMode,
+                onExecutionModeChange = { viewModel.setSessionExecutionMode(it) },
+                sandboxAvailable = sandboxAvailable,
+                onClearSandbox = { viewModel.clearSessionSandbox() },
                 currentGoal = currentGoal,
                 onSetGoalPaused = { viewModel.setGoalPaused(it) },
                 onClearGoal = { viewModel.clearGoal() },

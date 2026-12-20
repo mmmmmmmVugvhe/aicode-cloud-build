@@ -5,6 +5,7 @@ import androidx.room.Entity
 import androidx.room.Ignore
 import androidx.room.Index
 import androidx.room.PrimaryKey
+import com.aicode.feature.agent.domain.model.AgentExecutionMode
 import com.aicode.feature.agent.domain.model.AgentMode
 import com.aicode.feature.agent.domain.model.ChatSession
 import com.aicode.feature.agent.domain.model.GoalStatus
@@ -21,6 +22,8 @@ data class ChatSessionEntity(
     val createdAt: Long,
     val updatedAt: Long,
     val workspacePath: String = "",
+    @ColumnInfo(defaultValue = "'WORKSPACE'")
+    val executionMode: String = AgentExecutionMode.WORKSPACE.name,
     val mode: String = AgentMode.BUILD.name,
     /** 进入 PLAN 前的模式（如 AUTO）；退出 PLAN 时恢复，null 视为 BUILD。 */
     val modeBeforePlan: String? = null,
@@ -62,6 +65,8 @@ data class ChatSessionEntity(
         updatedAt = updatedAt,
         workspacePath = workspacePath,
         workspaceRef = workspaceRef,
+        executionMode = runCatching { AgentExecutionMode.valueOf(executionMode) }
+            .getOrDefault(AgentExecutionMode.WORKSPACE),
         mode = runCatching { AgentMode.valueOf(mode) }.getOrDefault(AgentMode.BUILD),
         modeBeforePlan = modeBeforePlan?.let { runCatching { AgentMode.valueOf(it) }.getOrNull() },
         goal = goal,
@@ -90,6 +95,7 @@ data class ChatSessionEntity(
             createdAt = session.createdAt,
             updatedAt = session.updatedAt,
             workspacePath = session.workspacePath,
+            executionMode = session.executionMode.name,
             backendInstanceId = session.workspaceRef?.backendInstanceId,
             workspaceId = session.workspaceRef?.workspaceId,
             mode = session.mode.name,

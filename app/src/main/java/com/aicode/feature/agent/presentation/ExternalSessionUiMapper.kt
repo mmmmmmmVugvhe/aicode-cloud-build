@@ -66,7 +66,8 @@ object ExternalSessionUiMapper {
                 timestamp = timestamp,
                 toolName = tool.name,
                 toolArgs = tool.arguments,
-                isError = tool.isError || tool.status.equals("error", ignoreCase = true)
+                isError = tool.isError || tool.status.equals("error", ignoreCase = true),
+                durationMillis = tool.durationMillis
             )
         }
         return result
@@ -92,7 +93,8 @@ object ExternalSessionUiMapper {
                     out += AgentMessage.ToolResultMessage(
                         id = tool?.id?.ifBlank { msg.id } ?: msg.id,
                         toolName = tool?.name ?: "tool",
-                        result = tool?.result ?: text
+                        result = tool?.result ?: text,
+                        durationMs = tool?.durationMillis ?: 0
                     )
                 }
                 else -> {
@@ -114,7 +116,8 @@ object ExternalSessionUiMapper {
                             out += AgentMessage.ToolResultMessage(
                                 id = t.id.ifBlank { "${msg.id}-tc-$idx" },
                                 toolName = t.name,
-                                result = t.result
+                                result = t.result,
+                                durationMs = t.durationMillis ?: 0
                             )
                         }
                     }

@@ -71,6 +71,10 @@ sealed class AgentEvent {
         val inputTokens: Int = 0,
         val outputTokens: Int = 0,
         val cachedInputTokens: Int = 0,
+        /** 首字延迟（毫秒）：首个文本块到达 - 请求发出。气泡下方估算吐字速率时作分母扣除。 */
+        val ttfbMillis: Int? = null,
+        /** 本次调用总耗时（毫秒）：结束 - 请求发出。吐字速率 = 输出 tokens ÷（总耗时 − 首字延迟）。 */
+        val durationMillis: Int? = null,
         /** Anthropic thinking / redacted_thinking 内容块的原样快照（JSON 数组文本），随 reasoning 落库供后续轮原样回传。 */
         val thinkingBlocksJson: String = "",
         /** 模型直出图片（Gemini 图像模型）落盘后构造的文件卡片，随消息落库供 UI 渲染。 */
@@ -108,7 +112,8 @@ sealed class AgentEvent {
         val argsPreview: String? = null,
         /** 仅 sendFile 等展示型工具：随结果附带的文件卡片元数据，落库供 UI 渲染，不回放进模型上下文。 */
         val attachments: List<com.aicode.feature.agent.presentation.AgentAttachment> = emptyList(),
-        val persisted: kotlinx.coroutines.CompletableDeferred<Unit>? = null
+        val persisted: kotlinx.coroutines.CompletableDeferred<Unit>? = null,
+        val durationMillis: Int? = null
     ) : AgentEvent()
 
     /** 网络请求正在重试（首字节前失败触发自动重试）。仅用于 UI 实时展示，不落库。[error] 为触发重试的错误摘要。 */

@@ -3,6 +3,7 @@ package com.aicode.feature.agent.domain.prompt
 import android.content.Context
 import com.aicode.core.util.FileLogger
 import com.aicode.feature.agent.domain.container.ContainerInstaller
+import com.aicode.feature.agent.domain.memory.Memory
 import com.aicode.feature.agent.domain.memory.MemoryRepository
 import com.aicode.feature.agent.domain.memory.MemoryScope
 import com.aicode.feature.agent.domain.model.AgentContext
@@ -197,8 +198,13 @@ class SystemPromptProvider @Inject constructor(
     }
 
     private inner class EnvironmentSource : PromptSource {
-        override fun build(ctx: AgentContext): String =
-            executionModeHolder.currentBackend().environmentDescription()
+        override fun build(ctx: AgentContext): String {
+            val base = executionModeHolder.currentBackend().environmentDescription()
+            return if (ctx.sandboxRoot != null) {
+                base + "\n当前为沙箱模式：~/workspace 与执行模式共用同一真实工作区，改动会直接写入真实项目。" +
+                    "直接在当前工作区读写，优先用 search/readFile 或精确路径；不要全盘 find/grep，不要 cat 大文件。"
+            } else base
+        }
     }
 
     /** 记忆清单拆分为全局/项目两组纯列表，供 `{{AICODE_MEMORY_GLOBAL}}` / `{{AICODE_MEMORY_PROJECT}}` 变量使用。 */
@@ -218,12 +224,8 @@ class SystemPromptProvider @Inject constructor(
             val memories = try { memoryRepository.listMemories(ctx.projectRoot) } catch (e: Exception) {
                 return MemoryLists(null, null)
             }
-            val global = memories.filter { it.scope == MemoryScope.GLOBAL }
-                .takeIf { it.isNotEmpty() }
-                ?.joinToString("\n") { "- ${it.name}: ${it.description.ifBlank { "无" } }" }
-            val project = memories.filter { it.scope == MemoryScope.PROJECT }
-                .takeIf { it.isNotEmpty() }
-                ?.joinToString("\n") { "- ${it.name}: ${it.description.ifBlank { "无" } }" }
+            val global = renderMemoryList(memories.filter { it.scope == MemoryScope.GLOBAL })
+            val project = renderMemoryList(memories.filter { it.scope == MemoryScope.PROJECT })
             val result = MemoryLists(global, project)
             cachedByKey[key] = result
             trimIfNeeded()
@@ -233,6 +235,35 @@ class SystemPromptProvider @Inject constructor(
         private fun trimIfNeeded() {
             if (cachedByKey.size > SOURCE_CACHE_LIMIT) cachedByKey.clear()
         }
+    }
+
+    /**
+     * 记忆清单拼成系统提示词里的 `- name: description` 列表。
+     *
+     * 总长不超过 [MAX_MEMORY_LIST_CHARS] 时与旧格式一致；超出（项目记忆会累积到几百条）时
+     * 只列最近修改的若干条，整行保留、名字序兜底，末尾注明未列出的条数与 `memory` 工具入口，
+     * 避免每条记忆每轮都随系统提示词重复发送。
+     */
+    private fun renderMemoryList(memories: List<Memory>): String? {
+        if (memories.isEmpty()) return null
+        val lines = memories.map { "- ${it.name}: ${it.description.ifBlank { "无" } }" }
+        val totalChars = lines.sumOf { it.length } + (lines.size - 1)
+        if (totalChars <= MAX_MEMORY_LIST_CHARS) return lines.joinToString("\n")
+
+        val ranked = memories.indices.sortedWith(
+            compareByDescending<Int> { memories[it].file?.lastModified() ?: 0L }
+                .thenBy { memories[it].name }
+        )
+        val kept = java.util.TreeSet<Int>()
+        var used = 0
+        for (index in ranked) {
+            val need = lines[index].length + if (kept.isEmpty()) 0 else 1
+            if (kept.isNotEmpty() && used + need > MAX_MEMORY_LIST_CHARS) break
+            kept.add(index)
+            used += need
+        }
+        val footer = "…（另有 ${memories.size - kept.size} 条记忆未列出；可用 memory 工具 action=list 查看全部）"
+        return (kept.map { lines[it] } + footer).joinToString("\n")
     }
 
     /**
@@ -493,6 +524,8 @@ class SystemPromptProvider @Inject constructor(
         const val SUBAGENT_BASE_FILE = "agent/subagent-base.md"
         const val SUBAGENT_CONTEXT_FILE = "agent/subagent-context.md"
         const val MAX_AGENTS_CHARS = 32_000
+        /** 记忆清单注入系统提示词的字符上限（整行保留，超出后只列最近修改的记忆）。 */
+        const val MAX_MEMORY_LIST_CHARS = 8_000
         /** 会话级缓存 key 数量上限：超过后整体清空，仅防长期累积；正常会话数远小于此。 */
         const val SOURCE_CACHE_LIMIT = 32
         val LEADING_COMMENT = Regex("(?s)^\\s*<!--.*?-->\\s*")

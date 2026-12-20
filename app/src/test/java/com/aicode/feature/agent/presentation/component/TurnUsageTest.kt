@@ -38,12 +38,13 @@ class TurnUsageTest {
         isContextSummary = summary
     )
 
-    private fun tool(id: String, ts: Long) = AgentUIMessage(
+    private fun tool(id: String, ts: Long, durationMs: Int? = null) = AgentUIMessage(
         id = id,
         role = MessageRole.TOOL,
         content = "result",
         timestamp = ts,
-        toolName = "Bash"
+        toolName = "Bash",
+        durationMillis = durationMs
     )
 
     @Test
@@ -110,5 +111,58 @@ class TurnUsageTest {
     fun assistant_without_a_preceding_user_message_has_no_total() {
         val messages = listOf(assistant("a1", 2_000, input = 100))
         assertTrue(computeTurnUsage(messages, lastTurnFinished = true).isEmpty())
+    }
+
+    @Test
+    fun plain_turn_has_one_round_and_no_parallel_tools() {
+        val usage = computeTurnUsage(
+            listOf(user("u1", 1_000), assistant("a1", 2_000, input = 100, cached = 80)),
+            lastTurnFinished = true
+        ).getValue("a1")
+        assertEquals(1, usage.rounds)
+        assertEquals(0, usage.maxParallelTools)
+    }
+
+    @Test
+    fun parallel_tools_count_as_one_round_and_four_concurrent() {
+        // 同一批 4 个工具在 8_000 左右同时开始、10_000 左右同时结束（耗时 2s）
+        val messages = listOf(
+            user("u1", 1_000),
+            tool("t1", 10_000, durationMs = 2_000),
+            tool("t2", 10_001, durationMs = 2_000),
+            tool("t3", 10_002, durationMs = 2_000),
+            tool("t4", 10_003, durationMs = 2_000),
+            assistant("a1", 11_000, input = 1_000, cached = 850)
+        )
+        val usage = computeTurnUsage(messages, lastTurnFinished = true).getValue("a1")
+        assertEquals(2, usage.rounds)
+        assertEquals(4, usage.maxParallelTools)
+    }
+
+    @Test
+    fun sequential_tool_batches_are_separate_rounds() {
+        val messages = listOf(
+            user("u1", 1_000),
+            tool("t1", 10_000, durationMs = 1_000),
+            tool("t2", 15_000, durationMs = 1_000),
+            assistant("a1", 16_000, input = 100)
+        )
+        val usage = computeTurnUsage(messages, lastTurnFinished = true).getValue("a1")
+        assertEquals(3, usage.rounds)
+        assertEquals(1, usage.maxParallelTools)
+    }
+
+    @Test
+    fun legacy_tool_messages_without_duration_fall_back_to_timestamp_window() {
+        val messages = listOf(
+            user("u1", 1_000),
+            tool("t1", 10_000),
+            tool("t2", 10_005),
+            tool("t3", 20_000),
+            assistant("a1", 21_000, input = 100)
+        )
+        val usage = computeTurnUsage(messages, lastTurnFinished = true).getValue("a1")
+        assertEquals(3, usage.rounds)
+        assertEquals(2, usage.maxParallelTools)
     }
 }

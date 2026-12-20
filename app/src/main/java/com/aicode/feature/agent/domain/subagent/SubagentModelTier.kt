@@ -71,6 +71,14 @@ enum class SubagentModelFallback {
  * 纯函数：提供商可用性由调用方以谓词传入，便于单测覆盖各种降级组合。
  */
 object SubagentModelResolver {
+    private val mutatingTools = setOf("writeFile", "editFile", "Bash", "terminal")
+
+    /** 未显式指定档位时，只读定义默认用轻量模型；写入/执行型仍走 standard。 */
+    fun defaultTier(definition: AgentDefinition): SubagentModelTier {
+        val readOnlyWhitelist = definition.allowedTools.isNotEmpty() &&
+            mutatingTools.none { definition.allowsTool(it) }
+        return if (readOnlyWhitelist) SubagentModelTier.LIGHT else SubagentModelTier.STANDARD
+    }
 
     fun resolve(
         requestedTier: SubagentModelTier?,

@@ -268,7 +268,8 @@ class BrowserTool @Inject constructor(
 
             "screenshot" -> {
                 FileLogger.i(TAG, "screenshot (tabId=$tabId)")
-                val image = browserManager.screenshot(tabId)
+                val shot = browserManager.screenshot(tabId)
+                val image = shot.image
                 if (image != null) {
                     val resolvedTabId = tabId ?: browserManager.getActiveTabId()
                     val timestamp = System.currentTimeMillis()
@@ -283,14 +284,19 @@ class BrowserTool @Inject constructor(
                     }
 
                     val viewport = browserManager.getViewportInfo(tabId)
-                    val data = buildData(action, mapOf(
+                    val fields = mutableMapOf(
                         "status" to JsonPrimitive("captured"),
                         "filePath" to JsonPrimitive(savePath),
+                        "pageVisibility" to JsonPrimitive(shot.pageVisibility),
                         "viewport" to (browserManager.parseEvalResult(viewport))
-                    ), tabId = tabId)
+                    )
+                    shot.warning?.let { fields["warning"] = JsonPrimitive(it) }
+                    val data = buildData(action, fields, tabId = tabId)
                     ToolResult.Success(data, images = listOf(image.copy(path = savePath)))
                 } else {
-                    buildError(action, appContext.getString(R.string.tool_browser_screenshot_failed), "SCREENSHOT_FAILED", tabId = tabId)
+                    val message = shot.warning
+                        ?: appContext.getString(R.string.tool_browser_screenshot_failed)
+                    buildError(action, message, "SCREENSHOT_NOT_READY", tabId = tabId)
                 }
             }
 

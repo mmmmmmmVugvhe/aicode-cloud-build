@@ -23,16 +23,22 @@ class PluginWebSecurityTest {
     }
 
     @Test
-    fun contentSecurityPolicyAllowsRemoteHttpsButBlocksObjectsAndEmbedding() {
-        assertTrue(
-            HTML_CONTENT_SECURITY_POLICY.contains(
-                "script-src 'self' appassets.androidplatform.net 'unsafe-inline' 'unsafe-eval' https:"
-            )
+    fun contentSecurityPolicyAllowsAliyunCaptchaScripts() {
+        val directives = HTML_CONTENT_SECURITY_POLICY.split(';')
+            .map { it.trim().split(Regex("\\s+")) }
+        fun sourcesOf(directive: String): Set<String> =
+            directives.single { it.first() == directive }.drop(1).toSet()
+
+        val scriptSources = sourcesOf("script-src")
+        assertEquals(
+            setOf("'self'", "appassets.androidplatform.net", "'unsafe-inline'", "'unsafe-eval'", "https://*.alicdn.com"),
+            scriptSources
         )
-        assertTrue(HTML_CONTENT_SECURITY_POLICY.contains("frame-src 'self' appassets.androidplatform.net https:"))
-        assertTrue(HTML_CONTENT_SECURITY_POLICY.contains("object-src 'none'"))
-        assertTrue(HTML_CONTENT_SECURITY_POLICY.contains("base-uri 'none'"))
-        assertTrue(HTML_CONTENT_SECURITY_POLICY.contains("frame-ancestors 'none'"))
+        assertFalse(scriptSources.contains("https:"))
+        assertEquals(setOf("'none'"), sourcesOf("frame-src"))
+        assertEquals(setOf("'none'"), sourcesOf("object-src"))
+        assertEquals(setOf("'none'"), sourcesOf("base-uri"))
+        assertEquals(setOf("'none'"), sourcesOf("frame-ancestors"))
     }
 
     @Test

@@ -1,7 +1,6 @@
 package com.aicode.feature.agent.domain.tool.explorer
 
 import com.aicode.core.util.FileLogger
-import com.aicode.feature.agent.domain.container.CommandEngine
 import com.aicode.feature.agent.domain.tool.AgentTool
 import com.aicode.feature.agent.domain.tool.ParameterType
 import com.aicode.feature.agent.domain.tool.ToolCapability
@@ -14,84 +13,85 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonPrimitive
 import javax.inject.Inject
 
-/**
- * ripgrep 搜索工具：参数原样传给容器内的 ripgrep；支持 `| head [-n N]` 截断输出，
- * 其余管道命令一律拒绝（见 [buildSearchCommand]），容器未就绪则报错。
- */
 class SearchCodeTool @Inject constructor(
-    private val commandEngine: CommandEngine,
+    private val rsliveClient: RsliveClient,
     private val workspaceRepository: WorkspaceRepository,
     private val pathHomeResolver: PathHomeResolver
 ) : AgentTool() {
-
-    private companion object {
-        const val TAG = "SearchTool"
-        const val SEARCH_TIMEOUT_MS = 30_000L
-    }
-
     override val name = "search"
-    override val description = "使用 ripgrep（rg）搜索文本内容。"
+    override val description =
+        "使用 rslive 常驻内存服务搜索当前源文件。默认按字面量区分大小写；正则使用 --regex，文件过滤使用 -g。只接受末尾 | head [-n N] 限量。服务不可用时返回明确错误。"
     override val permissionPolicy = ToolPermissionPolicy.AUTO_APPROVE
     override val capabilities = setOf(ToolCapability.READ_WORKSPACE)
-
-    override val parameters: Map<String, ToolParameter> = mapOf(
+    override val parameters = mapOf(
         "args" to ToolParameter(
             name = "args",
             type = ParameterType.STRING,
-            description = "ripgrep 参数，如 -n \"fun main\" ~/workspace/app。不填无效。常用：-i -F -e -g --hidden --。支持末尾追加 `| head [-n N]` 截断输出；其它管道命令（grep/sort/wc 等）不支持。",
+            description = "如 -F 'fun main' ~/workspace/app。支持 -i/-s、-F、--regex、-e、-g '*.kt'、-C/-A/-B、--and/--or/--exclude、-l/-c。一次一个路径，默认最多 $SEARCH_DEFAULT_MAX_LINES 行。rslive 按 .rsignore、隐藏项和源文件类型过滤，不读取 .gitignore；不支持 --hidden/--no-ignore。",
             required = true
         )
     )
 
     override suspend fun execute(args: Map<String, JsonElement>): ToolResult {
+        val raw = (args["args"] as? JsonPrimitive)?.contentOrNull?.trim().orEmpty()
+        if (raw.isEmpty()) return ToolResult.Error("缺少必需参数 args（例：-F 'fun main' ~/workspace/app）。", "MISSING_ARGS")
+        val query = try {
+            parseRsliveSearchArgs(raw, pathHomeResolver.home())
+        } catch (error: IllegalArgumentException) {
+            return ToolResult.Error(error.message ?: "搜索参数无效。", "INVALID_ARGS")
+        }
         return try {
-            val rawArgs = args["args"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
-            if (rawArgs.isEmpty()) return ToolResult.Error("缺少必需参数：args", "MISSING_ARGS")
-
-            val tokens = parseShellWords(rawArgs)
-                ?: return ToolResult.Error("args 中存在未闭合的引号", "INVALID_ARGS")
-            if (tokens.isEmpty()) return ToolResult.Error("缺少必需参数：args", "MISSING_ARGS")
-
-            val command = buildSearchCommand(tokens, pathHomeResolver.home())
-                ?: return ToolResult.Error("search 仅支持 | head [-n N] 截断输出，不支持其它管道命令", "INVALID_PIPE")
-
-            val startedAt = System.currentTimeMillis()
-            val result = commandEngine.runCommandSyncIfReady(
-                command = command,
-                projectPath = workspaceRepository.currentPath(),
-                timeoutMs = SEARCH_TIMEOUT_MS
-            ) ?: return ToolResult.Error("容器未就绪，无法执行 rg", "CONTAINER_NOT_READY")
-
-            // 127 = shell 找不到命令；合并 stderr 后通常也能看到 command not found，双保险
-            if (isRgMissing(result.output) || result.exitCode == 127) {
-                return ToolResult.Error("容器内未安装 rg", "RG_MISSING")
+            val started = System.nanoTime()
+            val reply = rsliveClient.query(query.arguments, workspaceRepository.currentPath())
+            val lines = reply.rows.map { row ->
+                val path = rslivePath(row)
+                val line = (row["line"] as? JsonPrimitive)?.intOrNull?.takeIf { it > 0 }
+                    ?: throw RsliveClient.Failure("rslive 返回了无效行号。", "RSLIVE_PROTOCOL_ERROR")
+                val text = (row["text"] as? JsonPrimitive)?.takeIf { it.isString }?.content
+                    ?: throw RsliveClient.Failure("rslive 返回了无效行文本。", "RSLIVE_PROTOCOL_ERROR")
+                SearchLine(path, line, text, (row["context"] as? JsonPrimitive)?.booleanOrNull == true)
+            }.filter { matchesRsliveGlobs(it.path, query.globs) }
+            val matched = lines.count { !it.context }
+            val formatted = when {
+                query.count -> listOf(matched.toString())
+                query.filesOnly -> lines.filterNot { it.context }.map { it.path }.distinct()
+                else -> lines.map { "${it.path}${if (it.context) '-' else ':'}${it.line}:${it.text}" }
             }
-            if (result.exitCode != null && result.exitCode > 1) {
-                return ToolResult.Error(result.output.ifBlank { "rg 执行失败" }, "RG_ERROR")
+            val truncated = formatted.size > query.limit
+            val kept = formatted.take(query.limit)
+            val content = when {
+                kept.isEmpty() -> "无匹配。搜索范围受 rslive 的 .rsignore、隐藏项、源文件类型和大小限制。"
+                truncated -> kept.joinToString("\n") + "\n… 已显示前 ${query.limit} 行，请缩小目录或用 -g 过滤文件。"
+                else -> kept.joinToString("\n")
             }
-
-            val lines = result.output.lineSequence().filter { it.isNotBlank() }.toList()
             ToolResult.Success(JsonObject(mapOf(
-                "content" to JsonPrimitive(result.output),
-                "matches" to JsonPrimitive(lines.size),
-                "truncated" to JsonPrimitive(false),
-                "elapsed_ms" to JsonPrimitive(System.currentTimeMillis() - startedAt),
-                "backend" to JsonPrimitive("rg")
+                "content" to JsonPrimitive(content),
+                "matches" to JsonPrimitive(matched),
+                "returned" to JsonPrimitive(kept.size),
+                "truncated" to JsonPrimitive(truncated),
+                "diagnostics" to JsonPrimitive(reply.diagnostics),
+                "elapsed_ms" to JsonPrimitive((System.nanoTime() - started) / 1_000_000),
+                "backend" to JsonPrimitive("rslive")
             )))
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            FileLogger.e(TAG, "search 异常", e)
-            ToolResult.Error(e.message ?: "搜索失败", "SEARCH_ERROR")
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: RsliveClient.Failure) {
+            val message = error.message.orEmpty()
+            val hint = if (error.code == "RSLIVE_ERROR" || error.code == "RSLIVE_MISSING") {
+                "\n搜索服务当前不可用。不要重复调用 search：改用 readFile（多个文件用 paths 一次读取）或 list；只读任务无法执行终端命令时，直接基于 readFile 内容判断。"
+            } else ""
+            ToolResult.Error(message + hint, error.code)
+        } catch (error: Exception) {
+            FileLogger.e("SearchTool", "rslive 搜索失败", error)
+            ToolResult.Error(error.message ?: "rslive 搜索失败。", "SEARCH_ERROR")
         }
     }
 
-    private fun isRgMissing(output: String): Boolean {
-        return output.contains("command not found", ignoreCase = true) ||
-            output.contains("rg: not found", ignoreCase = true)
-    }
+    private data class SearchLine(val path: String, val line: Int, val text: String, val context: Boolean)
 }

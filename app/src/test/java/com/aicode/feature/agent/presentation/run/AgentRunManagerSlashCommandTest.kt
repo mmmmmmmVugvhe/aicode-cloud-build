@@ -155,6 +155,7 @@ class AgentRunManagerSlashCommandTest {
         runBlocking { slashCommandRegistry.refresh() }
 
         manager = AgentRunManager(
+            teamSandboxManager = mockk(relaxed = true),
             workflowRegistry = workflowRegistry,
             toolRegistry = toolRegistry,
             agentMessageDao = agentMessageDao,

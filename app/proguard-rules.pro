@@ -21,6 +21,7 @@
 -dontwarn okio.**
 -dontwarn org.conscrypt.**
 -dontwarn org.openjsse.**
+-dontwarn io.github.rosemoe.oniguruma.**
 
 # ---- BouncyCastle (bcprov-jdk18on) ----
 # AIEditorApp.registerBouncyCastle() 在启动时注册 BC Provider 供 sshj 做 X25519 密钥交换。
@@ -92,6 +93,13 @@
 # ---- Compose ----
 -dontwarn androidx.compose.**
 
+# ---- Vico 图表 ----
+# R8 8.13.19 会把 BaseCartesianLayer 的 Kotlin 泛型桥接方法
+# updateHorizontalLayerMargins(..., Object) 去虚化成对自身的调用，
+# 渲染 Token 趋势图时 StackOverflowError。整包保留 Vico，禁止 class merging/去虚化。
+-keep class com.patrykandpatrick.vico.** { *; }
+-dontwarn com.patrykandpatrick.vico.**
+
 # ---- Shizuku（UserService 以 adb shell 身份执行命令）----
 # UserService 实现类由 Shizuku 在 shell 进程中按类名反射加载，类名与构造器不可被混淆/裁剪。
 -keep class com.aicode.feature.agent.domain.shizuku.ShizukuShellService { *; }
@@ -129,3 +137,6 @@
 # MacroInfo.macro 保持 null，渲染时 Method.invoke NPE——release 包上所有带 \begin / 自定义宏的
 # 公式空白，debug 不混淆故正常。整包保留类名与方法名，避免再被 interface 去虚化等优化破坏。
 -keep class org.scilab.forge.jlatexmath.** { *; }
+
+# ---- AndroidX Window 的可选系统扩展 API（AAR consumer rules 会保留引用它们的反射守护接口）----
+-dontwarn androidx.window.extensions.**
