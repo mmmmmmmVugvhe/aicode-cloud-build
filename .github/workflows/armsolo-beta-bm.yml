@@ -9,11 +9,11 @@ on:
       version_code:
         description: versionCode
         required: true
-        default: '1404'
+        default: '1405'
       version_name:
         description: versionName
         required: true
-        default: '1.4.04'
+        default: '1.4.05'
       skip_unit_tests:
         description: Skip Android unit tests for BM tooling-only iterations
         required: false
@@ -40,11 +40,11 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 240
     env:
-      VERSION_CODE: ${{ inputs.version_code || '1404' }}
-      VERSION_NAME: ${{ inputs.version_name || '1.4.04' }}
+      VERSION_CODE: ${{ inputs.version_code || '1405' }}
+      VERSION_NAME: ${{ inputs.version_name || '1.4.05' }}
       BUILD_MODE: ${{ inputs.build_mode || 'full' }}
-      AICODE_VERSION_CODE: ${{ inputs.version_code || '1404' }}
-      AICODE_VERSION_NAME: ${{ inputs.version_name || '1.4.04' }}
+      AICODE_VERSION_CODE: ${{ inputs.version_code || '1405' }}
+      AICODE_VERSION_NAME: ${{ inputs.version_name || '1.4.05' }}
       BM_ART_ROOT: 'false'
       BM_ART_TIMEOUT: '3600'
 

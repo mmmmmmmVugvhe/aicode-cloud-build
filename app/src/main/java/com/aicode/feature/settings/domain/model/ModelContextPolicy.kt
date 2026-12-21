@@ -5,15 +5,20 @@ object ModelContextPolicy {
     const val MIN_PRESERVE_RECENT_TOKENS = 2_000
     const val MAX_PRESERVE_RECENT_TOKENS = 128_000
     const val CHARS_PER_TOKEN = 4
+    // 大窗口阈值：超过此可用预算的模型压缩时多保留近期原文（含思考链），
+    // 减少摘要吞掉推理与缓存前缀重置；小窗口维持 1/8 防止保留部分超预算。
+    const val LARGE_WINDOW_TOKENS = 256_000
 
     // 压缩分块预算的保守口径：代码/JSON 等内容的真实 token 密度高于自然语言，
     // 4 字符/token 会低估，改用 3 并叠加 COMPACTION_BUDGET_RATIO，避免摘要请求超上游窗口。
     const val COMPACTION_CHARS_PER_TOKEN = 3
     const val COMPACTION_BUDGET_RATIO = 0.8
 
-    // 压缩时原样保留的最近上下文按窗口大小取（1/8），上下限兜底，避免大窗口只留固定 20K。
-    fun preserveRecentTokens(usableTokens: Int): Int =
-        (usableTokens / 8).coerceIn(MIN_PRESERVE_RECENT_TOKENS, MAX_PRESERVE_RECENT_TOKENS)
+    // 压缩时原样保留的最近上下文按窗口大小取（小窗口 1/8、大窗口 1/6），上下限兜底，避免大窗口只留固定 20K。
+    fun preserveRecentTokens(usableTokens: Int): Int {
+        val divisor = if (usableTokens >= LARGE_WINDOW_TOKENS) 6 else 8
+        return (usableTokens / divisor).coerceIn(MIN_PRESERVE_RECENT_TOKENS, MAX_PRESERVE_RECENT_TOKENS)
+    }
 
     fun estimateTokens(chars: Int, charsPerToken: Int = CHARS_PER_TOKEN): Int =
         chars / charsPerToken + if (chars % charsPerToken == 0) 0 else 1

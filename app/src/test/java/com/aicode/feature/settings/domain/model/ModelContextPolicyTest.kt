@@ -52,6 +52,28 @@ class ModelContextPolicyTest {
         assertEquals(2_000, ModelContextPolicy.preserveRecentTokens(Int.MIN_VALUE))
     }
 
+    // ---------- 大窗口（≥256K）改用 1/6，多保留近期原文（含思考链） ----------
+
+    /** 大窗口阈值以下仍用 1/8。 */
+    @Test
+    fun preserveRecentTokens_belowLargeWindow_usesEighth() {
+        assertEquals(31_999, ModelContextPolicy.preserveRecentTokens(255_999))
+    }
+
+    /** 达到大窗口阈值改用 1/6。 */
+    @Test
+    fun preserveRecentTokens_largeWindow_usesSixth() {
+        assertEquals(42_666, ModelContextPolicy.preserveRecentTokens(256_000))
+        assertEquals(50_000, ModelContextPolicy.preserveRecentTokens(300_000))
+    }
+
+    /** 大窗口 1/6 超过上界时仍 clamp 到 128000。 */
+    @Test
+    fun preserveRecentTokens_largeWindow_clampedToMaximum() {
+        assertEquals(128_000, ModelContextPolicy.preserveRecentTokens(768_000))
+        assertEquals(128_000, ModelContextPolicy.preserveRecentTokens(900_000))
+    }
+
     // ---------- estimateTokens：(chars + 3) / 4 向上取整 ----------
 
     @Test
