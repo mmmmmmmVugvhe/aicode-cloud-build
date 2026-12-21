@@ -169,8 +169,7 @@ class StatefulAgentWorkflow @Inject constructor(
         /** 被策略/系统拒绝（非用户拒绝）的 tool 结果，key = toolCall.id */
         val rejectedToolResults: Map<String, ToolBatchResult> = emptyMap(),
         val executionGuard: AgentExecutionGuard = AgentExecutionGuard(),
-        val roundEfficiencyGuard: RoundEfficiencyGuard = RoundEfficiencyGuard(),
-        val subagentNudgeGuard: SubagentNudgeGuard = SubagentNudgeGuard()
+        val roundEfficiencyGuard: RoundEfficiencyGuard = RoundEfficiencyGuard()
     )
 
     /** 改变状态的动作 (Action) */
@@ -497,22 +496,6 @@ class StatefulAgentWorkflow @Inject constructor(
                 }
                 val guard = state.executionGuard.recordBatch(outcomes)
                 val roundGuard = state.roundEfficiencyGuard.recordBatch(state.batchToolCalls)
-                var subGuard = state.subagentNudgeGuard
-                outcomes.forEach { o ->
-                    if (o.isError) return@forEach
-                    when (o.call.name) {
-                        "readFile" -> (o.call.arguments["path"] as? JsonPrimitive)?.contentOrNull
-                            ?.let { subGuard = subGuard.recordSuccessfulRead(it) }
-                        "task" -> {
-                            val action = (o.call.arguments["action"] as? JsonPrimitive)?.contentOrNull?.trim()?.lowercase() ?: "create"
-                            if (action == "create") subGuard = subGuard.recordSuccessfulTaskCreation()
-                        }
-                        "team" -> {
-                            val action = (o.call.arguments["action"] as? JsonPrimitive)?.contentOrNull?.trim()?.lowercase()
-                            if (action == "start") subGuard = subGuard.recordSuccessfulTeamStart()
-                        }
-                    }
-                }
                 newState = state.copy(
                     messages = state.messages + appendedMessages,
                     batchToolCalls = emptyList(),
@@ -520,8 +503,7 @@ class StatefulAgentWorkflow @Inject constructor(
                     approvedToolCalls = emptyList(),
                     rejectedToolResults = emptyMap(),
                     executionGuard = guard,
-                    roundEfficiencyGuard = roundGuard,
-                    subagentNudgeGuard = subGuard
+                    roundEfficiencyGuard = roundGuard
                 )
                 if (guard.shouldStop) {
                     newState = newState.copy(
@@ -546,14 +528,6 @@ class StatefulAgentWorkflow @Inject constructor(
                         newState = newState.copy(
                             messages = newState.messages + nudge,
                             roundEfficiencyGuard = roundGuard.markNudged()
-                        )
-                        effects.add(AgentSideEffect.PersistUser(nudge))
-                    }
-                    if (subGuard.needsNudge) {
-                        val nudge = AgentMessage.UserMessage(content = subGuard.reminderMessage())
-                        newState = newState.copy(
-                            messages = newState.messages + nudge,
-                            subagentNudgeGuard = subGuard.markReviewed()
                         )
                         effects.add(AgentSideEffect.PersistUser(nudge))
                     }
