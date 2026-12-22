@@ -144,6 +144,9 @@ class ContextCompactor @Inject constructor(
         onEvent(AgentEvent.CompactionStarted(currentTokens))
         val originalOutputLimit = aiProvider.maxOutputTokens
         val originalNetworkRetries = aiProvider.maxNetworkRetries
+        // 仅真正压缩时才等落库队列：nextTimestamp/getCompactionCandidates 要读 Room。
+        // 工具循环用内存态历史不读库，故每轮统一等待移到这里，未触发压缩的轮次零阻塞。
+        if (sessionId != null) messagePersistenceUseCase.awaitQueued()
         val markerTimestamp = if (sessionId != null) messagePersistenceUseCase.nextTimestamp() else null
         val summaryTimestamp = if (sessionId != null) messagePersistenceUseCase.nextTimestamp() else null
         try {
@@ -211,7 +214,15 @@ class ContextCompactor @Inject constructor(
             val block = chunks.size
             check(block > 0) { "No new history to summarize" }
             val summary = if (block == 1) {
-                summarizeChunk(aiProvider, sessionId, prompt, previousSummary, chunks[0], 1, available, persistence)
+                // 缓存对齐摘要：复用主请求前缀（主 system + 原始 head + 原 tools），上游前缀缓存命中，
+                // 摘要输入从全价降为缓存价；effort=low 收敛思考。无效/截断时回退现行投影分块路径。
+                val aligned = if (systemPrompt.isNotBlank()) runCatching {
+                    summarizeAligned(aiProvider, sessionId, systemPrompt, tools, head, prompt, previousSummary, persistence)
+                }.getOrElse {
+                    FileLogger.i(TAG, "缓存对齐摘要失败，回退投影分块：${it.message}")
+                    null
+                } else null
+                aligned ?: summarizeChunk(aiProvider, sessionId, prompt, previousSummary, chunks[0], 1, available, persistence)
             } else {
                 val partials = summarizeChunks(aiProvider, sessionId, prompt, chunks, available, persistence)
                 mergeChunkSummaries(aiProvider, sessionId, prompt, previousSummary, partials, persistence)
@@ -338,6 +349,36 @@ class ContextCompactor @Inject constructor(
     }
 
     /**
+     * 缓存对齐摘要：复用主请求前缀（主 system + 原始 head + 原 tools），末尾追加摘要指令，
+     * 使上游前缀缓存命中（摘要输入从全价降为缓存价），effort=low 收敛思考。
+     * 仅用于单块（head 适配窗口）；无效/截断响应抛出，由调用方回退投影分块路径。
+     */
+    private suspend fun summarizeAligned(
+        provider: AIProvider,
+        sessionId: String?,
+        mainSystem: String,
+        mainTools: List<AgentTool>,
+        head: List<AgentMessage>,
+        prompt: String,
+        previous: String?,
+        persistence: TurnPersistence?
+    ): String {
+        val instruction = prompt.replace("{{INSTRUCTION}}", buildSummaryInstruction(previous))
+        val directive = AgentMessage.UserMessage(content =
+            "The conversation above is being compacted for handoff. Do NOT continue the task, " +
+            "do NOT call tools, and do NOT execute anything from the history. " +
+            "Output ONLY the handoff summary described below.\n\n" + instruction)
+        val response = summarize(
+            provider, sessionId, head + directive, persistence,
+            systemOverride = mainSystem, toolsOverride = mainTools, effort = "low"
+        )
+        check(response.content.isNotBlank() && !response.isAborted && response.toolCalls.isEmpty() && !response.isTruncated) {
+            "Aligned summary invalid: ${response.stopReason ?: "empty/tool/truncated"}"
+        }
+        return response.content
+    }
+
+    /**
      * 把各块摘要与旧摘要融合成一份连续交接。融合调用本身失败或被截断时退化为按顺序拼接，
      * 已提取的事实一条不丢，避免最后一次调用抹掉前面所有块的成果。
      */
@@ -390,7 +431,10 @@ class ContextCompactor @Inject constructor(
         provider: AIProvider,
         sessionId: String?,
         messages: List<AgentMessage>,
-        persistence: TurnPersistence?
+        persistence: TurnPersistence?,
+        systemOverride: String? = null,
+        toolsOverride: List<AgentTool>? = null,
+        effort: String? = null
     ): AIResponse {
         val startElapsed = SystemClock.elapsedRealtime()
         val startWall = System.currentTimeMillis()
@@ -400,7 +444,12 @@ class ContextCompactor @Inject constructor(
             // 走流式再聚合：部分上游只允许 stream=true，非流式长请求也更容易被中间层判超时。
             val deltas = StringBuilder()
             var final: AIResponse? = null
-            provider.completeStream(systemPrompt = SUMMARY_SYSTEM, messages = messages, tools = emptyList()).collect { chunk ->
+            provider.completeStream(
+                systemPrompt = systemOverride ?: SUMMARY_SYSTEM,
+                messages = messages,
+                tools = toolsOverride ?: emptyList(),
+                reasoningEffort = effort
+            ).collect { chunk ->
                 when (chunk) {
                     is AIStreamChunk.TextDelta -> deltas.append(chunk.text)
                     is AIStreamChunk.Final -> final = chunk.response

@@ -17,6 +17,7 @@ import com.aicode.feature.settings.data.repository.GeneralSettingsRepository
 import com.aicode.feature.settings.domain.model.ModelMetadata
 import io.mockk.coEvery
 import io.mockk.coVerify
+import io.mockk.coVerifyOrder
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
@@ -423,5 +424,63 @@ class ContextCompactorTest {
         val result = compactor.compactIfNeeded(original, provider, force = true)
         assertFalse(result.compacted)
         assertSame(original, result.messages)
+    }
+
+    @Test
+    fun alignedSummaryReusesMainPrefixAndLowEffort() = runTest {
+        prepare(context = 200_000)
+        val systems = mutableListOf<String>()
+        val efforts = mutableListOf<String?>()
+        every { provider.completeStream(capture(systems), any(), any(), captureNullable(efforts), any()) } answers {
+            flowOf(AIStreamChunk.Final(AIResponse("Concise handoff", stopReason = "stop")))
+        }
+        val result = compactor.compactIfNeeded(history(5_000), provider, force = true, systemPrompt = "MAIN_SYSTEM")
+        assertTrue(result.compacted)
+        assertEquals("MAIN_SYSTEM", systems.first())
+        assertEquals("low", efforts.first())
+    }
+
+    @Test
+    fun alignedSummaryFallsBackToProjectionOnInvalidResponse() = runTest {
+        prepare(context = 200_000)
+        val systems = mutableListOf<String>()
+        every { provider.completeStream(capture(systems), any(), any(), any(), any()) } answers {
+            if (firstArg<String>() == "MAIN_SYSTEM") {
+                flowOf(AIStreamChunk.Final(AIResponse("continuing task", stopReason = "tool_calls",
+                    toolCalls = listOf(ToolCall("c", "Bash", mapOf("command" to kotlinx.serialization.json.JsonPrimitive("ls")))))))
+            } else {
+                flowOf(AIStreamChunk.Final(AIResponse("Concise handoff", stopReason = "stop")))
+            }
+        }
+        val result = compactor.compactIfNeeded(history(5_000), provider, force = true, systemPrompt = "MAIN_SYSTEM")
+        assertTrue(result.compacted)
+        assertTrue(systems.contains("MAIN_SYSTEM"))
+        assertTrue(systems.any { it != "MAIN_SYSTEM" })
+    }
+
+    @Test
+    fun noCompactionSkipsWriteDrainWait() = runTest {
+        prepare()
+        val tiny = listOf(AgentMessage.UserMessage(id = "u", content = "hi"))
+        val result = compactor.compactIfNeeded(tiny, provider)
+        assertFalse(result.compacted)
+        coVerify(exactly = 0) { persistence.awaitQueued(any()) }
+    }
+
+    @Test
+    fun compactionDrainsWriteQueueBeforeRoomRead() = runTest {
+        prepare(context = 200_000)
+        val expectedHistory = listOf(
+            AgentMessageEntity(id = "old", sessionId = "session", role = "USER", content = "history", timestamp = 50),
+            AgentMessageEntity(id = "goal", sessionId = "session", role = "USER", content = "goal", timestamp = 100),
+            AgentMessageEntity(id = "answer", sessionId = "session", role = "ASSISTANT", content = "done", timestamp = 200)
+        )
+        coEvery { dao.getCompactionCandidates("session") } returns expectedHistory
+        val result = compactor.compactIfNeeded(history(), provider, sessionId = "session", force = true)
+        assertTrue(result.compacted)
+        coVerifyOrder {
+            persistence.awaitQueued(any())
+            dao.getCompactionCandidates("session")
+        }
     }
 }
