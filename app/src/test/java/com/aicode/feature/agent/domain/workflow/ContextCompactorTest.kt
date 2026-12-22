@@ -424,4 +424,36 @@ class ContextCompactorTest {
         assertFalse(result.compacted)
         assertSame(original, result.messages)
     }
+
+    @Test
+    fun alignedSummaryReusesMainPrefixAndLowEffort() = runTest {
+        prepare(context = 200_000)
+        val systems = mutableListOf<String>()
+        val efforts = mutableListOf<String?>()
+        every { provider.completeStream(capture(systems), any(), any(), capture(efforts), any()) } answers {
+            flowOf(AIStreamChunk.Final(AIResponse("Concise handoff", stopReason = "stop")))
+        }
+        val result = compactor.compactIfNeeded(history(5_000), provider, force = true, systemPrompt = "MAIN_SYSTEM")
+        assertTrue(result.compacted)
+        assertEquals("MAIN_SYSTEM", systems.first())
+        assertEquals("low", efforts.first())
+    }
+
+    @Test
+    fun alignedSummaryFallsBackToProjectionOnInvalidResponse() = runTest {
+        prepare(context = 200_000)
+        val systems = mutableListOf<String>()
+        every { provider.completeStream(capture(systems), any(), any(), any(), any()) } answers {
+            if (firstArg<String>() == "MAIN_SYSTEM") {
+                flowOf(AIStreamChunk.Final(AIResponse("continuing task", stopReason = "tool_calls",
+                    toolCalls = listOf(ToolCall("c", "Bash", mapOf("command" to kotlinx.serialization.json.JsonPrimitive("ls")))))))
+            } else {
+                flowOf(AIStreamChunk.Final(AIResponse("Concise handoff", stopReason = "stop")))
+            }
+        }
+        val result = compactor.compactIfNeeded(history(5_000), provider, force = true, systemPrompt = "MAIN_SYSTEM")
+        assertTrue(result.compacted)
+        assertTrue(systems.contains("MAIN_SYSTEM"))
+        assertTrue(systems.contains(ContextCompactor.SUMMARY_SYSTEM))
+    }
 }
