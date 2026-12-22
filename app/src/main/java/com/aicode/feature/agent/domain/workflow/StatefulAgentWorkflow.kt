@@ -871,8 +871,6 @@ class StatefulAgentWorkflow @Inject constructor(
         var didCompact = false
 
         if (!didCompactionAttemptFail) {
-            // 压缩要读 Room 历史；工具循环已不逐条等待落库，在这里统一等一次队列。
-            messagePersistenceUseCase.awaitQueued()
             val estimate = kotlinx.coroutines.withContext(Dispatchers.Default) {
                 ContextTokenEstimator.estimate(systemPrompt, currentState.messages, tools)
             }
