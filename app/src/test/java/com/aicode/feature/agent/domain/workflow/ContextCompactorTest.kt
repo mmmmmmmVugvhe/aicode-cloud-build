@@ -459,6 +459,63 @@ class ContextCompactorTest {
     }
 
     @Test
+    fun multiBlockSummariesUseLowEffort() = runTest {
+        prepare()
+        val efforts = java.util.Collections.synchronizedList(mutableListOf<String?>())
+        every { provider.completeStream(any(), any(), any(), captureNullable(efforts), any()) } answers {
+            flowOf(AIStreamChunk.Final(AIResponse("Concise handoff", stopReason = "stop")))
+        }
+        val result = compactor.compactIfNeeded(history(), provider, force = true)
+        assertTrue(result.compacted)
+        assertTrue(efforts.size > 2)
+        assertTrue(efforts.all { it == "low" })
+    }
+
+    @Test
+    fun alignedCancellationPropagatesInsteadOfFallingBack() = runTest {
+        prepare(context = 200_000)
+        every { provider.completeStream(any(), any(), any(), any(), any()) } answers {
+            if (firstArg<String>() == "MAIN_SYSTEM") throw CancellationException("cancelled")
+            flowOf(AIStreamChunk.Final(AIResponse("Concise handoff", stopReason = "stop")))
+        }
+        try {
+            compactor.compactIfNeeded(history(5_000), provider, force = true, systemPrompt = "MAIN_SYSTEM")
+            fail("Cancellation must propagate")
+        } catch (_: CancellationException) {
+        }
+    }
+
+    @Test
+    fun alreadyCompactedHistorySkipsSilently() = runTest {
+        prepare()
+        val original = listOf(
+            AgentMessage.UserMessage(id = "marker", content = com.aicode.feature.agent.domain.model.CONTEXT_COMPACTION_MARKER),
+            AgentMessage.AssistantMessage(id = "summary", content = "handoff summary"),
+            AgentMessage.UserMessage(id = "recent", content = "汉".repeat(3_000))
+        )
+        val events = mutableListOf<AgentEvent>()
+        val result = compactor.compactIfNeeded(original, provider, currentInputTokens = 99_999, onEvent = { events.add(it) })
+        assertFalse(result.compacted)
+        assertTrue(events.none { it is AgentEvent.CompactionFailed })
+        verify(exactly = 0) { provider.completeStream(any(), any(), any(), any(), any()) }
+    }
+
+    @Test
+    fun oversizedBlockSummariesSkipMergeCall() = runTest {
+        prepare()
+        val calls = java.util.concurrent.atomic.AtomicInteger()
+        every { provider.completeStream(any(), any(), any(), any(), any()) } answers {
+            calls.incrementAndGet()
+            flowOf(AIStreamChunk.Final(AIResponse("汉".repeat(5_000), stopReason = "stop")))
+        }
+        val result = compactor.compactIfNeeded(history(), provider, force = true)
+        assertTrue(result.compacted)
+        assertEquals(2, calls.get())
+        val summary = result.messages.filterIsInstance<AgentMessage.AssistantMessage>().first().content
+        assertTrue(summary.contains("[历史块 1]"))
+    }
+
+    @Test
     fun noCompactionSkipsWriteDrainWait() = runTest {
         prepare()
         val tiny = listOf(AgentMessage.UserMessage(id = "u", content = "hi"))

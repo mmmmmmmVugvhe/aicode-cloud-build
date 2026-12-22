@@ -140,6 +140,12 @@ class ContextCompactor @Inject constructor(
                 return unchanged
             }
         }
+        // 上一次压缩已把可压缩内容全部收进摘要（只剩摘要对 + 保留尾）时估算仍可能高于触发线：
+        // 这时再压只会以「No new history to summarize」失败并把错误消息写进对话，直接跳过。
+        if (splitIndex > 0 && removeCompactionPairs(messages.take(splitIndex)).isEmpty()) {
+            FileLogger.i(TAG, "没有新的可压缩历史，跳过压缩")
+            return unchanged
+        }
 
         onEvent(AgentEvent.CompactionStarted(currentTokens))
         val originalOutputLimit = aiProvider.maxOutputTokens
@@ -170,7 +176,7 @@ class ContextCompactor @Inject constructor(
             val head = messages.take(splitIndex)
             val tail = messages.drop(splitIndex)
             val material = removeCompactionPairs(head)
-            check(material.isNotEmpty()) { "No new history to summarize" }
+            if (material.isEmpty()) return unchanged
             // 保留部分本身就放不进预算时，摘要再短也无济于事：先于摘要调用失败，省掉整串白跑的请求。
             val retainedTokens = ContextTokenEstimator.estimate(systemPrompt, tail, tools)
             check(retainedTokens < inputBudget) {
@@ -216,10 +222,12 @@ class ContextCompactor @Inject constructor(
             val summary = if (block == 1) {
                 // 缓存对齐摘要：复用主请求前缀（主 system + 原始 head + 原 tools），上游前缀缓存命中，
                 // 摘要输入从全价降为缓存价；effort=low 收敛思考。无效/截断时回退现行投影分块路径。
-                val aligned = if (systemPrompt.isNotBlank()) runCatching {
+                val aligned = if (systemPrompt.isNotBlank()) try {
                     summarizeAligned(aiProvider, sessionId, systemPrompt, tools, head, prompt, previousSummary, persistence)
-                }.getOrElse {
-                    FileLogger.i(TAG, "缓存对齐摘要失败，回退投影分块：${it.message}")
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    FileLogger.i(TAG, "缓存对齐摘要失败，回退投影分块：${e.message}")
                     null
                 } else null
                 aligned ?: summarizeChunk(aiProvider, sessionId, prompt, previousSummary, chunks[0], 1, available, persistence)
@@ -325,7 +333,7 @@ class ContextCompactor @Inject constructor(
     ): String {
         val instruction = prompt.replace("{{INSTRUCTION}}", buildSummaryInstruction(previous))
         val request = listOf(AgentMessage.UserMessage(content = instruction + "\n\n<history-material block=\"$block\">\n" + chunk + "\n</history-material>"))
-        val response = summarize(provider, sessionId, request, persistence)
+        val response = summarize(provider, sessionId, request, persistence, effort = "low")
         check(response.content.isNotBlank() && !response.isAborted && response.toolCalls.isEmpty()) {
             "Incomplete summary response: ${response.stopReason ?: "empty or tool response"}"
         }
@@ -402,10 +410,16 @@ class ContextCompactor @Inject constructor(
                 append("[历史块 ").append(index + 1).append("]\n").append(part.trim()).append("\n\n")
             }
         }.trim()
+        val partialTokens = partials.sumOf { CompactionText.tokens(it) }
+        val outputLimit = provider.maxOutputTokens ?: 0
+        if (outputLimit > 0 && partialTokens > outputLimit) {
+            FileLogger.i(TAG, "各块摘要合计 $partialTokens tokens 超过单次输出上限 $outputLimit，直接按顺序拼接")
+            return fallback
+        }
         val instruction = prompt.replace("{{INSTRUCTION}}", buildMergeInstruction(previous))
         val request = listOf(AgentMessage.UserMessage(content = instruction + "\n\n" + body))
         val response = try {
-            summarize(provider, sessionId, request, persistence)
+            summarize(provider, sessionId, request, persistence, effort = "low")
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
