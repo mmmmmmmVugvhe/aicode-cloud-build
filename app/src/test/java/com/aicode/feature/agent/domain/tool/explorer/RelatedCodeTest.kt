@@ -11,6 +11,7 @@ import io.mockk.mockk
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import org.junit.Assert.assertEquals
@@ -104,6 +105,43 @@ class RelatedCodeTest {
         assertEquals(listOf("definition", "call"), related.find("modelToolResultText", ".").map { it.kind })
         assertEquals(listOf(33), related.definitions("modelToolResultText", ".").map { it.line })
         coVerify(exactly = 5) { client.query(any(), project) }
+    }
+
+    @Test
+    fun nestedTestCallReportedAsFuncDoesNotDisplaceTheRealDefinition() = runTest {
+        val test = row("ReadFlow1411_164848Test.kt", 4, "    check(probe1411Compute(1).isNotEmpty())")
+        val function = row("ReadFlow1411_164848.kt", 3, "internal fun probe1411Compute(value: Int): String = probe1411Format(value)")
+        val entry = row("Entry.kt", 2, "fun main() = println(probe1411Compute(2))")
+        val defRows = listOf(test, function).map { JsonObject(it + ("kind" to JsonPrimitive("func"))) }
+        replies(definitions = defRows, matches = listOf(entry, test, function))
+
+        val definition = RelatedHit("~/workspace/ReadFlow1411_164848.kt", 3, "definition")
+        assertEquals(listOf(
+            definition,
+            RelatedHit("~/workspace/Entry.kt", 2, "call"),
+            RelatedHit("~/workspace/ReadFlow1411_164848Test.kt", 4, "test")
+        ), related.find("probe1411Compute", "."))
+        assertEquals(listOf(definition), related.definitions("probe1411Compute", "."))
+        coVerify(exactly = 3) { client.query(any(), project) }
+    }
+
+    @Test
+    fun checksKotlinDeclarationNamesButKeepsGenericExtensionsAndNonKotlinDefinitions() = runTest {
+        val nested = row("Build.kts", 1, "publish(resolve(1))")
+        val caller = row("Main.kt", 2, "fun run() = resolve(2)")
+        val extension = row("HelpersTest.kt", 3, "private fun <T : Any> List<T>?.resolve() = firstOrNull()")
+        replies(definitions = listOf(nested, caller), matches = listOf(extension))
+        assertEquals(listOf("definition", "call", "call"), related.find("resolve", ".").map { it.kind })
+        assertTrue(related.definitions("resolve", ".").isEmpty())
+
+        replies(definitions = listOf(
+            row("Helpers.kt", 4, "internal fun <T> resolve(value: T) = value"),
+            row("Legacy.java", 5, "public String resolve(int value) {")
+        ))
+        assertEquals(listOf(
+            RelatedHit("~/workspace/Helpers.kt", 4, "definition"),
+            RelatedHit("~/workspace/Legacy.java", 5, "definition")
+        ), related.definitions("resolve", "."))
     }
 
     @Test

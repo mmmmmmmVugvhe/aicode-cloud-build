@@ -29,7 +29,7 @@ on:
           - incremental
 
 permissions:
-  contents: read
+  contents: write
 
 concurrency:
   group: bm-armsolo-beta-${{ github.ref }}
@@ -37,6 +37,7 @@ concurrency:
 
 jobs:
   build:
+    if: github.event.repository.private && github.ref == 'refs/heads/build/1.4.12-read-search' && github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     timeout-minutes: 240
     env:
@@ -53,6 +54,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           fetch-depth: 0
+          persist-credentials: false
 
       - name: Validate inputs
         shell: bash
@@ -60,7 +62,8 @@ jobs:
           set -euo pipefail
           [[ "$VERSION_CODE" =~ ^[1-9][0-9]*$ ]]
           [[ "$VERSION_NAME" =~ ^[0-9]+\.[0-9]+\.[0-9]+([-.][A-Za-z0-9.]+)?$ ]]
-          [[ "$BUILD_MODE" == full || "$BUILD_MODE" == incremental ]]
+          [[ "$BUILD_MODE" == full && "$VERSION_CODE" == 1412 && "$VERSION_NAME" == 1.4.12 && '${{ inputs.skip_unit_tests }}' == false ]]
+          echo '7582411e3c8a5a4da299c1f751cfd1e439c5500e4d2ebb1513c219797138c207  app/src/_armAssets/container/arm/rslive.bin' | sha256sum -c -
           python3 - <<'PY'
           import json
           from pathlib import Path
@@ -231,30 +234,27 @@ jobs:
           gzip -c build/bm-source/armsoloBeta/release/mapping.txt > dist/mapping.txt.gz
           (cd dist && sha256sum *.apk > SHA256SUMS)
 
-      - name: Upload test reports
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: bm-armsolo-beta-tests-${{ env.VERSION_NAME }}-${{ github.run_id }}
-          path: |
-            app/build/test-results/testArmsoloDebugUnitTest/
-            app/build/reports/tests/testArmsoloDebugUnitTest/
-          if-no-files-found: ignore
+      - name: Transfer independent JUnit reports to private draft
+        if: always() && !cancelled()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          reports=app/build/test-results/testArmsoloDebugUnitTest
+          if [[ ! -d "$reports" ]]; then echo 'No JUnit reports'; exit 1; fi
+          archive="junit-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT.zip"
+          python3 -m zipfile -c "$archive" "$reports"/TEST-*.xml
+          sha256sum "$archive"
+          gh api "repos/$GITHUB_REPOSITORY/releases/497648896" | jq -e '.draft and .tag_name == "draft-bm-1412-read-search" and .target_commitish == "build/1.4.12-read-search"'
+          gh release upload draft-bm-1412-read-search "$archive" --repo "$GITHUB_REPOSITORY"
 
-      - name: Upload BM failure reports
-        if: failure()
-        uses: actions/upload-artifact@v4
-        with:
-          name: bm-armsolo-beta-failure-${{ env.VERSION_NAME }}-${{ github.run_id }}
-          path: |
-            build/bm-source/armsoloBeta/*.json
-            build/bm-source/armsoloBeta/release.failures/
-            build/bm-source/armsoloBeta/release/*.json
-          if-no-files-found: ignore
-
-      - name: Upload BM Beta APK artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: bm-armsolo-beta-${{ env.VERSION_NAME }}-${{ github.run_id }}
-          path: dist/
-          if-no-files-found: error
+      - name: Transfer verified BM Beta package to private draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          archive="bm-beta-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT.zip"
+          python3 -m zipfile -c "$archive" dist/*
+          sha256sum "$archive"
+          gh api "repos/$GITHUB_REPOSITORY/releases/497648896" | jq -e '.draft and .tag_name == "draft-bm-1412-read-search" and .target_commitish == "build/1.4.12-read-search"'
+          gh release upload draft-bm-1412-read-search "$archive" --repo "$GITHUB_REPOSITORY"

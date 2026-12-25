@@ -111,11 +111,13 @@ class LinuxContainerEngine @Inject constructor(
     /** 当前在途的初始化 job（受 [initMutex] 保护），完成后置 null。 */
     private var initJob: Job? = null
 
-    private data class RsliveSession(
-        val namespace: String,
-        val process: Process,
-        val ready: CompletableDeferred<Unit>
-    )
+    internal class RsliveSession(val namespace: String, val process: Process) {
+        val ready = CompletableDeferred<Unit>()
+
+        // 请求可能先超时，进程随后才退出。必须先让同工作区读到这次启动失败，再由异常分支清理。
+        fun shouldAwait(requested: String): Boolean = namespace == requested &&
+            (!ready.isCompleted || ready.isCancelled || process.isAlive)
+    }
 
     private val rsliveMutex = Mutex()
     private var rsliveSession: RsliveSession? = null
@@ -125,7 +127,7 @@ class LinuxContainerEngine @Inject constructor(
         val profile = currentProfile
         val namespace = rsliveNamespace(profile, projectPath)
         val session = rsliveMutex.withLock {
-            rsliveSession?.takeIf { it.namespace == namespace && it.process.isAlive } ?: run {
+            rsliveSession?.takeIf { it.shouldAwait(namespace) } ?: run {
                 rsliveSession?.process?.let { previous ->
                     previous.destroy()
                     if (!previous.waitFor(1, java.util.concurrent.TimeUnit.SECONDS)) previous.destroyForcibly()
@@ -138,7 +140,7 @@ class LinuxContainerEngine @Inject constructor(
                 val builder = buildProcessBuilder(invocation)
                 builder.redirectErrorStream(true)
                 builder.redirectInput(STDIN_FROM_DEV_NULL)
-                val created = RsliveSession(namespace, builder.start(), CompletableDeferred())
+                val created = RsliveSession(namespace, builder.start())
                 rsliveSession = created
                 initScope.launch {
                     var diagnostic = ""

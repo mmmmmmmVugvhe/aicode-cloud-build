@@ -53,7 +53,6 @@ class RelatedCode @Inject constructor(
 
         val word = Regex("""(?<![\p{L}\p{M}\p{N}_$])${Regex.escape(symbol)}(?![\p{L}\p{M}\p{N}_$])""")
         val call = Regex("""${word.pattern}\s*\(""")
-        val declaration = Regex("""^\s*(?:[\w@.]+\s+){0,8}(?:class|interface|object|typealias|fun|val|var)\s+${word.pattern}""")
         fun hit(row: JsonObject, definition: Boolean): RelatedHit? {
             if ((row["context"] as? JsonPrimitive)?.booleanOrNull == true) return null
             val path = rslivePath(row)
@@ -64,9 +63,9 @@ class RelatedCode @Inject constructor(
             val text = (row["text"] as? JsonPrimitive)?.takeIf { it.isString }?.content
                 ?: throw RsliveClient.Failure("rslive 返回了无效行文本。", "RSLIVE_PROTOCOL_ERROR")
             if (!word.containsMatchIn(text)) return null
-            // rslive 的 def 会漏掉带注入构造器的类，也会把 ?: 后的调用判成定义。
+            // 旧版或远端 def 可能把嵌套调用当定义，也可能漏掉注入构造器；两路结果都核对声明名。
             val declared = if (path.endsWith(".kt") || path.endsWith(".kts")) {
-                declaration.containsMatchIn(text) || (definition && !text.trimStart().startsWith("?:"))
+                kotlinDeclaration.find(text)?.groupValues?.get(1) == symbol
             } else definition
             if (definitionsOnly && !declared) return null
             val kind = when {
@@ -115,6 +114,13 @@ class RelatedCode @Inject constructor(
         const val MAX_DEPENDENCY_HITS = 2
         const val MATCH_SCAN_LIMIT = 60
         val identifier = Regex("""[\p{L}_][\p{L}\p{M}\p{Nd}_]{0,127}""")
+        val kotlinDeclaration = Regex(
+            """^\s*(?:(?:\w+|@[\w.]+(?:\([^()]*\))?)\s+){0,8}""" +
+                """(?:class|interface|object|typealias|fun|val|var)\s+""" +
+                """(?:<[^(){}=;]+>\s*)?""" +
+                """(?:[\p{L}\p{M}\p{N}_`.]+(?:<[^(){}=;]+>)?\??\s*\.\s*)?""" +
+                """`?(${identifier.pattern})`?"""
+        )
         val component = Regex("""[\p{L}\p{M}\p{N}_.@+ -]+""")
         val testPath = Regex("""(?:^|/)(?:[Tt]ests?|androidTest|commonTest|__tests__|specs?)/|(?:^|/)test_|(?:Tests?|Spec|[._-](?:tests?|spec))\.""")
         val priority = listOf("definition", "call", "test", "reference")
