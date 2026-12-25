@@ -1540,6 +1540,89 @@ class LiveSearchContract(unittest.TestCase):
             self.assert_process(process, expected)
 
 
+class PeerCredentialContract(unittest.TestCase):
+    """PRoot -0 下 geteuid/stat 被改写为 0，而跨 PRoot 客户端 SO_PEERCRED 是真实 UID。"""
+
+    def test_real_peer_uid_accepted_when_euid_and_exe_owner_are_faked(self):
+        compiler = os.environ.get("CC", "gcc")
+        if not shutil.which(compiler):
+            self.skipTest(f"C 编译器 {compiler} 不可用，跳过动态鉴权探针")
+        with tempfile.TemporaryDirectory(prefix="peer-auth-") as tmp:
+            work = Path(tmp)
+            (work / "src").mkdir()
+            (work / "src" / "a.c").write_text("int peer_auth_symbol(void) { return 1; }\n", encoding="utf-8")
+            shim_c = work / "fakeeuid.c"
+            shim_c.write_text(
+                "#define _GNU_SOURCE\n"
+                "#include <sys/socket.h>\n"
+                "#include <sys/stat.h>\n"
+                "#include <fcntl.h>\n"
+                "#include <unistd.h>\n"
+                "#include <stdio.h>\n"
+                "#include <string.h>\n"
+                "#include <stdlib.h>\n"
+                "#include <sys/syscall.h>\n"
+                "static unsigned int real_uid(void) {\n"
+                "    FILE *f = fopen(\"/proc/self/status\", \"r\");\n"
+                "    char line[256]; unsigned int uid = 0;\n"
+                "    if (!f) return uid;\n"
+                "    while (fgets(line, sizeof line, f)) {\n"
+                "        if (!strncmp(line, \"Uid:\", 4)) { sscanf(line + 4, \"%u\", &uid); break; }\n"
+                "    }\n"
+                "    fclose(f); return uid;\n"
+                "}\n"
+                "uid_t geteuid(void) { return getenv(\"RS_TEST_FAKE_ROOT\") ? (uid_t)0 : (uid_t)syscall(SYS_geteuid); }\n"
+                "int stat(const char *path, struct stat *st) {\n"
+                "    int rc = (int)syscall(SYS_newfstatat, AT_FDCWD, path, st, 0);\n"
+                "    if (rc == 0 && getenv(\"RS_TEST_FAKE_ROOT\")) st->st_uid = 0;\n"
+                "    return rc;\n"
+                "}\n"
+                "int getsockopt(int fd, int level, int optname, void *optval, socklen_t *optlen) {\n"
+                "    int rc = (int)syscall(SYS_getsockopt, fd, level, optname, optval, optlen);\n"
+                "    if (rc == 0 && level == SOL_SOCKET && optname == SO_PEERCRED && getenv(\"RS_TEST_FAKE_ROOT\"))\n"
+                "        ((struct ucred *)optval)->uid = real_uid();\n"
+                "    return rc;\n"
+                "}\n",
+                encoding="utf-8",
+            )
+            dyn = work / "rslive-dyn"
+            shim = work / "fakeeuid.so"
+            source = Path(__file__).resolve().with_name("rslive.c")
+            subprocess.run([compiler, "-O2", "-pthread", str(source), "-o", str(dyn)], check=True)
+            subprocess.run([compiler, "-shared", "-fPIC", str(shim_c), "-o", str(shim)], check=True)
+            root = work / "root"
+            root.mkdir()
+            (root / "a.c").write_text("int peer_auth_symbol(void) { return 1; }\n", encoding="utf-8")
+            env = dict(os.environ, RS_ROOT=str(root), RS_NAMESPACE=f"peer-auth-{os.getpid()}")
+            env.pop("LD_PRELOAD", None)
+            server_env = dict(env, LD_PRELOAD=str(shim), RS_TEST_FAKE_ROOT="1")
+            process = subprocess.Popen([str(dyn), "serve"], env=server_env, cwd=str(root),
+                                       stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+            try:
+                deadline = time.monotonic() + 20
+                last = None
+                while time.monotonic() < deadline and process.poll() is None:
+                    last = subprocess.run([str(dyn), "status"], env=env, cwd=str(root),
+                                          capture_output=True, text=True, timeout=5)
+                    if last.returncode == 0:
+                        break
+                    time.sleep(0.05)
+                self.assertIsNotNone(last)
+                self.assertEqual(last.returncode, 0, f"跨 PRoot 客户端 status 失败: {last.stdout} {last.stderr}")
+                found = subprocess.run([str(dyn), "find", "peer_auth_symbol"], env=env, cwd=str(root),
+                                       capture_output=True, text=True, timeout=10)
+                self.assertEqual(found.returncode, 0, found.stderr)
+                self.assertIn("a.c:1:", found.stdout)
+            finally:
+                if process.poll() is None:
+                    subprocess.run([str(dyn), "stop"], env=env, cwd=str(root), capture_output=True, timeout=5)
+                    try:
+                        process.communicate(timeout=5)
+                    except subprocess.TimeoutExpired:
+                        process.kill()
+                        process.communicate(timeout=3)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("rslive", metavar="RSLIVE", help="已构建的 rslive 二进制路径")
@@ -1579,6 +1662,7 @@ def main():
                 "warm": warm, "chunks": chunks,
             })
             suite.addTest(contract("check_budget_fallback"))
+        suite.addTests(unittest.defaultTestLoader.loadTestsFromTestCase(PeerCredentialContract))
         result = unittest.TextTestRunner(verbosity=2).run(suite)
         preserve_failure = (
             not result.wasSuccessful() and os.environ.get("RSLIVE_TEST_KEEP_FAILURES") == "1"

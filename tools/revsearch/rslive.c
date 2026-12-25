@@ -25,7 +25,7 @@
 #include <unistd.h>
 #include "rstokens.h"
 
-#define VERSION "8.1-memory"
+#define VERSION "8.1.1-memory"
 #define NGRAM 2048u
 #define GBYTES (NGRAM / 8)
 #define MAX_FILE (256u * 1024u * 1024u)
@@ -38,6 +38,7 @@ static int ifd = -1, listenfd = -1, failures, read_errors, watch_failures;
 static uint64_t generation, updates;
 static double started, cold_seconds;
 static int startup_fd = -1;
+static uid_t kernel_uid = (uid_t)-1;
 
 typedef struct {
     dev_t device;
@@ -988,11 +989,28 @@ static int socket_address(struct sockaddr_un *a) {
     return (int)(offsetof(struct sockaddr_un, sun_path) + 1 + strlen(a->sun_path + 1));
 }
 static void on_signal(int sig) { (void)sig; stopping = 1; }
+static uid_t read_kernel_uid(void) {
+    FILE *stream = fopen("/proc/self/status", "r");
+    char line[256];
+    uid_t value = (uid_t)-1;
+    if (!stream) return value;
+    while (fgets(line, sizeof line, stream)) {
+        if (!strncmp(line, "Uid:", 4)) {
+            unsigned long parsed;
+            if (sscanf(line + 4, "%lu", &parsed) == 1) value = (uid_t)parsed;
+            break;
+        }
+    }
+    fclose(stream);
+    return value;
+}
 static void handle(int fd) {
     struct ucred peer; socklen_t peerlen = sizeof peer;
     struct stat executable;
+    // PRoot -0 rewrites geteuid()/stat() to 0 for peers outside its own tracee tree SO_PEERCRED keeps the real UID.
     if (getsockopt(fd, SOL_SOCKET, SO_PEERCRED, &peer, &peerlen) ||
-        (peer.uid != geteuid() && (stat("/proc/self/exe", &executable) || peer.uid != executable.st_uid))) return;
+        (peer.uid != geteuid() && peer.uid != kernel_uid &&
+         (stat("/proc/self/exe", &executable) || peer.uid != executable.st_uid))) return;
     uint32_t sz;
     if (io_all(fd, &sz, 4, 0)) return;
     size_t n = ntohl(sz);
@@ -1026,6 +1044,7 @@ static void handle(int fd) {
     free(output); free(error); free(packet);
 }
 static int serve(void) {
+    kernel_uid = read_kernel_uid();
     struct sockaddr_un a; int len = socket_address(&a);
     listenfd = socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
     if (listenfd < 0 || bind(listenfd, (struct sockaddr *)&a, (socklen_t)len) || listen(listenfd, 16)) {

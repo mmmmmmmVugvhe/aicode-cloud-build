@@ -37,6 +37,56 @@ jobs:
           grep -x 'OK' regression.txt
           git rev-parse HEAD > source-commit.txt
           sha256sum rslive.c rstokens.h test_rslive.py rslive.bin > SHA256SUMS
+      - name: Verify cross-UID socket clients are rejected on the real kernel
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -B - <<'PY'
+          import os, socket, subprocess, time
+          from pathlib import Path
+          root = Path('/tmp/revsearch-cross-uid')
+          root.mkdir(exist_ok=True)
+          (root / 'probe.c').write_text('int cross_uid_probe(void) { return 1; }\n')
+          env = dict(os.environ, RS_ROOT=str(root), RS_NAMESPACE='cross-uid-negative-check')
+          server = subprocess.Popen(['./rslive.bin', 'serve'], env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+          client_code = r'''
+          import socket, struct, sys
+          name = None
+          for line in open('/proc/net/unix'):
+              if '@revsearch.' in line:
+                  name = line.split()[-1][1:]
+          assert name, 'abstract socket not found'
+          s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+          s.settimeout(5)
+          s.connect('\0' + name)
+          try:
+              s.sendall(struct.pack('!I', 7) + b'status\0')
+              data = s.recv(64)
+          except ConnectionResetError:
+              data = b''
+          print('foreign kernel uid', __import__('os').getuid(), 'received bytes:', len(data))
+          sys.exit(0 if len(data) == 0 else 1)
+          '''
+          Path('/tmp/cross_uid_client.py').write_text(client_code)
+          try:
+              deadline = time.monotonic() + 60
+              while time.monotonic() < deadline:
+                  if server.poll() is not None:
+                      raise SystemExit(f'server exited early rc={server.returncode}')
+                  probe = subprocess.run(['./rslive.bin', 'status'], env=env, capture_output=True, text=True)
+                  if probe.returncode == 0:
+                      break
+                  time.sleep(0.1)
+              else:
+                  raise SystemExit('server not ready')
+              out = subprocess.run(['sudo', '-n', '-u', 'nobody', 'python3', '-B', '/tmp/cross_uid_client.py'], capture_output=True, text=True)
+              print(out.stdout.strip(), out.stderr.strip())
+              assert out.returncode == 0, out.stderr
+          finally:
+              subprocess.run(['./rslive.bin', 'stop'], env=env, capture_output=True, timeout=10)
+              server.wait(timeout=10)
+              Path('/tmp/cross_uid_client.py').unlink(missing_ok=True)
+          PY
       - name: Transfer verified ARM64 engine to private draft
         env:
           GH_TOKEN: ${{ github.token }}
