@@ -131,10 +131,12 @@ class ContextCompactor @Inject constructor(
         var splitIndex = CompactionText.selectTailStartIndex(messages, inputBudget)
         if (force && splitIndex <= 0) splitIndex = messages.lastIndex
         splitIndex = CompactionText.adjustSplitIndex(messages, splitIndex)
+        val initialSplit = splitIndex
+        val retained = if (splitIndex > 0) restoreReadResults(messages.drop(splitIndex)) else emptyList()
         // 固定开销（系统提示词 + 工具定义）加上必须原样保留的最近上下文就已经压不到触发线以下时，
         // 压缩只会白花一轮摘要调用，下一次请求又立刻重新触发；窗口小的模型最容易遇到。已经超出预算时仍要试。
         if (!force && currentTokens < inputBudget && splitIndex > 0) {
-            val retainedTokens = ContextTokenEstimator.estimate(systemPrompt, messages.drop(splitIndex), tools)
+            val retainedTokens = ContextTokenEstimator.estimate(systemPrompt, retained, tools)
             if (retainedTokens >= threshold) {
                 FileLogger.i(TAG, "保留部分已达 $retainedTokens tokens（触发线 $threshold），压缩无法降到触发线以下，跳过")
                 return unchanged
@@ -174,7 +176,7 @@ class ContextCompactor @Inject constructor(
             }
             check(splitIndex > 0) { "No compressible history before the retained tool unit" }
             val head = messages.take(splitIndex)
-            val tail = messages.drop(splitIndex)
+            val tail = if (splitIndex == initialSplit) retained else restoreReadResults(messages.drop(splitIndex))
             val material = removeCompactionPairs(head)
             if (material.isEmpty()) return unchanged
             // 保留部分本身就放不进预算时，摘要再短也无济于事：先于摘要调用失败，省掉整串白跑的请求。
@@ -248,7 +250,7 @@ class ContextCompactor @Inject constructor(
             val compacted = listOf(
                 AgentMessage.UserMessage(id = markerId, content = CONTEXT_COMPACTION_MARKER),
                 AgentMessage.AssistantMessage(id = summaryId, content = summaryWithIndex)
-            ) + restoreReadResults(tail)
+            ) + tail
             val compactedTokens = ContextTokenEstimator.estimate(systemPrompt, compacted, tools)
             // 摘要由模型生成，长度不受控：短历史里摘要可能比被替换的原消息更长，压缩没有收益。
             // 这不是失败，只是不该落库，静默保留原历史。

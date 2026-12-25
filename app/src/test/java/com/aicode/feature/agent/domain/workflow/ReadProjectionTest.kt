@@ -79,6 +79,17 @@ class ReadProjectionTest {
     }
 
     @Test
+    fun compactedTailKeepsOnlyOneCopyOfRepeatedSource() {
+        val raw = result(row(1, "a".repeat(32_000)))
+        val ref = requireNotNull(ReadProjection(listOf(message(raw))).project(raw))
+        val tail = restoreReadResults(List(5) { message(raw, ref) }).filterIsInstance<AgentMessage.ToolResultMessage>()
+        assertEquals(5, tail.size)
+        assertNull(tail.first().modelResult)
+        assertTrue(tail.drop(1).all { it.modelResult == ref && it.result == raw })
+        assertTrue(tail.sumOf { ContextTokenEstimator.estimate(it) } < 32_000)
+    }
+
+    @Test
     fun referenceAloneCannotHideLinesAfterHistoryChanges() {
         val source = message(result(row(2, line)))
         val next = result(row(1, line, line))

@@ -19,11 +19,15 @@ internal fun readBudget(input: Int, used: Int, assistant: AgentMessage?, calls: 
     return (remaining.coerceAtLeast(0) / calls.size).coerceAtMost(MAX_READ_CHARS.toLong()).toInt()
 }
 
-// 压缩可能只留下引用方；用持久化原文恢复后再估算 token，不能留下悬空引用。
-internal fun restoreReadResults(messages: List<AgentMessage>): List<AgentMessage> = messages.map { message ->
-    if (message is AgentMessage.ToolResultMessage && message.toolName == "readFile" && message.modelResult != null) {
-        message.copy(modelResult = null)
-    } else message
+// 压缩可能丢掉引用的来源；只从保留的原始结果按时间顺序重建可见片段。
+internal fun restoreReadResults(messages: List<AgentMessage>): List<AgentMessage> {
+    val reads = ReadProjection(emptyList())
+    return messages.map { message ->
+        if (message is AgentMessage.ToolResultMessage && message.toolName == "readFile") {
+            val shown = reads.project(message.result)
+            if (shown == message.modelResult) message else message.copy(modelResult = shown)
+        } else message
+    }
 }
 
 internal class ReadProjection(private val history: List<AgentMessage>) {

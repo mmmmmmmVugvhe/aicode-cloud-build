@@ -93,6 +93,16 @@ class RelatedCodeTest {
     }
 
     @Test
+    fun sameFileCallerOutranksReferencesInOtherFiles() = runTest {
+        replies(definitions = listOf(row("a.kt", 1, "fun go()")),
+            matches = listOf(row("a.kt", 500, "go()")) + (1..12).map { row("b$it.kt", 2, "::go") })
+        val hits = related.find("go", ".")
+        assertEquals(10, hits.size)
+        assertEquals(listOf("definition", "call"), hits.take(2).map { it.kind })
+        assertEquals(500, hits[1].line)
+    }
+
+    @Test
     fun favorsDifferentFilesAndReservesRoomForTests() = runTest {
         val calls = (1..15).map { row("a.kt", it, "go()") } + (1..12).map { row("b$it.kt", 1, "go()") }
         replies(matches = calls + row("RunnerTest.kt", 12, "go()"))

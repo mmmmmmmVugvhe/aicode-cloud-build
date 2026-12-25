@@ -4,6 +4,7 @@ import com.aicode.feature.workspace.domain.FileAccessProvider
 import com.aicode.feature.workspace.domain.FileEntry
 import com.aicode.feature.workspace.domain.FileReadTooLargeException
 import com.aicode.feature.workspace.domain.readBytesBounded
+import com.aicode.feature.workspace.domain.scanTextWithFingerprint
 import com.aicode.feature.workspace.domain.sha256Fingerprint
 import java.io.File
 import java.io.FileOutputStream
@@ -26,6 +27,10 @@ class TestFileAccessProvider : FileAccessProvider {
         if (!file.exists()) throw NoSuchFileException(file)
         return file.readText()
     }
+
+    override fun scanText(
+        path: String, prefixBytes: Int, accept: (ByteArray) -> Boolean, onLine: (String) -> Unit
+    ): String? = File(path).inputStream().scanTextWithFingerprint(Charsets.UTF_8, true, prefixBytes, accept, onLine)
 
     override fun readLines(path: String): Sequence<String> {
         val file = File(path)

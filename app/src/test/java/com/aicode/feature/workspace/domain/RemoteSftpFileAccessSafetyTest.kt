@@ -147,7 +147,7 @@ class RemoteSftpFileAccessSafetyTest {
         val bytes = "中文\r\n\nend\r".toByteArray() + byteArrayOf(-1)
         val remote = mockFile(bytes, chunk = 2)
         val lines = mutableListOf<String>()
-        val fingerprint = access.scanText("file") { lines += it }
+        val fingerprint = access.scanText("file", 5, { it.contentEquals(bytes.copyOf(5)) }) { lines += it }
         assertEquals(listOf("中文", "", "end", "\uFFFD"), lines)
         assertEquals(sha256Fingerprint(bytes), fingerprint)
         verify(exactly = 1) { sftp.open("/root/workspace/file") }
@@ -189,9 +189,11 @@ class RemoteSftpFileAccessSafetyTest {
     }
 
     @Test
-    fun readPrefix_handlesShortReadsAndNeverRequestsPastLimitOnLargeFiles() {
+    fun scanText_rejectedPrefixStopsAfterShortReadsOnLargeFiles() {
         val remote = mockFile(byteArrayOf(0, -1, 2, 3, 4), size = 256L * 1024 * 1024, chunk = 2)
-        assertArrayEquals(byteArrayOf(0, -1, 2), access.readPrefix("file", 3))
+        var prefix: ByteArray? = null
+        assertNull(access.scanText("file", 3, { prefix = it; false }) { error("binary") })
+        assertArrayEquals(byteArrayOf(0, -1, 2), prefix)
         verify(exactly = 1) { remote.read(0L, any(), 0, 3) }
         verify(exactly = 1) { remote.read(2L, any(), 0, 1) }
         verify(exactly = 2) { remote.read(any(), any(), any(), any()) }
@@ -200,11 +202,13 @@ class RemoteSftpFileAccessSafetyTest {
     }
 
     @Test
-    fun readPrefix_returnsShortFileAtEofAndZeroLimitSkipsIo() {
+    fun scanText_probeFailureClosesHandleWithoutDiscardingChannel() {
         val bytes = byteArrayOf(0, -1, 2)
         val remote = mockFile(bytes)
-        assertArrayEquals(ByteArray(0), access.readPrefix("file", 0))
-        assertArrayEquals(bytes, access.readPrefix("file", 32))
+        assertThrows(IllegalStateException::class.java) {
+            access.scanText("file", 32, { assertArrayEquals(bytes, it); error("stop") }) {}
+        }
+        coVerify(exactly = 0) { connection.invalidateSftpChannel(any()) }
         verify(exactly = 1) { remote.close() }
         coVerify(exactly = 1) { connection.acquireSftp() }
         coVerify(exactly = 1) { lease.release() }

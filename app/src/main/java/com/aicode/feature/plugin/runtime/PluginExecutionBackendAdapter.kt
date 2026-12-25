@@ -24,6 +24,7 @@ import com.aicode.feature.workspace.domain.FileEntry
 import com.aicode.feature.workspace.domain.FileReadTooLargeException
 import com.aicode.feature.workspace.domain.model.Workspace
 import com.aicode.feature.workspace.domain.model.WorkspaceType
+import com.aicode.feature.workspace.domain.scanTextWithFingerprint
 import com.aicode.feature.workspace.domain.sha256Fingerprint
 import java.io.File
 import java.io.IOException
@@ -517,32 +518,24 @@ class PluginExecutionBackendAdapter(
         }
 
         override fun readLines(path: String): Sequence<String> = sequence {
-            val temporary = File.createTempFile("aicode_plugin_lines_", ".tmp").apply { deleteOnExit() }
+            val temporary = copyToLocal(path)
             try {
-                runBlocking(Dispatchers.IO) {
-                    runtimeManager.openBinaryStream(
-                        pluginId = definition.pluginId,
-                        version = definition.pluginVersion,
-                        runtime = definition.runtime,
-                        handler = fsHandler(),
-                        args = buildJsonObject {
-                            put("backendId", id)
-                            put("op", "readStream")
-                            put("path", path)
-                        },
-                        method = BACKEND_INVOKE_METHOD
-                    ).collect { chunk ->
-                        if (chunk.payload.isNotEmpty()) temporary.appendBytes(chunk.payload)
-                    }
-                }
-                temporary.bufferedReader().use { reader ->
-                    while (true) {
-                        val line = reader.readLine() ?: break
-                        yield(line)
-                    }
-                }
+                yieldAll(com.aicode.core.util.boundedLines { temporary.bufferedReader() })
             } finally {
                 runCatching { temporary.delete() }
+            }
+        }
+
+        override fun scanText(
+            path: String, prefixBytes: Int, accept: (ByteArray) -> Boolean, onLine: (String) -> Unit
+        ): String? {
+            val snapshot = copyToLocal(path)
+            try {
+                return snapshot.inputStream().scanTextWithFingerprint(
+                    Charsets.UTF_8, snapshot.length() <= MAX_FINGERPRINT_BYTES, prefixBytes, accept, onLine
+                )
+            } finally {
+                runCatching { snapshot.delete() }
             }
         }
 

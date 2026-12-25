@@ -17,7 +17,10 @@ internal const val MAX_READ_CHARS = 40_000
 internal class ReadBudgetExceeded(message: String) : IllegalStateException(message)
 private const val MAX_LINES = 2000
 
-internal data class ReadRange(val path: String, val first: Int, val last: Int, val hits: List<RelatedHit> = emptyList()) {
+internal data class ReadRange(
+    val path: String, val first: Int, val last: Int, val hits: List<RelatedHit> = emptyList(),
+    val overlapsPrevious: Boolean = false
+) {
     init {
         require(path.isNotBlank() && '\u0000' !in path) { "文件路径不能为空或含 NUL。" }
         require(first > 0 && last >= first) { "行号必须从 1 开始，且 end_line 不小于 start_line。" }
@@ -32,7 +35,7 @@ private fun Map<String, JsonElement>.line(key: String): Int? = get(key)?.let {
     (it as? JsonPrimitive)?.takeUnless { p -> p.isString }?.intOrNull ?: throw IllegalArgumentException("$key 必须是整数行号。")
 }
 
-internal class ReadPlan(args: Map<String, JsonElement>) {
+internal class ReadPlan(args: Map<String, JsonElement>, private val primaryPath: (String) -> String) {
     val symbol = args.text("symbol")
     val scope = args.text("scope") ?: "."
     val batch = symbol != null || "ranges" in args || "paths" in args
@@ -94,9 +97,10 @@ internal class ReadPlan(args: Map<String, JsonElement>) {
         }
     }
 
-    fun merged(ranges: List<ReadRange> = requests): List<ReadRange> = ranges.groupBy { it.path }.values.flatMap { group ->
+    fun merged(ranges: List<ReadRange> = requests): List<ReadRange> = ranges.groupBy { primaryPath(it.path) }.flatMap { (path, group) ->
         val merged = mutableListOf<ReadRange>()
-        for (range in group.sortedBy { it.first }) {
+        for (request in group.sortedBy { it.first }) {
+            val range = if (path == request.path) request else request.copy(path = path)
             val prev = merged.lastOrNull()
             if (prev == null || range.first > prev.last) {
                 merged += range
@@ -104,10 +108,10 @@ internal class ReadPlan(args: Map<String, JsonElement>) {
             }
             val last = maxOf(prev.last, range.last)
             val hits = prev.hits + range.hits
-            if (range.first > prev.first && last - prev.first >= MAX_LINES) {
-                // 长窗口不能吞掉后一个明确指定的起点。按新起点切开，避免重叠计费。
+            if (range.first > prev.first) {
+                // 先按原始起点切分，扫描后再拼接；否则前段的超长行会挡住后段。
                 merged[merged.lastIndex] = prev.copy(last = range.first - 1, hits = hits.filter { it.line < range.first })
-                merged += range.copy(last = last, hits = hits.filter { it.line >= range.first })
+                merged += range.copy(last = last, hits = hits.filter { it.line >= range.first }, overlapsPrevious = true)
             } else {
                 merged[merged.lastIndex] = prev.copy(last = last, hits = hits)
             }
@@ -127,7 +131,8 @@ internal class ReadPlan(args: Map<String, JsonElement>) {
             for (name in names) {
                 if (result.size + parts.size >= MAX_READ_PARTS) break
                 val hit = related.definitions(name, scope).firstOrNull() ?: continue
-                if (parts.any { it.range.path == hit.path }) {
+                val primary = primaryPath(hit.path)
+                if (parts.any { it.range.path == primary }) {
                     notes += "$name 定义候选 ${hit.path}:${hit.line}"
                     continue
                 }
@@ -197,7 +202,7 @@ internal class ReadPlan(args: Map<String, JsonElement>) {
     }
 }
 
-internal class ReadPart(val range: ReadRange) {
+internal class ReadPart(var range: ReadRange) {
     var fixed: JsonObject? = null
     var version: String? = null
     var total = 0
@@ -205,6 +210,20 @@ internal class ReadPart(val range: ReadRange) {
     val costs = mutableListOf<Int>()
     private var chars = 0
     private var longLine = false
+
+    fun joinOverlap(next: ReadPart, allowance: Int): Boolean {
+        if (!next.range.overlapsPrevious || range.path != next.range.path || fixed != null || next.fixed != null ||
+            range.last != next.range.first - 1 || next.range.last - range.first >= MAX_LINES ||
+            lines.size != range.last - range.first + 1 || next.lines.isEmpty() || chars + next.chars + 2 > allowance) return false
+        range = range.copy(last = next.range.last, hits = range.hits + next.range.hits)
+        lines.addAll(next.lines)
+        val start = costs.size
+        costs.addAll(next.costs)
+        costs[start] += 2
+        chars += next.chars + 2
+        longLine = next.longLine
+        return true
+    }
 
     fun accept(line: String) {
         if (longLine || lines.size >= MAX_LINES || chars >= MAX_READ_CHARS) return

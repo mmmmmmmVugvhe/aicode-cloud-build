@@ -74,11 +74,13 @@ class LocalFileAccess @Inject constructor(
         return boundedLines { file.bufferedReader() }
     }
 
-    override fun scanText(path: String, onLine: (String) -> Unit): String? {
+    override fun scanText(
+        path: String, prefixBytes: Int, accept: (ByteArray) -> Boolean, onLine: (String) -> Unit
+    ): String? {
         val file = resolve(path)
         if (!file.exists()) throw NoSuchFileException(file)
         val regular = file.isFile
-        return file.inputStream().scanTextWithFingerprint(Charsets.UTF_8, regular, onLine)
+        return file.inputStream().scanTextWithFingerprint(Charsets.UTF_8, regular, prefixBytes, accept, onLine)
     }
 
     override fun writeFile(path: String, content: String, overwrite: Boolean, encoding: Charset) {
@@ -143,14 +145,6 @@ class LocalFileAccess @Inject constructor(
         if (!file.exists()) throw NoSuchFileException(file)
         if (file.length() > maxBytes) throw FileReadTooLargeException(maxBytes)
         return file.inputStream().use { it.readBytesBounded(maxBytes) }
-    }
-
-    override fun readPrefix(path: String, limit: Int): ByteArray {
-        require(limit >= 0)
-        if (limit == 0) return ByteArray(0)
-        val file = resolve(path)
-        if (!file.exists()) throw NoSuchFileException(file)
-        return file.inputStream().use { it.readPrefixBytes(limit) }
     }
 
     override fun resolvePath(path: String, followFinalLink: Boolean): String =

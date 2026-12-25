@@ -79,7 +79,7 @@ class RelatedCode @Inject constructor(
         }
         val ranked = (definitions + matches).distinctBy { it.path to it.line }.sortedBy { priority.indexOf(it.kind) }
         val byFile = ranked.distinctBy { it.path }
-        val firstOfKind = byFile.filterNot { it.kind == "reference" }.distinctBy { it.kind }
+        val firstOfKind = ranked.filterNot { it.kind == "reference" }.distinctBy { it.kind }
         val verified = mutableMapOf<String, Boolean>()
         (firstOfKind + byFile + ranked).asSequence().distinct().filter { hit ->
             ensureActive()

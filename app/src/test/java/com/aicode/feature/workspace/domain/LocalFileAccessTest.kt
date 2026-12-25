@@ -12,6 +12,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -403,16 +404,17 @@ class LocalFileAccessTest {
     }
 
     @Test
-    fun readPrefix_readsOnlyAvailableBytesWithoutRejectingLargeFiles() {
+    fun scanText_rejectsBinaryBeforeScanningEvenForLargeFiles() {
         val access = newAccess()
         val bytes = byteArrayOf(0, -1, 2, 3)
         val file = tmp.newFile("probe").apply { writeBytes(bytes) }
-        assertArrayEquals(bytes, access.readPrefix("probe", 16))
-        assertArrayEquals(bytes, access.readPrefix("probe", bytes.size))
-        assertArrayEquals(ByteArray(0), access.readPrefix("probe", 0))
-        assertThrows(IllegalArgumentException::class.java) { access.readPrefix("probe", -1) }
+        var prefix: ByteArray? = null
+        assertNull(access.scanText("probe", 16, { prefix = it; false }) { error("binary") })
+        assertArrayEquals(bytes, prefix)
+        assertThrows(IllegalArgumentException::class.java) { access.scanText("probe", -1) {} }
         RandomAccessFile(file, "rw").use { it.setLength(256L * 1024 * 1024) }
-        assertArrayEquals(bytes.copyOf(3), access.readPrefix("probe", 3))
+        assertNull(access.scanText("probe", 3, { prefix = it; false }) { error("binary") })
+        assertArrayEquals(bytes.copyOf(3), prefix)
         assertThrows(FileReadTooLargeException::class.java) { access.readBytes("probe", 3) }
     }
 

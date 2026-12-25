@@ -7,8 +7,6 @@ import com.aicode.feature.agent.domain.tool.explorer.RelatedCode
 import com.aicode.feature.agent.domain.tool.explorer.RelatedHit
 import com.aicode.feature.agent.domain.tool.explorer.RsliveClient
 import com.aicode.feature.workspace.domain.FileAccessProvider
-import com.aicode.feature.workspace.domain.readPrefixBytes
-import com.aicode.feature.workspace.domain.scanTextWithFingerprint
 import com.aicode.testutil.TestFileAccessProvider
 import io.mockk.coEvery
 import io.mockk.coVerify
@@ -39,11 +37,11 @@ class ReadContextTest {
     private val files = TestFileAccessProvider()
     private val scans = mutableListOf<String>()
     private val access = object : FileAccessProvider by files {
-        override fun readPrefix(path: String, limit: Int) = File(path).inputStream().use { it.readPrefixBytes(limit) }
-        override fun scanText(path: String, onLine: (String) -> Unit): String? {
-            scans += path
-            return File(path).inputStream().scanTextWithFingerprint(Charsets.UTF_8, true, onLine)
-        }
+        override fun scanText(
+            path: String, prefixBytes: Int, accept: (ByteArray) -> Boolean, onLine: (String) -> Unit
+        ): String? = files.scanText(path, prefixBytes, { head ->
+            accept(head).also { if (it) scans += path }
+        }, onLine)
         override fun fingerprint(path: String): String = error("Unexpected second read of $path")
     }
     private val tool = ReadFileTool(access, versions)
@@ -146,6 +144,61 @@ class ReadContextTest {
         val batch = tool.execute(mapOf("ranges" to JsonArray(listOf(range(path, 1, 1), range(path, 2, 2))))).data()
         assertEquals(1, batch.number("succeeded"))
         assertEquals("end", batch.rows().last().content())
+    }
+
+    @Test
+    fun overlappingRequestRestartsAfterAnUnreturnableLine() = runTest {
+        val path = file("x".repeat(50_000) + "\nsecond\nthird")
+        val args = mapOf("ranges" to JsonArray(listOf(range(path, 1, 2), range(path, 2, 3))))
+        val batch = tool.execute(args).data()
+        assertEquals(1, batch.number("succeeded"))
+        val (blocked, next) = batch.rows()
+        assertEquals(1, blocked.number("through_line"))
+        assertEquals(2, next.number("start_line"))
+        assertEquals("second\nthird", next.content())
+        assertEquals(listOf(path), scans)
+    }
+
+    @Test
+    fun eofIsNotAnEmptyFileAndFailedBatchesAreErrors() = runTest {
+        val path = file("one\ntwo")
+        val empty = file("")
+        val past = range(path, 3, 8)
+        assertEquals("LINE_OUT_OF_RANGE", (tool.read(past, "s") as ToolResult.Error).code)
+        assertNull(versions.get("s", path))
+        val failed = mapOf("ranges" to JsonArray(listOf(past, range(temp.root.path, 1, 2))))
+        assertEquals("READ_FAILED", (tool.execute(failed) as ToolResult.Error).code)
+        val mixed = tool.read(mapOf("ranges" to JsonArray(listOf(past, range(empty, 1, 1)))), "s").data()
+        assertEquals(1, mixed.number("succeeded"))
+        assertEquals(JsonPrimitive("LINE_OUT_OF_RANGE"), mixed.rows().first()["code"])
+        assertEquals(0, mixed.rows().last().number("read_lines"))
+        assertEquals(files.fingerprint(empty), versions.get("s", empty))
+    }
+
+    @Test
+    fun sameBackendAliasesScanOnceAndRegisterTheDisplayKey() = runTest {
+        val path = file("one\ntwo\nthree")
+        val alias = "~/workspace/A.kt"
+        val reader = ReadFileTool(object : FileAccessProvider by access {
+            override fun toDisplayPath(path: String) = alias
+        }, versions)
+        val args = mapOf("ranges" to JsonArray(listOf(range(path, 1, 1), range(alias, 3, 3))))
+        val data = reader.read(args, "s").data()
+        assertEquals(listOf("one", "three"), data.rows().map { it.content() })
+        assertEquals(listOf(path), scans)
+        assertEquals(files.fingerprint(path), versions.get("s", alias))
+    }
+
+    @Test
+    fun noSymbolHitsAreNotReadFailures() = runTest {
+        val related = mockk<RelatedCode>()
+        coEvery { related.find("missing", ".") } returns emptyList()
+        val data = ReadFileTool(access, versions, related).read(
+            mapOf("symbol" to JsonPrimitive("missing")), "s", searchAllowed = true
+        ).data()
+        assertEquals(0, data.number("requested"))
+        assertTrue(data.rows().isEmpty())
+        assertTrue("notes" in data)
     }
 
     @Test

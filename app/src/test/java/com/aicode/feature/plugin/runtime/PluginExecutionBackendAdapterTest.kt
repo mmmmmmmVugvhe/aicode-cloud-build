@@ -23,6 +23,7 @@ import com.aicode.feature.plugin.domain.PluginExecutionBackendHandlersRef
 import com.aicode.feature.plugin.domain.PluginManager
 import com.aicode.feature.plugin.domain.PluginRuntime
 import com.aicode.feature.workspace.domain.FileReadTooLargeException
+import com.aicode.feature.workspace.domain.sha256Fingerprint
 import com.aicode.feature.workspace.domain.model.WorkspaceType
 import io.mockk.Runs
 import io.mockk.coEvery
@@ -185,6 +186,26 @@ class PluginExecutionBackendAdapterTest {
         val adapter = PluginExecutionBackendAdapter(definition(), runtimeManager)
         val events = adapter.commandEngine.runCommandStream("ls").toList()
         assertEquals(listOf(CommandEvent.Line("fallback-line"), CommandEvent.Exit(7)), events)
+    }
+
+    @Test
+    fun scanText_usesOnePluginStreamForPrefixBoundedLinesAndDigest() {
+        val manager = mockk<PluginRuntimeManager>()
+        val bytes = ("中文\r\n" + "x".repeat(70_000) + "\nend").toByteArray()
+        var opens = 0
+        every { manager.openBinaryStream(any(), any(), any(), any<String>(), any(), any(), any(), any()) } answers {
+            assertEquals("readStream", arg<JsonObject>(4)["op"]?.jsonPrimitive?.content)
+            opens++
+            flowOf(BinaryStreamChunk(payload = bytes.copyOf(2)), BinaryStreamChunk(payload = bytes.copyOfRange(2, bytes.size)))
+        }
+        val fs = PluginExecutionBackendAdapter(definition(), manager).fileAccess
+        val lines = mutableListOf<String>()
+        val version = fs.scanText("/a.txt", 8192, { it.contentEquals(bytes.copyOf(8192)) }) { lines += it }
+        assertEquals(sha256Fingerprint(bytes), version)
+        assertEquals(listOf("中文", "x".repeat(65536), "end"), lines)
+        assertEquals(1, opens)
+        assertNull(fs.scanText("/a.txt", 8192, { false }) { error("rejected probe") })
+        assertEquals(2, opens)
     }
 
     @Test

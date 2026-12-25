@@ -158,14 +158,22 @@ class RemoteSftpFileAccess @Inject constructor(
         }
     }
 
-    override fun scanText(path: String, onLine: (String) -> Unit): String? {
+    override fun scanText(
+        path: String, prefixBytes: Int, accept: (ByteArray) -> Boolean, onLine: (String) -> Unit
+    ): String? {
         val remote = toRemotePath(path)
         return withSftp { sftp ->
             val attrs = sftp.statExistence(remote) ?: throw NoSuchFileException(File(remote))
             if (attrs.type == FileMode.Type.DIRECTORY) throw IOException("是目录，无法按文件读取: $remote")
             val includeFingerprint = attrs.type == FileMode.Type.REGULAR && attrs.size <= MAX_REMOTE_READ_BYTES
             val input = RemoteFileInputStream(sftp.open(remote))
-            val fingerprint = input.scanTextWithFingerprint(Charset.defaultCharset(), includeFingerprint) { line ->
+            val fingerprint = input.scanTextWithFingerprint(Charset.defaultCharset(), includeFingerprint, prefixBytes, { head ->
+                try {
+                    accept(head)
+                } catch (e: Exception) {
+                    return@withSftp Result.failure<String?>(e)
+                }
+            }) { line ->
                 try {
                     onLine(line)
                 } catch (e: Exception) {
@@ -264,17 +272,6 @@ class RemoteSftpFileAccess @Inject constructor(
         if (attrs.type == FileMode.Type.DIRECTORY) throw IOException("not a file: $remote")
         if (attrs.size > maxBytes) throw FileReadTooLargeException(maxBytes)
         RemoteFileInputStream(sftp.open(remote)).use { it.readBytesBounded(maxBytes) }
-    }
-
-    override fun readPrefix(path: String, limit: Int): ByteArray {
-        require(limit >= 0)
-        if (limit == 0) return ByteArray(0)
-        val remote = toRemotePath(path)
-        return withSftp { sftp ->
-            val attrs = sftp.statExistence(remote) ?: throw NoSuchFileException(File(remote))
-            if (attrs.type == FileMode.Type.DIRECTORY) throw IOException("not a file: $remote")
-            RemoteFileInputStream(sftp.open(remote)).use { it.readPrefixBytes(limit) }
-        }
     }
 
     override fun resolvePath(path: String, followFinalLink: Boolean): String =

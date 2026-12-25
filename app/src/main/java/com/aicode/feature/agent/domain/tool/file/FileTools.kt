@@ -14,7 +14,6 @@ import com.aicode.feature.agent.domain.tool.WorkspaceFileLock
 import com.aicode.feature.agent.domain.tool.staleFileMessage
 import com.aicode.feature.agent.domain.tool.explorer.RelatedCode
 import com.aicode.feature.agent.domain.tool.explorer.RsliveClient
-import com.aicode.feature.workspace.domain.FileReadTooLargeException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -82,7 +81,17 @@ class ReadFileTool @Inject constructor(
         }
         if (budget < 320) return@withContext ToolResult.Error("当前上下文不足，请先压缩或减少同轮读取。", "READ_BUDGET")
         try {
-            val plan = ReadPlan(args)
+            val aliases = mutableMapOf<Pair<FileAccessProvider, String>, String>()
+            val plan = ReadPlan(args) { path ->
+                try {
+                    val key = fileAccess.backendFor(path) to fileAccess.toDisplayPath(path)
+                    aliases.getOrPut(key) { path }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    path
+                }
+            }
             val search = related.takeIf { searchAllowed }
             plan.locate(search)
             val parts = mutableListOf<ReadPart>()
@@ -106,7 +115,10 @@ class ReadFileTool @Inject constructor(
                         is ToolResult.Success -> items.forEach { it.fixed = fixed.data.jsonObject }
                         else -> Unit
                     }
-                    parts.addAll(items)
+                    val allowance = (budget / ranges.size - 320).coerceAtLeast(0)
+                    for (item in items) {
+                        if (parts.lastOrNull()?.joinOverlap(item, allowance) != true) parts.add(item)
+                    }
                 }
             }
             collect(plan.merged())
@@ -116,13 +128,23 @@ class ReadFileTool @Inject constructor(
             }
             val data = plan.assemble(parts, minOf(budget, MAX_READ_CHARS))
             val rows = data["files"] as? JsonArray ?: JsonArray(listOf(data))
+            if (rows.isNotEmpty() && data["succeeded"] == JsonPrimitive(0)) {
+                val allErrors = rows.all { "error" in it.jsonObject }
+                val details = rows.joinToString("；") { entry ->
+                    val row = entry.jsonObject
+                    val note = row["error"] ?: row["note"]
+                    "${row["path"]?.jsonPrimitive?.content}:${row["start_line"]} ${note?.jsonPrimitive?.content}"
+                }
+                return@withContext ToolResult.Error(details.take(minOf(2000, budget)), if (allErrors) "READ_FAILED" else "READ_BUDGET")
+            }
             val recorded = mutableSetOf<String>()
             rows.forEachIndexed { i, row ->
                 val part = parts[i]
                 val version = part.version ?: return@forEachIndexed
                 if (!sessionId.isNullOrBlank() && part.fixed == null &&
-                    (part.total == 0 || row.jsonObject["read_lines"] != JsonPrimitive(0)) && recorded.add(part.range.path)) {
-                    versions.record(sessionId, fileAccess.toDisplayPath(part.range.path), version)
+                    (part.total == 0 || row.jsonObject["read_lines"] != JsonPrimitive(0))) {
+                    val key = fileAccess.toDisplayPath(part.range.path)
+                    if (recorded.add(key)) versions.record(sessionId, key, version)
                 }
             }
             ToolResult.Success(data)
@@ -155,28 +177,30 @@ class ReadFileTool @Inject constructor(
             return ToolResult.Error("$path 是目录，不是文件。用 list $path 查看目录内容。", "IS_DIRECTORY")
         }
 
-        val head = try {
-            fileAccess.readPrefix(path, BinaryFileProbe.PROBE_BYTES)
-        } catch (_: FileReadTooLargeException) {
-            // 插件后端的 readBytes 上限不是前缀长度，仍允许用原来的逐行接口读取。
-            ByteArray(0)
-        }
-        val verdict = BinaryFileProbe.detect(head)
-        if (verdict.binary) {
-            FileLogger.v(TAG, "read_file 二进制保护 path=$path kind=${verdict.kind}")
-            return binarySummary(path, head, verdict)
-        }
-
+        var binary: Pair<ByteArray, BinaryFileProbe.Verdict>? = null
         val context = currentCoroutineContext()
         var lineNo = 0
         var index = 0
-        val version = fileAccess.scanText(path) { line ->
+        val version = fileAccess.scanText(path, BinaryFileProbe.PROBE_BYTES, { head ->
+            val verdict = BinaryFileProbe.detect(head)
+            if (verdict.binary) binary = head to verdict
+            !verdict.binary
+        }) { line ->
             lineNo++
             if (lineNo % 256 == 0) context.ensureActive()
             while (index < parts.size && parts[index].range.last < lineNo) index++
             if (index < parts.size && lineNo >= parts[index].range.first) parts[index].accept(line)
         }
-        parts.forEach { it.total = lineNo; it.version = version }
+        binary?.let { (head, verdict) -> return binarySummary(path, head, verdict) }
+        parts.forEach { part ->
+            part.total = lineNo
+            part.version = version
+            if (part.range.first > maxOf(1, lineNo)) {
+                part.fixed = JsonObject(mapOf("path" to JsonPrimitive(path), "start_line" to JsonPrimitive(part.range.first),
+                    "total_lines" to JsonPrimitive(lineNo), "code" to JsonPrimitive("LINE_OUT_OF_RANGE"),
+                    "error" to JsonPrimitive("起点 ${part.range.first} 超过文件总行数 $lineNo。")))
+            }
+        }
         return null
     }
 

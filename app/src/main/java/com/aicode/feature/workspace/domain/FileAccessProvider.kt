@@ -5,6 +5,7 @@ import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.IOException
 import java.io.InputStream
+import java.io.PushbackInputStream
 import java.nio.charset.Charset
 import java.security.DigestInputStream
 import java.security.MessageDigest
@@ -66,10 +67,13 @@ interface FileAccessProvider {
      */
     fun readLines(path: String): Sequence<String>
 
-    /** 按 [readLines] 的语义扫描全文，返回原始字节的 [fingerprint]；不支持登记时返回 null。 */
-    fun scanText(path: String, onLine: (String) -> Unit): String? {
+    /** 同一字节流先探测再按 [readLines] 分行，只有同源指纹可作编辑基线。 */
+    fun scanText(
+        path: String, prefixBytes: Int = 0, accept: (ByteArray) -> Boolean = { true }, onLine: (String) -> Unit
+    ): String? {
+        if (prefixBytes != 0) throw IOException("当前文件后端不支持同源前缀探测。")
         readLines(path).forEach(onLine)
-        return runCatching { fingerprint(path) }.getOrNull()
+        return null
     }
 
     /**
@@ -133,12 +137,6 @@ interface FileAccessProvider {
 
     /** 读取前及读取过程中都限制大小；超出 [maxBytes] 抛 [FileReadTooLargeException]。 */
     fun readBytes(path: String, maxBytes: Long): ByteArray
-
-    /** 读取至多 [limit] 个前缀字节；不支持流式探测的旧后端仍可能抛 [FileReadTooLargeException]。 */
-    fun readPrefix(path: String, limit: Int): ByteArray {
-        require(limit >= 0)
-        return if (limit == 0) ByteArray(0) else readBytes(path, limit.toLong())
-    }
 
     /**
      * 按后端文件系统语义逐段解析路径，返回可用于相等/祖先比较的绝对身份路径。
@@ -226,17 +224,25 @@ internal fun sha256Fingerprint(bytes: ByteArray): String =
 internal inline fun InputStream.scanTextWithFingerprint(
     charset: Charset,
     includeFingerprint: Boolean,
+    prefixBytes: Int,
+    accept: (ByteArray) -> Boolean,
     onLine: (String) -> Unit
-): String? {
-    val digest = if (includeFingerprint) MessageDigest.getInstance("SHA-256") else null
-    val stream = if (digest != null) DigestInputStream(this, digest) else this
-    BoundedLineReader(stream.reader(charset)).use { reader ->
-        while (true) {
-            val line = reader.readLine() ?: break
-            onLine(line.text)
-        }
+): String? = use { input ->
+    require(prefixBytes >= 0)
+    val source = if (prefixBytes == 0) input else {
+        val head = input.readPrefixBytes(prefixBytes)
+        if (!accept(head)) return@use null
+        // 先回放前缀再计算摘要；不重新打开路径，也不会重复计入前缀。
+        if (head.isEmpty()) input else PushbackInputStream(input, head.size).apply { unread(head) }
     }
-    return digest?.digest()?.let(::formatSha256)
+    val digest = if (includeFingerprint) MessageDigest.getInstance("SHA-256") else null
+    val stream = if (digest != null) DigestInputStream(source, digest) else source
+    val reader = BoundedLineReader(stream.reader(charset))
+    while (true) {
+        val line = reader.readLine() ?: break
+        onLine(line.text)
+    }
+    digest?.digest()?.let(::formatSha256)
 }
 
 private fun formatSha256(digest: ByteArray): String {
