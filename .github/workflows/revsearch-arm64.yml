@@ -1,0 +1,47 @@
+name: RevSearch ARM64 verification
+
+on:
+  push:
+    branches: ['build/1.4.12-read-search']
+    paths:
+      - 'tools/revsearch/**'
+      - '.github/workflows/revsearch-arm64.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: tools/revsearch
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Build static ARM64 engine and low-budget test variant
+        run: |
+          set -euo pipefail
+          test "$(uname -m)" = aarch64
+          flags=(-O3 -static -pthread -Wall -Wextra -Werror)
+          gcc "${flags[@]}" rslive.c -o rslive.bin
+          gcc "${flags[@]}" -DRTK_LIMIT_BYTES=1048576 rslive.c -o rslive-limited
+          file rslive.bin | grep -E 'ELF 64-bit.*aarch64.*statically linked'
+      - name: Check search contracts, cold and live exhaustion, and the 768 MiB boundary
+        run: |
+          set -euo pipefail
+          python3 -B test_rslive.py ./rslive.bin --limited-rslive ./rslive-limited --full-budget 2>&1 | tee regression.txt
+          grep -x 'OK' regression.txt
+          git rev-parse HEAD > source-commit.txt
+          sha256sum rslive.c rstokens.h test_rslive.py rslive.bin > SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: revsearch-arm64-${{ github.run_id }}
+          path: |
+            tools/revsearch/rslive.bin
+            tools/revsearch/SHA256SUMS
+            tools/revsearch/source-commit.txt
+            tools/revsearch/regression.txt
+          if-no-files-found: error
