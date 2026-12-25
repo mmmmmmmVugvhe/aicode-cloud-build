@@ -62,8 +62,8 @@ jobs:
           set -euo pipefail
           [[ "$VERSION_CODE" =~ ^[1-9][0-9]*$ ]]
           [[ "$VERSION_NAME" =~ ^[0-9]+\.[0-9]+\.[0-9]+([-.][A-Za-z0-9.]+)?$ ]]
-          [[ "$BUILD_MODE" == full && "$VERSION_CODE" == 1412 && "$VERSION_NAME" == 1.4.12 && '${{ inputs.skip_unit_tests }}' == false ]]
-          echo '7582411e3c8a5a4da299c1f751cfd1e439c5500e4d2ebb1513c219797138c207  app/src/_armAssets/container/arm/rslive.bin' | sha256sum -c -
+          [[ "$BUILD_MODE" == full && "$VERSION_CODE" == 1413 && "$VERSION_NAME" == 1.4.13 && '${{ inputs.skip_unit_tests }}' == false ]]
+          echo 'a90da0c9bb00b0c3e660af9a2eb1e9de40a95097cab38264d473788896ff1361  app/src/_armAssets/container/arm/rslive.bin' | sha256sum -c -
           python3 - <<'PY'
           import json
           from pathlib import Path
