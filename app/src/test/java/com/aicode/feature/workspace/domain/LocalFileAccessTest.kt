@@ -1,11 +1,13 @@
 package com.aicode.feature.workspace.domain
 
+import com.aicode.core.util.MAX_STREAM_LINE_CHARS
 import com.aicode.feature.agent.domain.container.ContainerInstaller
 import com.aicode.feature.settings.data.repository.ContainerSettingsRepository
 import com.aicode.feature.workspace.data.repository.WorkspaceRepository
 import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.flow.emptyFlow
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
@@ -260,6 +262,49 @@ class LocalFileAccessTest {
         }
     }
 
+    @Test
+    fun scanText_matchesBoundedLinesAndHashesUnmodifiedBytes() {
+        val access = newAccess()
+        val longLine = "x".repeat(MAX_STREAM_LINE_CHARS)
+        val bytes = "\uFEFF中文\r\n\r${longLine}discarded\nend".toByteArray() + byteArrayOf(-1, 10)
+        tmp.newFile("lines").writeBytes(bytes)
+        val lines = mutableListOf<String>()
+
+        val fingerprint = access.scanText("lines") { lines += it }
+
+        assertEquals(access.readLines("lines").toList(), lines)
+        assertEquals(listOf("\uFEFF中文", "", longLine, "end\uFFFD"), lines)
+        assertEquals(access.fingerprint("lines"), fingerprint)
+        assertEquals(sha256Fingerprint(bytes), fingerprint)
+    }
+
+    @Test
+    fun scanText_emptyFileHasFingerprintAndNoLines() {
+        val access = newAccess()
+        tmp.newFile("empty")
+        val fingerprint = access.scanText("empty") { error("unexpected line") }
+        assertEquals("sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855", fingerprint)
+        assertThrows(NoSuchFileException::class.java) { access.scanText("missing") {} }
+    }
+
+    @Test
+    fun scanText_doesNotReopenPathForFingerprint() {
+        val access = newAccess()
+        val original = "first\nlast"
+        val file = tmp.newFile("changing").apply { writeText(original) }
+        val lines = mutableListOf<String>()
+        val fingerprint = access.scanText("changing") { line ->
+            lines += line
+            if (lines.size == 1) {
+                Files.move(file.toPath(), File(tmp.root, "old").toPath())
+                file.writeText("replacement")
+            }
+        }
+        assertEquals(listOf("first", "last"), lines)
+        assertEquals(sha256Fingerprint(original.toByteArray()), fingerprint)
+        assertNotEquals(access.fingerprint("changing"), fingerprint)
+    }
+
     // ---------- 元数据：exists / isDirectory / isFile / fileSize / lastModified ----------
 
     @Test
@@ -355,6 +400,20 @@ class LocalFileAccessTest {
         assertThrows(FileReadTooLargeException::class.java) {
             access.readBytes("large.bin", 8L * 1024 * 1024)
         }
+    }
+
+    @Test
+    fun readPrefix_readsOnlyAvailableBytesWithoutRejectingLargeFiles() {
+        val access = newAccess()
+        val bytes = byteArrayOf(0, -1, 2, 3)
+        val file = tmp.newFile("probe").apply { writeBytes(bytes) }
+        assertArrayEquals(bytes, access.readPrefix("probe", 16))
+        assertArrayEquals(bytes, access.readPrefix("probe", bytes.size))
+        assertArrayEquals(ByteArray(0), access.readPrefix("probe", 0))
+        assertThrows(IllegalArgumentException::class.java) { access.readPrefix("probe", -1) }
+        RandomAccessFile(file, "rw").use { it.setLength(256L * 1024 * 1024) }
+        assertArrayEquals(bytes.copyOf(3), access.readPrefix("probe", 3))
+        assertThrows(FileReadTooLargeException::class.java) { access.readBytes("probe", 3) }
     }
 
     @Test

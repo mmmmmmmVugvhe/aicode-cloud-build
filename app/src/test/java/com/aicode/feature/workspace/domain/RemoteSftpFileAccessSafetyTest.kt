@@ -15,7 +15,10 @@ import net.schmizz.sshj.sftp.RemoteFile
 import net.schmizz.sshj.sftp.Response.StatusCode
 import net.schmizz.sshj.sftp.SFTPClient
 import net.schmizz.sshj.sftp.SFTPException
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertThrows
 import org.junit.Before
 import org.junit.Test
@@ -121,6 +124,90 @@ class RemoteSftpFileAccessSafetyTest {
         every { sftp.statExistence("/root/workspace/dir") } returns directory
         assertThrows(IOException::class.java) { access.copy("dir", "alias/child", overwrite = true) }
         verify(exactly = 0) { sftp.mkdirs("/root/workspace/dir/child") }
+    }
+
+    private fun mockFile(bytes: ByteArray, size: Long = bytes.size.toLong(), chunk: Int = Int.MAX_VALUE): RemoteFile {
+        val remote = mockk<RemoteFile>(relaxed = true)
+        every { sftp.statExistence("/root/workspace/file") } returns
+            FileAttributes.Builder().withType(FileMode.Type.REGULAR).withSize(size).build()
+        every { sftp.open("/root/workspace/file") } returns remote
+        every { remote.read(any(), any(), any(), any()) } answers {
+            val offset = firstArg<Long>().toInt()
+            val count = minOf(bytes.size - offset, arg<Int>(3), chunk)
+            if (count <= 0) -1 else {
+                bytes.copyInto(arg(1), arg(2), offset, offset + count)
+                count
+            }
+        }
+        return remote
+    }
+
+    @Test
+    fun scanText_hashesRawBytesAndUsesOneHandleAndLease() {
+        val bytes = "中文\r\n\nend\r".toByteArray() + byteArrayOf(-1)
+        val remote = mockFile(bytes, chunk = 2)
+        val lines = mutableListOf<String>()
+        val fingerprint = access.scanText("file") { lines += it }
+        assertEquals(listOf("中文", "", "end", "\uFFFD"), lines)
+        assertEquals(sha256Fingerprint(bytes), fingerprint)
+        verify(exactly = 1) { sftp.open("/root/workspace/file") }
+        verify(exactly = 1) { remote.close() }
+        coVerify(exactly = 1) { connection.acquireSftp() }
+        coVerify(exactly = 1) { lease.release() }
+    }
+
+    @Test
+    fun scanText_oversizedFileStillEmitsLinesButDoesNotRegisterFingerprint() {
+        val remote = mockFile("one\ntwo".toByteArray(), size = 8L * 1024 * 1024 + 1)
+        val lines = mutableListOf<String>()
+        assertNull(access.scanText("file") { lines += it })
+        assertEquals(listOf("one", "two"), lines)
+        verify(exactly = 1) { remote.close() }
+        coVerify(exactly = 1) { lease.release() }
+    }
+
+    @Test
+    fun scanText_callbackFailureClosesHandleAndReturnsHealthyLease() {
+        val remote = mockFile("one\ntwo".toByteArray())
+        val failure = IllegalStateException("stop")
+        assertSame(failure, assertThrows(IllegalStateException::class.java) {
+            access.scanText("file") { throw failure }
+        })
+        verify(exactly = 1) { remote.close() }
+        coVerify(exactly = 1) { lease.release() }
+        coVerify(exactly = 0) { connection.invalidateSftpChannel(any()) }
+    }
+
+    @Test
+    fun scanText_streamFailureClosesHandleAndDiscardsBrokenChannel() {
+        val remote = mockFile(byteArrayOf())
+        every { remote.read(any(), any(), any(), any()) } throws IOException("lost transport")
+        assertThrows(IOException::class.java) { access.scanText("file") {} }
+        verify(exactly = 1) { remote.close() }
+        coVerify(exactly = 1) { lease.release() }
+        coVerify(exactly = 1) { connection.invalidateSftpChannel(sftp) }
+    }
+
+    @Test
+    fun readPrefix_handlesShortReadsAndNeverRequestsPastLimitOnLargeFiles() {
+        val remote = mockFile(byteArrayOf(0, -1, 2, 3, 4), size = 256L * 1024 * 1024, chunk = 2)
+        assertArrayEquals(byteArrayOf(0, -1, 2), access.readPrefix("file", 3))
+        verify(exactly = 1) { remote.read(0L, any(), 0, 3) }
+        verify(exactly = 1) { remote.read(2L, any(), 0, 1) }
+        verify(exactly = 2) { remote.read(any(), any(), any(), any()) }
+        verify(exactly = 1) { remote.close() }
+        coVerify(exactly = 1) { lease.release() }
+    }
+
+    @Test
+    fun readPrefix_returnsShortFileAtEofAndZeroLimitSkipsIo() {
+        val bytes = byteArrayOf(0, -1, 2)
+        val remote = mockFile(bytes)
+        assertArrayEquals(ByteArray(0), access.readPrefix("file", 0))
+        assertArrayEquals(bytes, access.readPrefix("file", 32))
+        verify(exactly = 1) { remote.close() }
+        coVerify(exactly = 1) { connection.acquireSftp() }
+        coVerify(exactly = 1) { lease.release() }
     }
 
     @Test

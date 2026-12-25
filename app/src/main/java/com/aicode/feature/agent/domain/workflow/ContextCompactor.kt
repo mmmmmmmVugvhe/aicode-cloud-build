@@ -248,7 +248,7 @@ class ContextCompactor @Inject constructor(
             val compacted = listOf(
                 AgentMessage.UserMessage(id = markerId, content = CONTEXT_COMPACTION_MARKER),
                 AgentMessage.AssistantMessage(id = summaryId, content = summaryWithIndex)
-            ) + tail
+            ) + restoreReadResults(tail)
             val compactedTokens = ContextTokenEstimator.estimate(systemPrompt, compacted, tools)
             // 摘要由模型生成，长度不受控：短历史里摘要可能比被替换的原消息更长，压缩没有收益。
             // 这不是失败，只是不该落库，静默保留原历史。

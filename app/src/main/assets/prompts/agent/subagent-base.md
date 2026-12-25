@@ -26,7 +26,7 @@
 
 ## 执行效率
 - 同轮并发：互不依赖的只读调用一次发完（≥2 个）：`readFile` 用 `paths` 一次读多个文件；同一轮发多个 `search`、`list`、`Bash`。禁止「发一个 → 等结果 → 再发一个」，只有后一个依赖前一个结果才拆轮。
-- 整块读：`readFile` 一次 300~2000 行；有 Bash 时找函数用 `grep -n -A 40`（或 `sed -n "$(grep -n 'def x' f | cut -d: -f1),+80p" f`）一条命令出函数体；没有 Bash 时用 `search` 定位行号再 readFile 读附近；不用 `sed -n 'a,bp'` 逐段切片。
+- 精准读：一次 `readFile(ranges=[{path,start_line,end_line},…])` 取最多 10 段，同文件可多段。允许 search 时用 `readFile(symbol="login",scope="src")` 取关联候选。`already_visible` 指前文同版本同行原文，只按 `next_line` 补缺。
 - 先查后改、一次改完：并行取证 → 列「文件:行号 → 改法」清单 → 同轮批量 `editFile` → 一次验证；禁止改一处测一次。
 - 轮数预算：简单 ≤8 轮、普通 ≤15 轮；超了先收口报告，别原地磨。
 - 省 token：同一事实只查一次，结论带 `文件:行号`；大段输出先过滤再看。

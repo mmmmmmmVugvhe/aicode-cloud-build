@@ -42,6 +42,8 @@ import com.aicode.feature.agent.domain.tool.ToolResult
 import com.aicode.feature.agent.domain.tool.ToolOutputStore
 import com.aicode.feature.agent.domain.tool.ToolStreamEvent
 import com.aicode.feature.agent.domain.tool.modelToolResultText
+import com.aicode.feature.agent.domain.tool.file.ReadFileTool
+import com.aicode.feature.agent.domain.tool.explorer.SearchCodeTool
 import com.aicode.feature.agent.domain.tool.toTransportString
 import com.aicode.feature.agent.presentation.AgentAttachment
 import com.aicode.feature.settings.data.remote.ModelMetadataService
@@ -478,6 +480,7 @@ class StatefulAgentWorkflow @Inject constructor(
                 // 优先取策略拒绝结果，其次取并行执行结果，保证与 assistant(toolCalls) 顺序一致。
                 val resultsById = action.results.associateBy { it.id }
                 val appendedMessages = mutableListOf<AgentMessage>()
+                val reads = ReadProjection(state.messages)
                 val outcomes = mutableListOf<AgentExecutionGuard.Outcome>()
                 newState.batchToolCalls.forEach { call ->
                     val batchResult = newState.rejectedToolResults[call.id] ?: resultsById[call.id] ?: return@forEach
@@ -489,7 +492,8 @@ class StatefulAgentWorkflow @Inject constructor(
                             toolName = batchResult.toolName,
                             result = batchResult.result,
                             images = batchResult.images,
-                            modelResult = modelToolResultText(batchResult.toolName, batchResult.result),
+                            modelResult = if (batchResult.toolName == "readFile") reads.project(batchResult.result)
+                                else modelToolResultText(batchResult.toolName, batchResult.result),
                             durationMs = batchResult.durationMs
                         )
                     )
@@ -782,6 +786,9 @@ class StatefulAgentWorkflow @Inject constructor(
                         val (updatedContext, batchResults) = executeToolBatch(
                             toolCalls = effect.toolCalls,
                             context = currentContext,
+                            readChars = readBudget(inputBudget, baselineUsage.takeIf { it > 0 } ?: baselineEstimate,
+                                state.messages.lastOrNull(), effect.toolCalls),
+                            search = currentTools.firstOrNull { it.name == "search" } as? SearchCodeTool,
                             delegations = delegations,
                             hookSessionId = hookSessionId,
                             hookRunId = hookRunId,
@@ -1187,6 +1194,8 @@ class StatefulAgentWorkflow @Inject constructor(
     private suspend fun executeToolBatch(
         toolCalls: List<ToolCall>,
         context: AgentContext,
+        readChars: Int,
+        search: SearchCodeTool?,
         delegations: MutableMap<String, ToolDelegation>,
         hookSessionId: String?,
         hookRunId: String,
@@ -1237,7 +1246,7 @@ class StatefulAgentWorkflow @Inject constructor(
                             } else if (tool is StreamingAgentTool) {
                                 runToolStream(tool, toolCall, currentContext, sendEvent)
                             } else {
-                                runToolSync(tool, toolCall, currentContext)
+                                runToolSync(tool, toolCall, currentContext, readChars, search)
                             }
                         }
                         // Same-path calls must remain serial; calls for different paths can still run concurrently.
@@ -1493,7 +1502,9 @@ class StatefulAgentWorkflow @Inject constructor(
             "prompt is too long", "input token limit").any { it in text }
     }
 
-    private suspend fun runToolSync(tool: AgentTool?, toolCall: ToolCall, context: AgentContext): ToolRunResult {
+    private suspend fun runToolSync(
+        tool: AgentTool?, toolCall: ToolCall, context: AgentContext, readChars: Int, search: SearchCodeTool?
+    ): ToolRunResult {
         val name = toolCall.name
         if (tool == null) {
             return ToolRunResult(ToolResult.Error("工具 $name 不存在", "TOOL_NOT_FOUND").toTransportString(), true)
@@ -1505,7 +1516,14 @@ class StatefulAgentWorkflow @Inject constructor(
             // 工具实现在此被调用；工作流本身在主线程收集，故统一切到 IO——避免远程模式下工具里的
             // 同步文件/网络 IO 阻塞主线程。依赖主线程的工具（浏览器）在自身实现内已切回 Main。
             withContext(Dispatchers.IO) {
-                val result = tool.executeWithContext(toolCall.arguments, context)
+                val result = if (tool is ReadFileTool) {
+                    val args = toolCall.arguments
+                    val searchArgs = mapOf("args" to (args["symbol"] ?: JsonPrimitive("")))
+                    val allowed = "symbol" in args && context.sandboxRoot == null && search != null &&
+                        teamRuntime?.denial(search, searchArgs, context) == null &&
+                        policyEngine.evaluate(search, search.name, searchArgs, context.mode).verdict != ToolPermissionPolicyEngine.Verdict.DENY
+                    tool.read(args, context.sessionId, readChars, allowed)
+                } else tool.executeWithContext(toolCall.arguments, context)
                 val attachments = if (name == "sendFile" || name == "generateImage") extractAttachments(result) else emptyList()
                 val images = if (result is ToolResult.Success) result.images else emptyList()
                 val transportResult = if (attachments.isNotEmpty()) stripAttachments(result) else result

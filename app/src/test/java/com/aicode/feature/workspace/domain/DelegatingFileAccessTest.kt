@@ -10,6 +10,28 @@ import org.junit.Test
 
 class DelegatingFileAccessTest {
     @Test
+    fun scansAndPrefixesUseTheSelectedBackendDirectly() {
+        val mode = ExecutionModeHolder()
+        val local = mockk<LocalFileAccess>()
+        val remote = mockk<RemoteSftpFileAccess>()
+        val access = DelegatingFileAccess(mode, local, remote)
+        val lines = mutableListOf<String>()
+        val collect: (String) -> Unit = { lines += it }
+        every { local.scanText("file", collect) } answers { collect("l"); "local" }
+        every { remote.scanText("file", collect) } answers { collect("r"); "remote" }
+        every { local.readPrefix("file", 1) } returns byteArrayOf(1)
+        every { remote.readPrefix("file", 1) } returns byteArrayOf(2)
+        assertEquals("local", access.scanText("file", collect))
+        assertEquals(listOf<Byte>(1), access.readPrefix("file", 1).toList())
+        mode.setMode(ExecutionMode.REMOTE_SSH)
+        assertEquals("remote", access.scanText("file", collect))
+        assertEquals(listOf<Byte>(2), access.readPrefix("file", 1).toList())
+        assertEquals(listOf("l", "r"), lines)
+        verify(exactly = 0) { local.fingerprint(any()) }
+        verify(exactly = 0) { remote.fingerprint(any()) }
+    }
+
+    @Test
     fun pathResolutionAndBoundedReadsFollowCurrentMode() {
         val mode = ExecutionModeHolder()
         val local = mockk<LocalFileAccess>()

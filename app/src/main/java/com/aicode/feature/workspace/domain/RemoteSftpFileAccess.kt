@@ -158,6 +158,24 @@ class RemoteSftpFileAccess @Inject constructor(
         }
     }
 
+    override fun scanText(path: String, onLine: (String) -> Unit): String? {
+        val remote = toRemotePath(path)
+        return withSftp { sftp ->
+            val attrs = sftp.statExistence(remote) ?: throw NoSuchFileException(File(remote))
+            if (attrs.type == FileMode.Type.DIRECTORY) throw IOException("是目录，无法按文件读取: $remote")
+            val includeFingerprint = attrs.type == FileMode.Type.REGULAR && attrs.size <= MAX_REMOTE_READ_BYTES
+            val input = RemoteFileInputStream(sftp.open(remote))
+            val fingerprint = input.scanTextWithFingerprint(Charset.defaultCharset(), includeFingerprint) { line ->
+                try {
+                    onLine(line)
+                } catch (e: Exception) {
+                    return@withSftp Result.failure<String?>(e)
+                }
+            }
+            Result.success(fingerprint.takeIf { input.offset <= MAX_REMOTE_READ_BYTES })
+        }.getOrThrow()
+    }
+
     override fun writeFile(path: String, content: String, overwrite: Boolean, encoding: Charset) =
         writeBytes(path, content.toByteArray(encoding), overwrite)
 
@@ -246,6 +264,17 @@ class RemoteSftpFileAccess @Inject constructor(
         if (attrs.type == FileMode.Type.DIRECTORY) throw IOException("not a file: $remote")
         if (attrs.size > maxBytes) throw FileReadTooLargeException(maxBytes)
         RemoteFileInputStream(sftp.open(remote)).use { it.readBytesBounded(maxBytes) }
+    }
+
+    override fun readPrefix(path: String, limit: Int): ByteArray {
+        require(limit >= 0)
+        if (limit == 0) return ByteArray(0)
+        val remote = toRemotePath(path)
+        return withSftp { sftp ->
+            val attrs = sftp.statExistence(remote) ?: throw NoSuchFileException(File(remote))
+            if (attrs.type == FileMode.Type.DIRECTORY) throw IOException("not a file: $remote")
+            RemoteFileInputStream(sftp.open(remote)).use { it.readPrefixBytes(limit) }
+        }
     }
 
     override fun resolvePath(path: String, followFinalLink: Boolean): String =
@@ -560,7 +589,8 @@ class RemoteSftpFileAccess @Inject constructor(
 
 /** 把 SFTP [RemoteFile] 的随机读适配为顺序 [InputStream]，供 [BoundedLineReader] 惰性逐行读取。 */
 private class RemoteFileInputStream(private val file: RemoteFile) : InputStream() {
-    private var offset = 0L
+    var offset = 0L
+        private set
     private val single = ByteArray(1)
 
     override fun read(): Int {

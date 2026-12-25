@@ -1,6 +1,8 @@
 package com.aicode.feature.agent.domain.workflow
 
 import com.aicode.feature.agent.domain.tool.ToolCall
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -48,6 +50,16 @@ class RoundEfficiencyGuardTest {
         // 串行工具之后接独立单发，从 0 重新累积。
         repeat(4) { guard = guard.recordBatch(listOf(call("Bash"))) }
         assertFalse(guard.shouldNudge)
+    }
+
+    @Test
+    fun groupedReadsAreNotFragmentation() {
+        val pair = JsonArray(listOf(JsonPrimitive("a"), JsonPrimitive("b")))
+        for (args in listOf(mapOf("paths" to pair), mapOf("ranges" to pair), mapOf("symbol" to JsonPrimitive("login")))) {
+            var guard = RoundEfficiencyGuard()
+            repeat(6) { guard = guard.recordBatch(listOf(call("readFile").copy(arguments = args))) }
+            assertFalse(guard.shouldNudge)
+        }
     }
 
     @Test

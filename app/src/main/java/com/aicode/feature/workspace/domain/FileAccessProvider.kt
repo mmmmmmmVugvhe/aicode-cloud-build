@@ -1,10 +1,13 @@
 package com.aicode.feature.workspace.domain
 
+import com.aicode.core.util.BoundedLineReader
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.IOException
 import java.io.InputStream
 import java.nio.charset.Charset
+import java.security.DigestInputStream
+import java.security.MessageDigest
 
 /** 目录条目信息，供 [FileAccessProvider.listFiles] 返回。 */
 data class FileEntry(
@@ -62,6 +65,12 @@ interface FileAccessProvider {
      * 序列可重复迭代（每次迭代重新打开底层读取）；调用方需在 IO 线程上迭代；文件不存在时抛 [NoSuchFileException]。
      */
     fun readLines(path: String): Sequence<String>
+
+    /** 按 [readLines] 的语义扫描全文，返回原始字节的 [fingerprint]；不支持登记时返回 null。 */
+    fun scanText(path: String, onLine: (String) -> Unit): String? {
+        readLines(path).forEach(onLine)
+        return runCatching { fingerprint(path) }.getOrNull()
+    }
 
     /**
      * 写入文件全文。父目录不存在则自动创建。[overwrite] 为 false 且文件已存在时抛 [FileAlreadyExistsException]。
@@ -124,6 +133,12 @@ interface FileAccessProvider {
 
     /** 读取前及读取过程中都限制大小；超出 [maxBytes] 抛 [FileReadTooLargeException]。 */
     fun readBytes(path: String, maxBytes: Long): ByteArray
+
+    /** 读取至多 [limit] 个前缀字节；不支持流式探测的旧后端仍可能抛 [FileReadTooLargeException]。 */
+    fun readPrefix(path: String, limit: Int): ByteArray {
+        require(limit >= 0)
+        return if (limit == 0) ByteArray(0) else readBytes(path, limit.toLong())
+    }
 
     /**
      * 按后端文件系统语义逐段解析路径，返回可用于相等/祖先比较的绝对身份路径。
@@ -205,8 +220,26 @@ interface FileAccessProvider {
  * 前缀写进指纹本身（而不是只存裸 hex），将来若换算法（如 blake3），旧记录与新记录
  * 天然不可比，会退化成「未知版本」而不是**错误地判定为相等**——这是并发校验里更安全的失败方向。
  */
-internal fun sha256Fingerprint(bytes: ByteArray): String {
-    val digest = java.security.MessageDigest.getInstance("SHA-256").digest(bytes)
+internal fun sha256Fingerprint(bytes: ByteArray): String =
+    formatSha256(MessageDigest.getInstance("SHA-256").digest(bytes))
+
+internal inline fun InputStream.scanTextWithFingerprint(
+    charset: Charset,
+    includeFingerprint: Boolean,
+    onLine: (String) -> Unit
+): String? {
+    val digest = if (includeFingerprint) MessageDigest.getInstance("SHA-256") else null
+    val stream = if (digest != null) DigestInputStream(this, digest) else this
+    BoundedLineReader(stream.reader(charset)).use { reader ->
+        while (true) {
+            val line = reader.readLine() ?: break
+            onLine(line.text)
+        }
+    }
+    return digest?.digest()?.let(::formatSha256)
+}
+
+private fun formatSha256(digest: ByteArray): String {
     return buildString(digest.size * 2 + 7) {
         append("sha256:")
         for (b in digest) {
@@ -219,13 +252,20 @@ internal fun sha256Fingerprint(bytes: ByteArray): String {
 
 class FileReadTooLargeException(val maxBytes: Long) : IOException("file exceeds $maxBytes bytes")
 
-internal fun InputStream.readBytesBounded(maxBytes: Long): ByteArray {
+internal fun InputStream.readBytesBounded(maxBytes: Long): ByteArray =
+    readLimitedBytes(maxBytes, rejectOverflow = true)
+
+internal fun InputStream.readPrefixBytes(limit: Int): ByteArray =
+    readLimitedBytes(limit.toLong(), rejectOverflow = false)
+
+private fun InputStream.readLimitedBytes(maxBytes: Long, rejectOverflow: Boolean): ByteArray {
     require(maxBytes in 0..Int.MAX_VALUE.toLong())
     val out = ByteArrayOutputStream()
     val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
+    val readLimit = if (rejectOverflow) maxBytes + 1 else maxBytes
     var total = 0L
-    while (true) {
-        val length = minOf(buffer.size.toLong(), maxBytes - total + 1).toInt()
+    while (total < readLimit) {
+        val length = minOf(buffer.size.toLong(), readLimit - total).toInt()
         val count = read(buffer, 0, length)
         if (count < 0) break
         if (count == 0) continue

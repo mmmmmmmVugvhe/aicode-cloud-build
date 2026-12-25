@@ -77,6 +77,9 @@ class DelegatingFileAccess private constructor(
 
     override fun readLines(path: String): Sequence<String> = delegate(path).readLines(path)
 
+    override fun scanText(path: String, onLine: (String) -> Unit): String? =
+        delegate(path).scanText(path, onLine)
+
     override fun writeFile(path: String, content: String, overwrite: Boolean, encoding: Charset) =
         delegate(path).writeFile(path, content, overwrite, encoding)
 
@@ -102,6 +105,8 @@ class DelegatingFileAccess private constructor(
     override fun readBytes(path: String): ByteArray = delegate(path).readBytes(path)
 
     override fun readBytes(path: String, maxBytes: Long): ByteArray = delegate(path).readBytes(path, maxBytes)
+
+    override fun readPrefix(path: String, limit: Int): ByteArray = delegate(path).readPrefix(path, limit)
 
     override fun resolvePath(path: String, followFinalLink: Boolean): String =
         delegate(path).resolvePath(path, followFinalLink)
