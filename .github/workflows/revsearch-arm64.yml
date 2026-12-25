@@ -8,10 +8,11 @@ on:
       - '.github/workflows/revsearch-arm64.yml'
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   verify:
+    if: github.event.repository.private && github.ref == 'refs/heads/build/1.4.12-read-search'
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 15
     defaults:
@@ -36,12 +37,13 @@ jobs:
           grep -x 'OK' regression.txt
           git rev-parse HEAD > source-commit.txt
           sha256sum rslive.c rstokens.h test_rslive.py rslive.bin > SHA256SUMS
-      - uses: actions/upload-artifact@v4
-        with:
-          name: revsearch-arm64-${{ github.run_id }}
-          path: |
-            tools/revsearch/rslive.bin
-            tools/revsearch/SHA256SUMS
-            tools/revsearch/source-commit.txt
-            tools/revsearch/regression.txt
-          if-no-files-found: error
+      - name: Transfer verified ARM64 engine to private draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          archive="revsearch-arm64-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT.zip"
+          python3 -m zipfile -c "$archive" rslive.bin SHA256SUMS source-commit.txt regression.txt
+          sha256sum "$archive"
+          gh api "repos/$GITHUB_REPOSITORY/releases/497648896" | jq -e '.draft and .tag_name == "draft-bm-1412-read-search" and .target_commitish == "build/1.4.12-read-search"'
+          gh release upload draft-bm-1412-read-search "$archive" --repo "$GITHUB_REPOSITORY"
