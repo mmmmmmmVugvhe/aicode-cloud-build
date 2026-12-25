@@ -53,6 +53,7 @@ class RelatedCode @Inject constructor(
 
         val word = Regex("""(?<![\p{L}\p{M}\p{N}_$])${Regex.escape(symbol)}(?![\p{L}\p{M}\p{N}_$])""")
         val call = Regex("""${word.pattern}\s*\(""")
+        val declaration = Regex("""^\s*(?:[\w@.]+\s+){0,8}(?:class|interface|object|typealias|fun|val|var)\s+${word.pattern}""")
         fun hit(row: JsonObject, definition: Boolean): RelatedHit? {
             if ((row["context"] as? JsonPrimitive)?.booleanOrNull == true) return null
             val path = rslivePath(row)
@@ -63,8 +64,13 @@ class RelatedCode @Inject constructor(
             val text = (row["text"] as? JsonPrimitive)?.takeIf { it.isString }?.content
                 ?: throw RsliveClient.Failure("rslive 返回了无效行文本。", "RSLIVE_PROTOCOL_ERROR")
             if (!word.containsMatchIn(text)) return null
+            // rslive 的 def 会漏掉带注入构造器的类，也会把 ?: 后的调用判成定义。
+            val declared = if (path.endsWith(".kt") || path.endsWith(".kts")) {
+                declaration.containsMatchIn(text) || (definition && !text.trimStart().startsWith("?:"))
+            } else definition
+            if (definitionsOnly && !declared) return null
             val kind = when {
-                definition -> "definition"
+                declared -> "definition"
                 testPath.containsMatchIn(path) -> "test"
                 call.containsMatchIn(text) -> "call"
                 else -> "reference"

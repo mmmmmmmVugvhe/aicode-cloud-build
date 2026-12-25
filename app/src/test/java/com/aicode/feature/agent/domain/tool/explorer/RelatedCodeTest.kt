@@ -93,6 +93,20 @@ class RelatedCodeTest {
     }
 
     @Test
+    fun classifiesKotlinDeclarationsAndElvisCallsFromExistingRows() = runTest {
+        val injected = row("tool/file/FileTools.kt", 44, "class ReadFileTool @Inject constructor(")
+        val use = row("workflow/StatefulAgentWorkflow.kt", 1519, "if (tool is ReadFileTool) {")
+        replies(matches = listOf(use, injected))
+        assertEquals(listOf("definition", "reference"), related.find("ReadFileTool", ".").map { it.kind })
+        val call = row("provider/OpenAIAdapter.kt", 1014, "    ?: modelToolResultText(message.toolName, message.result)")
+        val function = row("tool/ModelProjection.kt", 33, "fun modelToolResultText(toolName: String, transportJson: String): String? {")
+        replies(definitions = listOf(call, function), matches = listOf(call, function))
+        assertEquals(listOf("definition", "call"), related.find("modelToolResultText", ".").map { it.kind })
+        assertEquals(listOf(33), related.definitions("modelToolResultText", ".").map { it.line })
+        coVerify(exactly = 5) { client.query(any(), project) }
+    }
+
+    @Test
     fun sameFileCallerOutranksReferencesInOtherFiles() = runTest {
         replies(definitions = listOf(row("a.kt", 1, "fun go()")),
             matches = listOf(row("a.kt", 500, "go()")) + (1..12).map { row("b$it.kt", 2, "::go") })
