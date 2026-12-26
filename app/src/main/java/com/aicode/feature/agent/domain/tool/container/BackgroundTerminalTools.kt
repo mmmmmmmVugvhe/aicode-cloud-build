@@ -521,13 +521,15 @@ class TerminalSessionTool @Inject constructor(
             FileLogger.v(TAG, "读取 $tabId 输出 ${output.length} 字符")
             return@withContext ToolResult.Success(JsonPrimitive(output))
         }
-        val matched = filterOutputLines(output, regex)
-        FileLogger.v(TAG, "读取 $tabId 输出 ${output.length} 字符，filter=$filter 命中 ${matched.size} 行")
-        val text = if (matched.isEmpty()) {
-            "没有匹配 $filter 的行（原输出共 ${output.lineSequence().count()} 行）。"
-        } else {
-            matched.joinToString("\n")
+        val text = withContext(Dispatchers.Default) {
+            val matched = filterOutputLines(output, regex)
+            if (matched.isEmpty()) {
+                "没有匹配 $filter 的行（原输出共 ${output.lineSequence().count()} 行）。"
+            } else {
+                matched.joinToString("\n")
+            }
         }
+        FileLogger.v(TAG, "读取 $tabId 输出 ${output.length} 字符，filter=$filter 已返回 ${text.length} 字符")
         ToolResult.Success(JsonPrimitive(text))
     }
 

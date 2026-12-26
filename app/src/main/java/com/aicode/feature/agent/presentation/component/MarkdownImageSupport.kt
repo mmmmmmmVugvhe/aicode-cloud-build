@@ -33,6 +33,12 @@ import kotlinx.coroutines.withContext
  */
 internal val LocalMarkdownImageTransformer = staticCompositionLocalOf<ImageTransformer> { NoOpImageTransformer }
 
+/** `file://` 前缀剥成纯路径（`file:///a/b.png` → `/a/b.png`），供 copyToLocal/resolveFile 解析。 */
+internal fun normalizeMarkdownImagePath(link: String): String {
+    val t = link.trim()
+    return if (t.startsWith("file://")) t.removePrefix("file://") else t
+}
+
 private object NoOpImageTransformer : ImageTransformer {
     @Composable
     override fun transform(link: String): ImageData? = null
@@ -55,20 +61,22 @@ internal class MarkdownImageTransformer(
     @Composable
     override fun transform(link: String): ImageData? {
         if (!isLocalPath(link)) return null
-        val painter by produceState<Painter?>(initialValue = null, key1 = link) {
-            value = withContext(Dispatchers.IO) { decode(link) }
+        val localPath = normalizeMarkdownImagePath(link)
+        if (localPath.isEmpty()) return null
+        val painter by produceState<Painter?>(initialValue = null, key1 = localPath) {
+            value = withContext(Dispatchers.IO) { decode(localPath) }
         }
         val p = painter ?: return null
         val viewer = LocalImageViewer.current
         val clickLabel = stringResource(R.string.common_image_preview)
         // remember 住 modifier：ImageData 是 data class，每帧换一个新 Modifier 实例会让它的
         // equals 恒不成立，白白触发下游重组。
-        val modifier = remember(link, viewer, clickLabel) {
+        val modifier = remember(localPath, viewer, clickLabel) {
             Modifier
                 .fillMaxWidth()
                 .heightIn(max = MAX_HEIGHT_DP)
                 .clip(RoundedCornerShape(8.dp))
-                .clickable(onClickLabel = clickLabel) { viewer.show(markdownViewerRequest(link)) }
+                .clickable(onClickLabel = clickLabel) { viewer.show(markdownViewerRequest(localPath)) }
         }
         return ImageData(painter = p, modifier = modifier, contentScale = ContentScale.Fit)
     }

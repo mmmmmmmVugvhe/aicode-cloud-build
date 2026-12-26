@@ -1210,6 +1210,15 @@ class AgentRunManager @Inject constructor(
 
     private fun stopAgentSessionDirect(sessionId: String, stopDetail: String? = null) {
         val job = sessionJobs[sessionId]
+        val cmdJob = commandJobs[sessionId]
+        if (job?.isActive != true && cmdJob?.isActive == true) {
+            cmdJob.cancel()
+            _runningCommandSessions.value = _runningCommandSessions.value - sessionId
+            streamingAssistantStore.setCommandRunning(sessionId, false)
+            setCompacting(sessionId, false)
+            setAgentState(sessionId, AgentUIState.Idle)
+            return
+        }
         val isExternal = sessionId in externalSessionIds
         val isTeamChild = teamRuntime?.isTeamChild(sessionId) == true
         if (job?.isActive != true) {
@@ -2180,11 +2189,11 @@ class AgentRunManager @Inject constructor(
                     }
                     is AgentEvent.ToolCallFinished -> {
                         val msgId = "tool_${event.id}"
+                        val toolArgs = event.argsPreview ?: toolArgsByMsgId[msgId]
                         toolArgsByMsgId.remove(msgId)
                         removeRunningTool(sessionId, msgId)
                         // 工具结果是一条独立的完整行，与后续推理无关，因此旁路落库并保持入队顺序；
                         // 若还有调用方在等它，再把等待改挂到这个写入任务上（本 workflow 已不再等待）。
-                        val toolArgs = event.argsPreview ?: toolArgsByMsgId[msgId]
                         val persistJob = messagePersistenceUseCase.enqueue(
                             sessionId,
                             MessageRole.TOOL,
@@ -2342,6 +2351,8 @@ class AgentRunManager @Inject constructor(
             withContext(NonCancellable) {
                 // Reconcile the terminal state before handing this session to its next turn.
                 teamTerminalReports.remove(sessionId, teamTerminalReport)
+                // 本轮结束前把旁路落库排空：后续轮次（含排队请求、目标续跑、通知续跑）必须看到完整历史。
+                messagePersistenceUseCase.drainWrites()
                 val registeredJob = sessionJobs[sessionId]
                 if (registeredJob === ownJob || registeredJob == null || !registeredJob.isActive) {
                     sessionJobs.remove(sessionId)
@@ -2368,11 +2379,6 @@ class AgentRunManager @Inject constructor(
                 if (activeSessionIds().isEmpty()) {
                     releaseKeepalive()
                 }
-            }
-            withContext(NonCancellable) {
-                // 本轮结束前把旁路落库排空：后续轮次（含排队请求、目标续跑）必须看到完整历史，
-                // 但本轮推理与工具循环已经不等它。超时后降级继续，写入仍会照常完成。
-                messagePersistenceUseCase.drainWrites()
             }
         }
     }.also { job ->

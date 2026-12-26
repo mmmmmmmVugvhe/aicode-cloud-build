@@ -76,8 +76,15 @@ def _module_sources(kotlin_roots, java_roots, generated_java_roots):
 
 def _input_digest(files: Sequence[Path], dependencies: Sequence[Path], *, command: Sequence[str],
                   options: dict[str, object]) -> str:
+    return _input_digest_with_snapshot(files, dependencies, command=command, options=options)[0]
+
+
+def _input_digest_with_snapshot(files: Sequence[Path], dependencies: Sequence[Path], *,
+                                command: Sequence[str],
+                                options: dict[str, object]) -> tuple[str, dict[str, tuple[int, int]]]:
     digest = hashlib.sha256(json.dumps({"command": list(map(str, command)), "options": options},
                                        sort_keys=True, separators=(",", ":")).encode())
+    snapshot: dict[str, tuple[int, int]] = {}
     buffer = memoryview(bytearray(1024 * 1024))
     for path in sorted(set(files) | set(dependencies)):
         if path.is_dir():
@@ -95,13 +102,29 @@ def _input_digest(files: Sequence[Path], dependencies: Sequence[Path], *, comman
                     if entry.is_dir(follow_symlinks=False):
                         children.append((entry.path, relative + entry.name + '/'))
                     else:
-                        _hash_file(digest, Path(entry.path), prefix, relative + entry.name, buffer)
+                        file_path = Path(entry.path)
+                        st = file_path.stat()
+                        _hash_file(digest, file_path, prefix, relative + entry.name, buffer)
+                        snapshot[str(file_path)] = (st.st_size, st.st_mtime_ns)
                 pending.extend(reversed(children))
         elif path.is_file() and not path.is_symlink():
+            st = path.stat()
             _hash_file(digest, path, str(path.parent.resolve()).encode() + b"\0", path.name, buffer)
+            snapshot[str(path)] = (st.st_size, st.st_mtime_ns)
         else:
             raise SourceCompileError(f"Missing classpath input: {path}")
-    return digest.hexdigest()
+    return digest.hexdigest(), snapshot
+
+
+def _stat_snapshot_matches(snapshot: dict[str, tuple[int, int]]) -> bool:
+    for name, expected in snapshot.items():
+        try:
+            st = Path(name).stat()
+        except OSError:
+            return False
+        if (st.st_size, st.st_mtime_ns) != expected:
+            return False
+    return True
 
 
 def _hash_file(digest, file: Path, prefix: bytes, name: str, buffer: memoryview) -> None:
@@ -160,7 +183,7 @@ def _tree_manifest(root: Path) -> dict[str, str]:
 def compiler_jvm_args() -> list[str]:
     override = os.environ.get("BM_JVM_HEAP_MIB")
     if override is None:
-        heap = 3072
+        heap = 2560
     elif override.isdigit() and int(override) >= 512:
         heap = int(override)
     else:
@@ -324,8 +347,9 @@ def compile_android_module(*, name: str, kotlin_roots: Sequence[str | Path],
         "compiler_inputs": [str(path) for path in compiler_paths],
         "compiler_binaries": [str(path) for path in compiler_binaries],
     }
-    environment = _input_digest(
-        [*plugin_inputs, *compiler_paths, *compiler_binaries], dependencies,
+    env_files = [*plugin_inputs, *compiler_paths, *compiler_binaries]
+    environment, env_stat_snapshot = _input_digest_with_snapshot(
+        env_files, dependencies,
         command=compiler, options=environment_options,
     )
     fingerprint_payload = json.dumps({
@@ -383,12 +407,13 @@ def compile_android_module(*, name: str, kotlin_roots: Sequence[str | Path],
                 _file_manifest(verified_kotlin) != kotlin_manifest or
                 _file_manifest(verified_java_inputs) != java_manifest):
             raise SourceCompileError(f"Module {name} source files changed during compilation")
-        verified_environment = _input_digest(
-            [*plugin_inputs, *compiler_paths, *compiler_binaries], dependencies,
-            command=compiler, options=environment_options,
-        )
-        if verified_environment != environment:
-            raise SourceCompileError(f"Module {name} compiler or classpath changed during compilation")
+        if not _stat_snapshot_matches(env_stat_snapshot):
+            verified_environment = _input_digest(
+                env_files, dependencies,
+                command=compiler, options=environment_options,
+            )
+            if verified_environment != environment:
+                raise SourceCompileError(f"Module {name} compiler or classpath changed during compilation")
         outputs = _tree_manifest(staging)
         if not any(path.endswith('.class') for path in outputs):
             raise SourceCompileError(f"Module {name} generated no class files")

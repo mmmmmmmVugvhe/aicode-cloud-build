@@ -7,6 +7,10 @@ import com.aicode.feature.agent.presentation.MessageRole
 import io.mockk.coEvery
 import io.mockk.mockk
 import io.mockk.slot
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.async
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -127,6 +131,39 @@ class MessagePersistenceUseCaseTest {
         ).join()
 
         assertEquals(700, inserted.captured.durationMillis)
+    }
+
+    @Test
+    fun buildHistory_waitsForEnqueuedWritesAndDoesNotReturnStaleCache() = runBlocking {
+        val dao = mockk<AgentMessageDao>(relaxed = true)
+        val database = mockk<AgentDatabase>(relaxed = true)
+        val initial = AgentMessageEntity(id = "u1", sessionId = "session", role = "USER", content = "old", timestamp = 100L)
+        val added = AgentMessageEntity(id = "a2", sessionId = "session", role = "ASSISTANT", content = "new", timestamp = 200L)
+        var rows = listOf(initial)
+        coEvery { dao.getMessagesBySessionOnce("session") } answers { rows }
+        val useCase = MessagePersistenceUseCase(dao, database)
+
+        val first = useCase.buildHistory("session", "PENDING")
+        assertEquals(listOf("old"), first.map { it.content })
+
+        val insertStarted = CompletableDeferred<Unit>()
+        val releaseInsert = CompletableDeferred<Unit>()
+        coEvery { dao.insert(any()) } coAnswers {
+            insertStarted.complete(Unit)
+            releaseInsert.await()
+            rows = rows + added
+            Unit
+        }
+
+        useCase.enqueue(sessionId = "session", role = MessageRole.ASSISTANT, content = "new", id = "a2")
+        insertStarted.await()
+        val secondDeferred = async { useCase.buildHistory("session", "PENDING") }
+        delay(120)
+        assertFalse("写入尚未落库时 buildHistory 不应提前返回旧缓存", secondDeferred.isCompleted)
+
+        releaseInsert.complete(Unit)
+        val second = secondDeferred.await()
+        assertEquals(listOf("old", "new"), second.map { it.content })
     }
 
     @Test

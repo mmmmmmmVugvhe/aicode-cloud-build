@@ -222,6 +222,9 @@ class MessagePersistenceUseCase @Inject constructor(
                         durationMillis = durationMillis
                     )
                 )
+                // 写库提交后、Job 完成前同步递增版本号并清缓存：awaitQueued 返回时 dbVersion 必已反映本次写入，
+                // 不依赖 Room InvalidationTracker 异步回调时机。
+                invalidateHistory(sessionId)
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
@@ -343,6 +346,8 @@ class MessagePersistenceUseCase @Inject constructor(
      * 已被上下文压缩标记的消息（isCompacted=true）不参与回放。
      */
     suspend fun buildHistory(sessionId: String, pendingToolMarker: String): List<AgentMessage> {
+        // 先等已入队的异步写入落地，避免后续轮次读到缺末尾工具结果的历史。
+        awaitQueued()
         // 版本化缓存：agent_messages 表无变更且 marker 相同时直接复用上次重建结果，
         // 避免工具循环中每轮 LLM 调用都全量读库 + 多次遍历 + JSON 解码。
         // InvalidationTracker 覆盖所有写路径（含 rewind 删除、压缩标记、冷启动清理），不会漏失效。

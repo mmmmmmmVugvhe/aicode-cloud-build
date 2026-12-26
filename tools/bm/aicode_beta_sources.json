@@ -12,7 +12,7 @@
   "jvm_target": "17",
   "kotlin_version": "2.2.21",
   "ksp_version": "2.2.21-2.0.5",
-  "sources_sha256": "cfce507028acc34e10a3a5e459e59abe39d473a25bd9b009132e2da7e3dbfac8",
+  "sources_sha256": "c19e77c24f2515c32a210e04c3cc19b324ebb7228f0fdce428db85fc5f309aa5",
   "sources_sha256_validated": true,
   "out_dir": "build/bm-source/armsoloBeta",
   "apk_packaging_validated": true,

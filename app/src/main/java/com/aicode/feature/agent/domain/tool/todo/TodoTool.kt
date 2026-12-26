@@ -11,6 +11,7 @@ import com.aicode.feature.agent.domain.tool.ToolParameter
 import com.aicode.feature.agent.domain.tool.ToolCapability
 import com.aicode.feature.agent.domain.tool.ToolPermissionPolicy
 import com.aicode.feature.agent.domain.tool.ToolResult
+import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -86,6 +87,8 @@ class TodoTool @Inject constructor(
 
         return try {
             replaceTodos(args, sessionId)
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             FileLogger.e(TAG, "todo 工具执行失败: ${e.message}", e)
             ToolResult.Error("待办操作失败：${e.message}")
@@ -121,10 +124,7 @@ class TodoTool @Inject constructor(
             ))
         }
 
-        todoItemDao.deleteBySession(sessionId)
-        if (entities.isNotEmpty()) {
-            todoItemDao.upsertAll(entities)
-        }
+        todoItemDao.replaceBySession(sessionId, entities)
         FileLogger.d(TAG, "todo replace: 同步了 ${entities.size} 项待办")
 
         return listTodos(sessionId)

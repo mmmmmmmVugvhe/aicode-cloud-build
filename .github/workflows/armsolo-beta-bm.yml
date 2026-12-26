@@ -163,7 +163,8 @@ jobs:
           set -euo pipefail
           bash gradlew :app:testArmsoloDebugUnitTest --stacktrace --max-workers=2 \
             "-PAICODE_VERSION_CODE=$VERSION_CODE" "-PAICODE_VERSION_NAME=$VERSION_NAME" \
-            '-Dorg.gradle.jvmargs=-Xmx4096m -XX:MaxMetaspaceSize=1024m -XX:+UseParallelGC'
+            '-Dorg.gradle.jvmargs=-Xmx4096m -XX:MaxMetaspaceSize=1024m -XX:+UseParallelGC' \
+            '-Pkotlin.daemon.jvmargs=-Xms1024m -Xmx3072m -XX:+UseSerialGC'
 
       - name: Build signed APK from source with BM
         shell: bash
