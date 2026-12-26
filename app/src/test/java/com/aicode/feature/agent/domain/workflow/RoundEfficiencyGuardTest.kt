@@ -69,12 +69,14 @@ class RoundEfficiencyGuardTest {
     }
 
     @Test
-    fun nudgeMessageExplainsParallelExecutionAndIsBilingual() {
-        val msg = RoundEfficiencyGuard().nudgeMessage()
-        assertTrue(msg.contains("parallel"))
-        assertTrue(msg.contains("ONE round"))
-        assertTrue(msg.contains("not new task authorization"))
+    fun nudgeMessageIsChineseAndTechnicalDetailKeepsEnglishOriginal() {
+        val guard = RoundEfficiencyGuard()
+        val msg = guard.nudgeMessage()
         assertTrue(msg.contains("工具执行是并行的"))
         assertTrue(msg.contains("只发一次"))
+        val detail = guard.nudgeTechnicalDetail()
+        assertTrue(detail.contains("parallel"))
+        assertTrue(detail.contains("ONE round"))
+        assertTrue(detail.contains("not new task authorization"))
     }
 }
