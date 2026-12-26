@@ -135,8 +135,8 @@ private val ViewImageThumbSize = 64.dp
 private val ViewImageItemWidth = 104.dp
 
 /** 画廊格尺寸与列数：2×2 网格。 */
-private val GalleryCellWidth = 140.dp
-private val GalleryCellHeight = 90.dp
+private val GalleryCellWidth = 128.dp
+private val GalleryCellHeight = 128.dp
 private const val GALLERY_COLUMNS = 2
 
 internal const val DIFF_COLLAPSE_THRESHOLD = 20
@@ -1329,8 +1329,8 @@ private fun ViewImageStripItem(path: String, running: Boolean) {
 }
 
 /**
- * sendFile / generateImage 的图片卡片：运行中按参数先出骨架格与文件名，
- * 完成后换成 2×2 网格画廊，底部给「全屏浏览」「全部保存」。
+ * sendFile / generateImage 的图片卡片：运行中按参数先出骨架格，完成后换成 2×2 网格画廊；
+ * 「全屏」「保存」放在标题行右侧，不占正文宽度。
  */
 @Composable
 private fun ImageGalleryCard(
@@ -1350,12 +1350,33 @@ private fun ImageGalleryCard(
             .padding(top = Spacing.xs)
     ) {
         Column(modifier = Modifier.padding(Spacing.md)) {
-            Text(
-                text = if (running) "正在发送 ${pending.size} 张图片" else "${images.size} 张图片已发送",
-                color = MaterialTheme.colorScheme.onSurface,
-                style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.Medium
-            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = if (running) "正在发送 ${pending.size} 张图片" else "${images.size} 张图片已发送",
+                    color = MaterialTheme.colorScheme.onSurface,
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.Medium,
+                    modifier = Modifier.weight(1f)
+                )
+                if (!running && images.isNotEmpty()) {
+                    GalleryActionButton(
+                        text = "全屏",
+                        contentColor = MaterialTheme.colorScheme.primary,
+                        onClick = { viewer.show(images.first().toViewerRequest()) }
+                    )
+                    GalleryActionButton(
+                        text = "保存",
+                        contentColor = MaterialTheme.colorScheme.primary,
+                        onClick = {
+                            scope.launch {
+                                val saved = saveImagesToGallery(context, images, fileAccess)
+                                val message = if (saved > 0) "已保存 $saved 张图片到相册" else "保存失败"
+                                Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
+                            }
+                        }
+                    )
+                }
+            }
             Spacer(Modifier.height(Spacing.sm))
             if (running) {
                 pending.chunked(GALLERY_COLUMNS).forEach { rowItems ->
@@ -1380,26 +1401,6 @@ private fun ImageGalleryCard(
                         }
                     }
                     Spacer(Modifier.height(Spacing.sm))
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
-                    GalleryActionButton(
-                        text = "全屏浏览",
-                        containerColor = MaterialTheme.colorScheme.primaryContainer,
-                        contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                        onClick = { viewer.show(images.first().toViewerRequest()) }
-                    )
-                    GalleryActionButton(
-                        text = "全部保存",
-                        containerColor = MaterialTheme.colorScheme.surfaceVariant,
-                        contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                        onClick = {
-                            scope.launch {
-                                val saved = saveImagesToGallery(context, images, fileAccess)
-                                val message = if (saved > 0) "已保存 $saved 张图片到相册" else "保存失败"
-                                Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
-                            }
-                        }
-                    )
                 }
             }
         }
@@ -1430,61 +1431,46 @@ private fun GalleryCellContent(
     onClick: () -> Unit,
     onClickLabel: String
 ) {
-    Column {
-        Box(
-            modifier = Modifier
-                .size(width = GalleryCellWidth, height = GalleryCellHeight)
-                .clip(RoundedCornerShape(Radius.sm))
-                .clickable(onClickLabel = onClickLabel, onClick = onClick),
-            contentAlignment = Alignment.Center
-        ) {
-            ThumbnailContent(load = load, contentDescription = name, modifier = Modifier.fillMaxSize())
-            if (load is ThumbnailLoad.Failed) {
-                Text(
-                    text = stringResource(R.string.common_image_load_failed),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    style = MaterialTheme.typography.labelSmall,
-                    textAlign = TextAlign.Center,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(horizontal = Spacing.xs)
-                )
-            }
+    Box(
+        modifier = Modifier
+            .size(width = GalleryCellWidth, height = GalleryCellHeight)
+            .clip(RoundedCornerShape(Radius.md))
+            .clickable(onClickLabel = onClickLabel, onClick = onClick),
+        contentAlignment = Alignment.Center
+    ) {
+        ThumbnailContent(load = load, contentDescription = name, modifier = Modifier.fillMaxSize())
+        if (load is ThumbnailLoad.Failed) {
+            Text(
+                text = stringResource(R.string.common_image_load_failed),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style = MaterialTheme.typography.labelSmall,
+                textAlign = TextAlign.Center,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(horizontal = Spacing.xs)
+            )
         }
-        Text(
-            text = name,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.width(GalleryCellWidth)
-        )
     }
 }
 
 @Composable
-private fun RowScope.GalleryActionButton(
+private fun GalleryActionButton(
     text: String,
-    containerColor: Color,
     contentColor: Color,
     onClick: () -> Unit
 ) {
-    Surface(
-        shape = RoundedCornerShape(Radius.md),
-        color = containerColor,
+    Box(
         modifier = Modifier
-            .weight(1f)
+            .clip(RoundedCornerShape(Radius.sm))
             .clickable(onClickLabel = text, onClick = onClick)
+            .padding(horizontal = Spacing.sm, vertical = Spacing.xs)
     ) {
         Text(
             text = text,
             color = contentColor,
-            style = MaterialTheme.typography.labelLarge,
-            textAlign = TextAlign.Center,
-            maxLines = 1,
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(vertical = Spacing.sm)
+            style = MaterialTheme.typography.labelMedium,
+            fontWeight = FontWeight.Medium,
+            maxLines = 1
         )
     }
 }
