@@ -157,6 +157,17 @@ def _tree_manifest(root: Path) -> dict[str, str]:
     return result
 
 
+def compiler_jvm_args() -> list[str]:
+    override = os.environ.get("BM_JVM_HEAP_MIB")
+    if override is None:
+        heap = 3072
+    elif override.isdigit() and int(override) >= 512:
+        heap = int(override)
+    else:
+        raise SourceCompileError("BM_JVM_HEAP_MIB must be an integer >= 512")
+    return [f"-Xms{min(1024, heap)}m", f"-Xmx{heap}m", "-XX:+UseSerialGC"]
+
+
 def _kotlin_backend_threads() -> str:
     override = os.environ.get("BM_COMPILER_THREADS")
     if override is not None:
@@ -169,6 +180,7 @@ def _kotlin_backend_threads() -> str:
 def _invoke_kotlin(command: Sequence[str], args: Sequence[str], *, cwd: Path,
                    daemon_workdir: Path, use_daemon: bool) -> tuple[int, str, str]:
     entries = list(map(str, command))
+    jvm_args = compiler_jvm_args()
     classpath_index = next((index for index, value in enumerate(entries)
                             if value in {"-cp", "-classpath"}), -1)
     compiler_classpath = (entries[classpath_index + 1].split(os.pathsep)
@@ -178,7 +190,8 @@ def _invoke_kotlin(command: Sequence[str], args: Sequence[str], *, cwd: Path,
     if can_use_daemon:
         from bm import KotlinDaemon
         daemon_workdir.mkdir(parents=True, exist_ok=True)
-        signature = (entries[0], tuple(compiler_classpath), tuple(entries[1:classpath_index]))
+        signature = (entries[0], tuple(compiler_classpath),
+                     tuple([*entries[1:classpath_index], *jvm_args]))
         key = str(daemon_workdir.resolve())
         cached = _DAEMON_CLIENTS.get(key)
         if cached is not None and cached[0] != signature:
@@ -188,7 +201,7 @@ def _invoke_kotlin(command: Sequence[str], args: Sequence[str], *, cwd: Path,
             client = KotlinDaemon({
                 "java": entries[0],
                 "classpath": compiler_classpath,
-                "jvm_args": entries[1:classpath_index],
+                "jvm_args": [*entries[1:classpath_index], *jvm_args],
             }, workdir=daemon_workdir)
             # 进程要在多次源码构建间常驻，客户端句柄也必须存活，避免 Popen 被回收。
             _DAEMON_CLIENTS[key] = (signature, client)
@@ -200,8 +213,8 @@ def _invoke_kotlin(command: Sequence[str], args: Sequence[str], *, cwd: Path,
             return code, output, "daemon"
         except Exception:
             pass
-    result = subprocess.run([*entries, *args], cwd=cwd, stdout=subprocess.PIPE,
-                            stderr=subprocess.STDOUT, text=True)
+    result = subprocess.run([entries[0], *jvm_args, *entries[1:], *args], cwd=cwd,
+                            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
     return result.returncode, result.stdout or "", "process"
 
 
@@ -213,7 +226,7 @@ def compile_android_module(*, name: str, kotlin_roots: Sequence[str | Path],
                            serialization_plugin: str | Path | None = None,
                            compiler_inputs: Sequence[str | Path] = (), jvm_target: str = "17",
                            force: bool = False, use_daemon: bool = True) -> dict[str, object]:
-    """Compile source roots, using KSP-generated roots as source only, never as a cache input.
+    """Compile source roots; KSP-generated sources are included in the cache fingerprint.
 
     Kotlin receives Java source roots for symbol resolution; javac then compiles those Java
     files against the newly-produced Kotlin output. Work is staged and an existing module

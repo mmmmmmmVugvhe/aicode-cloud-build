@@ -1405,7 +1405,7 @@ private fun PendingGalleryCell(item: PendingGalleryImage, modifier: Modifier = M
 
 @Composable
 private fun AttachmentGalleryCell(attachment: AgentAttachment, modifier: Modifier = Modifier, onClick: () -> Unit) {
-    val load = rememberHostThumbnail(attachment.localPath)
+    val load = rememberHostThumbnail(attachment.localPath, attachment.containerPath)
     GalleryCellContent(
         name = attachment.fileName.ifBlank { attachment.containerPath.substringAfterLast('/') },
         load = load,

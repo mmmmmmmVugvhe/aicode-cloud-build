@@ -115,6 +115,22 @@ class ToolPermissionPolicyEngineTest {
     }
 
     @Test
+    fun wholeToolDeny_blocksBashBuiltinSafeAndAllowedCommands() = runTest {
+        val e = engine(PermissionRule("Bash", PermissionRule.WHOLE_TOOL, PermissionDecision.DENY))
+        val safe = e.evaluate(tool(ToolCapability.EXECUTE_COMMANDS), "Bash", bash("ls -la"), AgentMode.AUTO)
+        val ordinary = e.evaluate(tool(ToolCapability.EXECUTE_COMMANDS), "Bash", bash("git push"), AgentMode.AUTO)
+        assertEquals(ToolPermissionPolicyEngine.Verdict.DENY, safe.verdict)
+        assertEquals(ToolPermissionPolicyEngine.Verdict.DENY, ordinary.verdict)
+    }
+
+    @Test
+    fun wholeToolDeny_blocksTerminalShellBranch() = runTest {
+        val e = engine(PermissionRule("terminal", PermissionRule.WHOLE_TOOL, PermissionDecision.DENY))
+        val r = e.evaluate(tool(ToolCapability.EXECUTE_COMMANDS), "terminal", terminal("start"), AgentMode.AUTO)
+        assertEquals(ToolPermissionPolicyEngine.Verdict.DENY, r.verdict)
+    }
+
+    @Test
     fun autoMode_stillBlocksCatastrophicRm() = runTest {
         val e = engine()
         val r = e.evaluate(tool(ToolCapability.EXECUTE_COMMANDS), "Bash", bash("rm -rf /"), AgentMode.AUTO)

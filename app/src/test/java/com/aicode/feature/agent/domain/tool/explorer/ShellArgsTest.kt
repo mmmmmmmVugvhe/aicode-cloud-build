@@ -78,6 +78,32 @@ class ShellArgsTest {
         assertNull(splitPipes(listOf("|", "head", "-30")))
     }
 
+    @Test
+    fun parseShellWordsAndPipes_quotedPipeIsLiteralAndUnspacedPipeSplits() {
+        val (w1, p1) = parseShellWordsAndPipes("-F '|' src")!!
+        assertEquals(listOf("-F", "|", "src"), w1)
+        assertTrue(p1.isEmpty())
+
+        val (w2, p2) = parseShellWordsAndPipes("-e \"|\" src|head -30")!!
+        assertEquals(listOf("-e", "|", "src"), w2)
+        assertEquals(listOf(listOf("head", "-30")), p2)
+
+        val (w3, p3) = parseShellWordsAndPipes("-F a\\|b src")!!
+        assertEquals(listOf("-F", "a|b", "src"), w3)
+        assertTrue(p3.isEmpty())
+
+        val (w4, p4) = parseShellWordsAndPipes("")!!
+        assertTrue(w4.isEmpty() && p4.isEmpty())
+    }
+
+    @Test
+    fun parseShellWordsAndPipes_rejectsInvalidPipeAndUnclosedQuote() {
+        assertNull(parseShellWordsAndPipes("| head -2"))
+        assertNull(parseShellWordsAndPipes("foo || head"))
+        assertNull(parseShellWordsAndPipes("foo |"))
+        assertNull(parseShellWordsAndPipes("foo 'unclosed"))
+    }
+
     // ---------- headLinesOf ----------
 
     @Test

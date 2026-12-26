@@ -52,10 +52,12 @@ class ListFilesTool @Inject constructor(
     override suspend fun execute(args: Map<String, JsonElement>): ToolResult {
         return try {
             val rawArgs = args["args"]?.jsonPrimitive?.contentOrNull.orEmpty()
-            val tokens = parseShellWords(rawArgs)
-                ?: return ToolResult.Error("args 中存在未闭合的引号", "INVALID_ARGS")
-            val (lsTokens, pipeSegments) = splitPipes(tokens)
-                ?: return ToolResult.Error("管道符前缺少 ls 参数", "INVALID_PIPE")
+            val (lsTokens, pipeSegments) = parseShellWordsAndPipes(rawArgs)
+                ?: return if (parseShellWords(rawArgs) == null) {
+                    ToolResult.Error("args 中存在未闭合的引号", "INVALID_ARGS")
+                } else {
+                    ToolResult.Error("管道符前缺少 ls 参数或管道段为空", "INVALID_PIPE")
+                }
             val headLimits = pipeSegments.map { seg ->
                 headLinesOf(seg)
                     ?: return ToolResult.Error("list 仅支持 | head [-n N] 截断输出，不支持其它管道命令", "INVALID_PIPE")

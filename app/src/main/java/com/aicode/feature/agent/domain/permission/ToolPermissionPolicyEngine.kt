@@ -405,6 +405,15 @@ class ToolPermissionPolicyEngine @Inject constructor(
         args: Map<String, JsonElement>,
         forceAsk: Boolean = false
     ): EvalResult {
+        // 整工具 DENY（配置 deny 写 "Bash"/"terminal" → pattern="*"）与 evaluateGeneric 对齐；
+        // 只补 DENY 不补整工具 ALLOW，避免绕过下方对 rm 目标路径的精细校验。
+        if (rules.any { it.decision == PermissionDecision.DENY && it.pattern == PermissionRule.WHOLE_TOOL }) {
+            return EvalResult(
+                Verdict.DENY,
+                emptyList(),
+                denyReason = appContext.getString(R.string.tool_permission_rule_denied)
+            )
+        }
         val command = ((args["command"] ?: args["input"]) as? JsonPrimitive)?.content
             ?: return EvalResult(Verdict.ASK, emptyList())
 

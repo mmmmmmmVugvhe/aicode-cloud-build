@@ -9,8 +9,9 @@ internal data class RsliveSearchArgs(
 )
 
 internal fun parseRsliveSearchArgs(raw: String, home: String): RsliveSearchArgs {
-    val tokens = parseShellWords(raw) ?: throw IllegalArgumentException("args 中的引号未闭合。")
-    val (words, pipes) = splitPipes(tokens) ?: throw IllegalArgumentException("args 必须包含查询词。")
+    val (words, pipes) = parseShellWordsAndPipes(raw) ?: throw IllegalArgumentException(
+        if (parseShellWords(raw) == null) "args 中的引号未闭合。" else "args 管道格式无效（仅支持末尾 | head [-n N] 截断）。"
+    )
     val head = pipes.map { headLinesOf(it) ?: throw IllegalArgumentException("只支持末尾 | head [-n N] 截断。") }.minOrNull()
     val globs = mutableListOf<String>()
     val options = mutableListOf<String>()

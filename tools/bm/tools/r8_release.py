@@ -30,6 +30,7 @@ if str(_PROJECT) not in sys.path:
     sys.path.insert(0, str(_PROJECT))
 
 from tools.aicode_source_config import SourceConfigError, load_source_config  # noqa: E402
+from tools.android_source_compile import compiler_jvm_args  # noqa: E402
 
 SCHEMA_VERSION = 1
 FINGERPRINT_SCHEMA_VERSION = 1
@@ -445,6 +446,7 @@ def compute_fingerprint(toolchain: Toolchain, program_inputs, rules, resources_a
         "fingerprint_schema": FINGERPRINT_SCHEMA_VERSION,
         "config": toolchain.config,
         "tools": dict(toolchain.tool_hashes),
+        "java": toolchain.java_version_line,
         "min_api": toolchain.config["min_sdk"],
         "rules": rule_entries,
         "program": program_entries,
@@ -995,7 +997,7 @@ def release(request: ReleaseRequest) -> dict:
         mapping_work = work / "mapping.txt"
         threads = _compiler_thread_count()
         r8_argv = [
-            str(toolchain.java), "-cp", str(toolchain.r8_jar), "com.android.tools.r8.R8",
+            str(toolchain.java), *compiler_jvm_args(), "-cp", str(toolchain.r8_jar), "com.android.tools.r8.R8",
             "--release", "--classfile", "--thread-count", threads,
             "--lib", str(toolchain.android_jar),
             "--lib", str(toolchain.jdk_home),
@@ -1033,7 +1035,7 @@ def release(request: ReleaseRequest) -> dict:
         dex_work = work / "dex"
         dex_work.mkdir()
         d8_argv = [
-            str(toolchain.java), "-cp", str(toolchain.d8_jar), "com.android.tools.r8.D8",
+            str(toolchain.java), *compiler_jvm_args(), "-cp", str(toolchain.d8_jar), "com.android.tools.r8.D8",
             "--release", "--thread-count", threads, "--min-api", str(config["min_sdk"]),
             "--lib", str(toolchain.android_jar),
             "--classpath", str(toolchain.desugar_library_jar),
@@ -1045,7 +1047,7 @@ def release(request: ReleaseRequest) -> dict:
         desugar_dex_work = work / "desugar-lib-dex"
         desugar_dex_work.mkdir()
         l8_argv = [
-            str(toolchain.java), "-cp", str(toolchain.r8_jar), "com.android.tools.r8.L8",
+            str(toolchain.java), *compiler_jvm_args(), "-cp", str(toolchain.r8_jar), "com.android.tools.r8.L8",
             "--release", "--thread-count", threads, "--min-api", str(config["min_sdk"]),
             "--lib", str(toolchain.android_jar),
             "--desugared-lib", str(work / "desugar.json"),

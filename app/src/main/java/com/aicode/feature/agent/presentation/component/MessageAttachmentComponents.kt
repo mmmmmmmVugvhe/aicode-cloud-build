@@ -196,7 +196,7 @@ private fun AttachmentThumb(attachment: AgentAttachment) {
 @Composable
 private fun AttachmentImageThumb(attachment: AgentAttachment) {
     ThumbnailContent(
-        load = rememberHostThumbnail(attachment.localPath),
+        load = rememberHostThumbnail(attachment.localPath, attachment.containerPath),
         contentDescription = attachment.fileName.ifBlank { stringResource(R.string.common_image_preview) },
         modifier = Modifier.fillMaxSize()
     )
@@ -242,15 +242,20 @@ private const val THUMBNAIL_MAX_SOURCE_BYTES = 24L * 1024 * 1024
 
 /** 宿主本地路径的缩略图：命中 [ThumbnailCache] 时直接给真图，不闪占位。 */
 @Composable
-internal fun rememberHostThumbnail(path: String): ThumbnailLoad {
+internal fun rememberHostThumbnail(path: String, fallbackContainerPath: String? = null): ThumbnailLoad {
+    val fileAccess = rememberChatFileAccess()
     // 状态按 path 重新 remember：列表回收复用同一个组合位时，路径一变必须回到骨架，
     // 否则会把上一张图挂在新路径上。
-    val state = remember(path) {
-        mutableStateOf(path.takeIf { it.isNotBlank() }?.let { ThumbnailCache.peek(it) }?.let { ThumbnailLoad.Ready(it) } ?: ThumbnailLoad.Loading)
+    val state = remember(path, fallbackContainerPath) {
+        mutableStateOf<ThumbnailLoad>(path.takeIf { it.isNotBlank() }?.let { ThumbnailCache.peek(it) }?.let { ThumbnailLoad.Ready(it) } ?: ThumbnailLoad.Loading)
     }
-    LaunchedEffect(path) {
+    LaunchedEffect(path, fallbackContainerPath, fileAccess) {
         if (state.value is ThumbnailLoad.Ready) return@LaunchedEffect
-        state.value = withContext(Dispatchers.IO) { loadHostThumbnail(path) }
+        var load = withContext(Dispatchers.IO) { loadHostThumbnail(path) }
+        if (load is ThumbnailLoad.Failed && !fallbackContainerPath.isNullOrBlank()) {
+            load = withContext(Dispatchers.IO) { loadContainerThumbnail(fallbackContainerPath, fileAccess) }
+        }
+        state.value = load
     }
     return state.value
 }
@@ -430,23 +435,36 @@ private fun copyIntoGallery(context: Context, source: File, attachment: AgentAtt
             put(MediaStore.Images.Media.IS_PENDING, 1)
         }
         val uri = resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values) ?: return false
-        val copied = resolver.openOutputStream(uri)?.use { out ->
-            FileInputStream(source).use { input -> input.copyTo(out) }
-            true
-        } ?: false
-        if (!copied) {
-            resolver.delete(uri, null, null)
-            return false
+        val ok = try {
+            val copied = resolver.openOutputStream(uri)?.use { out ->
+                FileInputStream(source).use { input -> input.copyTo(out) }
+                true
+            } ?: false
+            if (copied) {
+                values.clear()
+                values.put(MediaStore.Images.Media.IS_PENDING, 0)
+                resolver.update(uri, values, null, null) > 0
+            } else {
+                false
+            }
+        } catch (_: Exception) {
+            false
         }
-        values.clear()
-        values.put(MediaStore.Images.Media.IS_PENDING, 0)
-        resolver.update(uri, values, null, null)
-        return true
+        if (!ok) runCatching { resolver.delete(uri, null, null) }
+        return ok
     }
     val dir = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_PICTURES), GALLERY_SUBDIR)
     if (!dir.isDirectory && !dir.mkdirs()) return false
-    val target = File(dir, name)
-    source.copyTo(target, overwrite = true)
+    val base = name.substringBeforeLast('.', name)
+    val ext = name.substringAfterLast('.', "")
+    var target = File(dir, name)
+    var seq = 1
+    while (target.exists()) {
+        val candidate = if (ext.isEmpty()) "$base ($seq)" else "$base ($seq).$ext"
+        target = File(dir, candidate)
+        seq++
+    }
+    source.copyTo(target, overwrite = false)
     MediaScannerConnection.scanFile(context, arrayOf(target.absolutePath), arrayOf(mime), null)
     return true
 }

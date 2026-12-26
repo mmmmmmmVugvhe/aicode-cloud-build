@@ -92,6 +92,82 @@ fun splitPipes(tokens: List<String>): Pair<List<String>, List<List<String>>>? {
 }
 
 /**
+ * 单次扫描同时拆出参数词与管道段：只有引号外、未转义的 `|` 才是管道分隔符，
+ * 支持 `src|head` 无空格写法。引号未闭合、管道前无参数或存在空管道段时返回 null。
+ */
+fun parseShellWordsAndPipes(input: String): Pair<List<String>, List<List<String>>>? {
+    val words = mutableListOf<String>()
+    val pipes = mutableListOf<MutableList<String>>()
+    val current = StringBuilder()
+    var quote: Char? = null
+    var tokenStarted = false
+    var i = 0
+
+    fun flushWord() {
+        if (tokenStarted) {
+            val target = pipes.lastOrNull() ?: words
+            target.add(current.toString())
+            current.clear()
+            tokenStarted = false
+        }
+    }
+
+    while (i < input.length) {
+        val c = input[i]
+        when {
+            quote == '\'' -> {
+                if (c == '\'') quote = null else current.append(c)
+                tokenStarted = true
+            }
+            quote == '"' -> {
+                when (c) {
+                    '"' -> quote = null
+                    '\\' -> {
+                        if (i + 1 < input.length) {
+                            i++
+                            current.append(input[i])
+                        } else {
+                            current.append(c)
+                        }
+                    }
+                    else -> current.append(c)
+                }
+                tokenStarted = true
+            }
+            c == '\\' -> {
+                if (i + 1 < input.length) {
+                    i++
+                    current.append(input[i])
+                } else {
+                    current.append(c)
+                }
+                tokenStarted = true
+            }
+            c == '\'' || c == '"' -> {
+                quote = c
+                tokenStarted = true
+            }
+            c == '|' -> {
+                flushWord()
+                if (pipes.isNotEmpty() && pipes.last().isEmpty()) return null
+                if (pipes.isEmpty() && words.isEmpty()) return null
+                pipes.add(mutableListOf())
+            }
+            c.isWhitespace() -> flushWord()
+            else -> {
+                current.append(c)
+                tokenStarted = true
+            }
+        }
+        i++
+    }
+    if (quote != null) return null
+    flushWord()
+    if (pipes.isNotEmpty() && pipes.last().isEmpty()) return null
+    return words to pipes.map { it.toList() }
+}
+
+/**
  * head 管道段白名单：仅 `head`（默认 10 行）、`head -N`、`head -n N`，N 必须纯数字。
  * 返回该段允许输出的行数；命令不是 head、或带其它参数（含 `;`、重定向、`head -c` 等）返回 null。
  */

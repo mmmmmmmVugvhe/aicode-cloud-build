@@ -11,6 +11,8 @@ import subprocess
 import tempfile
 from typing import Mapping, Sequence
 
+from tools.android_source_compile import compiler_jvm_args
+
 
 KSP_MAIN_CLASS = "com.google.devtools.ksp.cmdline.KSPJvmMain"
 _GENERATED_SOURCE_PARTS = {"build", ".gradle", "generated", "generated-sources", "ksp", "kapt"}
@@ -212,6 +214,7 @@ def _build_command(request: KspRequest, validated: dict, output_root: Path) -> l
     outputs = _outputs(output_root)
     args = [
         str(validated["java"]),
+        *compiler_jvm_args(),
         "-cp",
         os.pathsep.join(str(path) for path in validated["ksp_classpath"]),
         KSP_MAIN_CLASS,

@@ -82,6 +82,17 @@ class RsliveSearchArgsTest {
     }
 
     @Test
+    fun quotedSinglePipeIsSearchedAsLiteralAndUnspacedPipeTruncates() {
+        val pipeSearch = parseRsliveSearchArgs("-F '|' src", "/root")
+        assertEquals(listOf("find", "|", "src", "-s", "--json", "-n", "601"), pipeSearch.arguments)
+        assertEquals(SEARCH_DEFAULT_MAX_LINES, pipeSearch.limit)
+
+        val unspaced = parseRsliveSearchArgs("-F foo src|head -30", "/root")
+        assertEquals(listOf("find", "foo", "src", "-s", "--json", "-n", "31"), unspaced.arguments)
+        assertEquals(30, unspaced.limit)
+    }
+
+    @Test
     fun rsliveFiltersAndFilesOrCountOutputAreMappedWithoutRgFlags() {
         val parsed = parseRsliveSearchArgs("needle src --and required --or alternative --exclude build -l", "/root")
         val counted = parseRsliveSearchArgs("needle src -c", "/root")
