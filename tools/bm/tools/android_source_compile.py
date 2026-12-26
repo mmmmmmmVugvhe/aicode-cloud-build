@@ -183,7 +183,7 @@ def _tree_manifest(root: Path) -> dict[str, str]:
 def compiler_jvm_args() -> list[str]:
     override = os.environ.get("BM_JVM_HEAP_MIB")
     if override is None:
-        heap = 2560
+        heap = 3072
     elif override.isdigit() and int(override) >= 512:
         heap = int(override)
     else:
