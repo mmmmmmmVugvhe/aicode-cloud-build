@@ -745,7 +745,7 @@ private fun CommitDialog(
                     color = if (isGenerating) MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)
                     else MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f),
                     shape = RoundedCornerShape(Radius.pill),
-                    modifier = Modifier.clickable(enabled = !isGenerating) {
+                    modifier = Modifier.clip(RoundedCornerShape(Radius.pill)).clickable(enabled = !isGenerating) {
                         onGenerateAiMessage { message = it }
                     }
                 ) {
@@ -806,7 +806,7 @@ private fun CommitDialog(
                             color = chipBg,
                             shape = RoundedCornerShape(Radius.pill),
                             border = borderStroke,
-                            modifier = Modifier.clickable {
+                            modifier = Modifier.clip(RoundedCornerShape(Radius.pill)).clickable {
                                 val prefix = "$type: "
                                 message = if (message.contains(": ")) {
                                     prefix + message.substringAfter(": ")

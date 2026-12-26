@@ -1,6 +1,7 @@
 package com.aicode.feature.agent.presentation.component
 
 import androidx.compose.foundation.clickable
+import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -153,9 +154,12 @@ private fun TaskRowV2(task: TeamTask, onOpenSession: (String) -> Unit) {
             else -> "暂无输出"
         }
     Surface(
-        modifier = Modifier.fillMaxWidth().clickable(enabled = task.sessionId != null) {
-            task.sessionId?.let(onOpenSession)
-        },
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(10.dp))
+            .clickable(enabled = task.sessionId != null) {
+                task.sessionId?.let(onOpenSession)
+            },
         color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
         shape = RoundedCornerShape(10.dp)
     ) {

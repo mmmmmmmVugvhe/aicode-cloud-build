@@ -984,7 +984,9 @@ private fun ModelFilterRow(
 @Composable
 private fun ModelFilterChip(text: String, selected: Boolean, onClick: () -> Unit) {
     Surface(
-        modifier = Modifier.clickable { onClick() },
+        modifier = Modifier
+            .clip(RoundedCornerShape(50))
+            .clickable { onClick() },
         color = if (selected) {
             MaterialTheme.colorScheme.primary
         } else {

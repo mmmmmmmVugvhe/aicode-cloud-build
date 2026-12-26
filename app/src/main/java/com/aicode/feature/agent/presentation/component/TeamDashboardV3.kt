@@ -10,6 +10,7 @@ import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -229,7 +230,7 @@ internal fun TeamDashboardV3(
                             Surface(
                                 shape = RoundedCornerShape(50),
                                 color = if (filter == item) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
-                                modifier = Modifier.clickable { filter = item }
+                                modifier = Modifier.clip(RoundedCornerShape(50)).clickable { filter = item }
                             ) {
                                 Text(
                                     "${item.label} $count",
@@ -299,7 +300,10 @@ private fun TaskRowV3(
             else -> "暂无输出"
         }
     Surface(
-        modifier = Modifier.fillMaxWidth().clickable { onToggle() },
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .clickable { onToggle() },
         color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.28f),
         shape = RoundedCornerShape(12.dp)
     ) {
