@@ -32,53 +32,84 @@ def _detach_daemon_handles():
 atexit.register(_detach_daemon_handles)
 
 
-def _source_files(roots: Sequence[str | Path], suffixes: set[str]) -> list[Path]:
-    files = []
-    for value in roots:
-        root = Path(value)
+def _entries(directory):
+    try:
+        with os.scandir(directory) as entries:
+            yield from entries
+    except OSError as error:
+        raise SourceCompileError(f"Cannot scan directory: {directory}") from error
+
+
+def _module_sources(kotlin_roots, java_roots, generated_java_roots):
+    declared = {}
+    for role, group in (('kotlin', kotlin_roots), ('java', java_roots), ('generated', generated_java_roots)):
+        for value in group:
+            declared.setdefault(Path(value), set()).add(role)
+    roots = {}
+    for root, roles in declared.items():
         if root.is_symlink() or not root.is_dir():
             raise SourceCompileError(f"Source root must be a regular directory: {root}")
-        for current, dirs, names in os.walk(root, followlinks=False):
-            dirs.sort()
-            base = Path(current)
-            for name in list(dirs) + names:
-                candidate = base / name
-                if candidate.is_symlink():
-                    raise SourceCompileError(f"Symbolic links are not supported in source roots: {candidate}")
-            files.extend((base / name).resolve() for name in names if Path(name).suffix.lower() in suffixes)
-    return sorted(set(files))
+        roots.setdefault(str(root.resolve()), set()).update(roles)
+    # Nested roots add language roles only within their own subtree.
+    pending = [(root, roles) for root, roles in roots.items()
+               if not any(str(parent) in roots for parent in Path(root).parents)]
+    kotlin, java, generated = [], [], []
+    while pending:
+        directory, roles = pending.pop()
+        for entry in _entries(directory):
+            if entry.is_symlink():
+                raise SourceCompileError(f"Symbolic links are not supported in source roots: {entry.path}")
+            if entry.is_dir(follow_symlinks=False):
+                extra = roots.get(entry.path)
+                pending.append((entry.path, roles | extra if extra else roles))
+                continue
+            suffix = Path(entry.name).suffix.lower()
+            if suffix == '.kt' and 'kotlin' in roles:
+                kotlin.append(Path(entry.path))
+            elif suffix == '.java':
+                if 'java' in roles:
+                    java.append(Path(entry.path))
+                if 'generated' in roles:
+                    generated.append(Path(entry.path))
+    return sorted(kotlin), sorted(java), sorted(generated)
 
 
 def _input_digest(files: Sequence[Path], dependencies: Sequence[Path], *, command: Sequence[str],
                   options: dict[str, object]) -> str:
     digest = hashlib.sha256(json.dumps({"command": list(map(str, command)), "options": options},
                                        sort_keys=True, separators=(",", ":")).encode())
+    buffer = memoryview(bytearray(1024 * 1024))
     for path in sorted(set(files) | set(dependencies)):
         if path.is_dir():
-            for current, dirs, names in os.walk(path, followlinks=False):
-                dirs.sort()
-                for name in sorted(names):
-                    file = Path(current) / name
-                    if file.is_symlink():
-                        raise SourceCompileError(f"Symbolic-link classpath input: {file}")
-                    _hash_file(digest, file, path)
+            prefix = str(path.resolve()).encode() + b"\0"
+            # Preserve schema 3 ordering: sorted files before sorted subdirectories.
+            pending = [(str(path), '')]
+            while pending:
+                directory, relative = pending.pop()
+                children = []
+                for entry in sorted(_entries(directory), key=lambda item: item.name):
+                    if entry.is_symlink():
+                        if entry.is_dir():
+                            continue
+                        raise SourceCompileError(f"Symbolic-link classpath input: {entry.path}")
+                    if entry.is_dir(follow_symlinks=False):
+                        children.append((entry.path, relative + entry.name + '/'))
+                    else:
+                        _hash_file(digest, Path(entry.path), prefix, relative + entry.name, buffer)
+                pending.extend(reversed(children))
         elif path.is_file() and not path.is_symlink():
-            _hash_file(digest, path, path.parent)
+            _hash_file(digest, path, str(path.parent.resolve()).encode() + b"\0", path.name, buffer)
         else:
             raise SourceCompileError(f"Missing classpath input: {path}")
     return digest.hexdigest()
 
 
-def _hash_file(digest, file: Path, root: Path) -> None:
-    digest.update(str(root.resolve()).encode() + b"\0")
-    digest.update(file.relative_to(root).as_posix().encode() + b"\0")
-    with file.open("rb") as source:
-        while block := source.read(1024 * 1024):
-            digest.update(block)
-
-
-def _directory_has_classes(path: Path) -> bool:
-    return any(path.rglob("*.class"))
+def _hash_file(digest, file: Path, prefix: bytes, name: str, buffer: memoryview) -> None:
+    digest.update(prefix)
+    digest.update(name.encode() + b"\0")
+    with file.open("rb", buffering=0) as source:
+        while count := source.readinto(buffer):
+            digest.update(buffer[:count])
 
 
 def _compile_java(command: Sequence[str], files: Sequence[Path], classpath: Sequence[Path],
@@ -93,32 +124,36 @@ def _compile_java(command: Sequence[str], files: Sequence[Path], classpath: Sequ
         raise SourceCompileError(f"{label} failed (exit {result.returncode})\n{result.stdout[-12000:]}")
 
 
-def _digest(path: Path) -> str:
+def _digest(path: Path, buffer: memoryview) -> str:
     digest = hashlib.sha256()
-    with path.open("rb") as stream:
-        while block := stream.read(1024 * 1024):
-            digest.update(block)
+    with path.open('rb', buffering=0) as stream:
+        while count := stream.readinto(buffer):
+            digest.update(buffer[:count])
     return digest.hexdigest()
 
 
 def _file_manifest(files: Sequence[Path]) -> dict[str, str]:
-    return {str(path.resolve()): _digest(path) for path in files}
+    if not files:
+        return {}
+    buffer = memoryview(bytearray(1024 * 1024))
+    return {str(path): _digest(path, buffer) for path in files}
 
 
 def _tree_manifest(root: Path) -> dict[str, str]:
     if root.is_symlink() or not root.is_dir():
         return {}
     result = {}
-    for current, dirs, files in os.walk(root, followlinks=False):
-        dirs.sort()
-        base = Path(current)
-        for name in (*dirs, *files):
-            if (base / name).is_symlink():
-                raise SourceCompileError(f"Symbolic links are not supported in class output: {base / name}")
-        for name in sorted(files):
-            path = base / name
-            if path.is_file():
-                result[path.relative_to(root).as_posix()] = _digest(path)
+    pending = [(root, '')]
+    buffer = memoryview(bytearray(1024 * 1024))
+    while pending:
+        directory, prefix = pending.pop()
+        for entry in _entries(directory):
+            if entry.is_symlink():
+                raise SourceCompileError(f"Symbolic links are not supported in class output: {entry.path}")
+            if entry.is_dir(follow_symlinks=False):
+                pending.append((entry.path, prefix + entry.name + '/'))
+            elif entry.is_file(follow_symlinks=False):
+                result[prefix + entry.name] = _digest(Path(entry.path), buffer)
     return result
 
 
@@ -128,7 +163,7 @@ def _kotlin_backend_threads() -> str:
         if not override.isdigit() or int(override) < 1:
             raise SourceCompileError("BM_COMPILER_THREADS must be a positive integer")
         return override
-    return str(max(1, min(8, os.cpu_count() or 1)))
+    return str(max(1, min(8, len(os.sched_getaffinity(0)))))
 
 
 def _invoke_kotlin(command: Sequence[str], args: Sequence[str], *, cwd: Path,
@@ -186,13 +221,13 @@ def compile_android_module(*, name: str, kotlin_roots: Sequence[str | Path],
     """
     if not name or any(char in name for char in ("/", "\\", "\0")):
         raise SourceCompileError(f"Invalid module name: {name!r}")
-    source_roots = [Path(path).resolve() for path in
-                    [*kotlin_roots, *java_roots, *generated_java_roots, *generated_kotlin_roots]]
+    source_roots = [path.resolve() for path in dict.fromkeys(map(Path, [
+        *kotlin_roots, *java_roots, *generated_java_roots, *generated_kotlin_roots]))]
     if jvm_target != "17":
         raise SourceCompileError(f"Only the locked AiCode JVM target 17 is supported: {jvm_target}")
-    kotlin_sources = _source_files([*kotlin_roots, *generated_kotlin_roots], {".kt"})
-    java_sources = _source_files(java_roots, {".java"})
-    generated_java_sources = _source_files(generated_java_roots, {".java"}) if generated_java_roots else []
+    all_kotlin_roots = [*kotlin_roots, *generated_kotlin_roots]
+    kotlin_sources, java_sources, generated_java_sources = _module_sources(
+        all_kotlin_roots, java_roots, generated_java_roots)
     for source_root in [*generated_java_roots, *generated_kotlin_roots]:
         parts = Path(source_root).parts
         if "build" in parts:
@@ -225,12 +260,12 @@ def compile_android_module(*, name: str, kotlin_roots: Sequence[str | Path],
         compiler_binaries.append(Path(compiler_entries[0]).resolve())
     if java not in compiler_binaries:
         compiler_binaries.append(java)
-    for value in [*compiler_entries, *compiler_classpath, *compiler_inputs]:
-        path = Path(value)
-        if path.is_file() and path.suffix.lower() == ".jar":
+    required = set(map(Path, compiler_inputs))
+    for path in dict.fromkeys(map(Path, [*compiler_entries, *compiler_classpath, *compiler_inputs])):
+        if path.suffix.lower() == ".jar" and path.is_file():
             compiler_paths.append(path.resolve())
-        elif value in compiler_inputs:
-            raise SourceCompileError(f"Missing Kotlin compiler input: {value}")
+        elif path in required:
+            raise SourceCompileError(f"Missing Kotlin compiler input: {path}")
     compiler_paths = list(dict.fromkeys(compiler_paths))
     compiler_binaries = list(dict.fromkeys(compiler_binaries))
     compiler_jars = [path for path in compiler_paths if path.name.startswith("kotlin-compiler-embeddable-")]
@@ -258,10 +293,12 @@ def compile_android_module(*, name: str, kotlin_roots: Sequence[str | Path],
         raise SourceCompileError(f"Module output overlaps a source or toolchain input: {output}")
     output.parent.mkdir(parents=True, exist_ok=True)
     state_file = output.parent / (output.name + ".source-state.json")
-    try:
-        previous = json.loads(state_file.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError):
-        previous = {}
+    previous = {}
+    if not force:
+        try:
+            previous = json.loads(state_file.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            pass
 
     kotlin_manifest = _file_manifest(kotlin_sources)
     java_manifest = _file_manifest([*java_sources, *generated_java_sources])
@@ -326,12 +363,8 @@ def compile_android_module(*, name: str, kotlin_roots: Sequence[str | Path],
 
         _compile_java([str(java)], java_inputs, [*dependencies, staging], staging,
                       label=f"Java compilation for {name}")
-        if not _directory_has_classes(staging):
-            raise SourceCompileError(f"Module {name} generated no class files")
-        verified_kotlin = _source_files([*kotlin_roots, *generated_kotlin_roots], {".kt"})
-        verified_java = _source_files(java_roots, {".java"})
-        verified_generated_java = (_source_files(generated_java_roots, {".java"})
-                                   if generated_java_roots else [])
+        verified_kotlin, verified_java, verified_generated_java = _module_sources(
+            all_kotlin_roots, java_roots, generated_java_roots)
         verified_java_inputs = [*verified_java, *verified_generated_java]
         if (verified_kotlin != kotlin_sources or verified_java_inputs != java_inputs or
                 _file_manifest(verified_kotlin) != kotlin_manifest or
@@ -343,6 +376,9 @@ def compile_android_module(*, name: str, kotlin_roots: Sequence[str | Path],
         )
         if verified_environment != environment:
             raise SourceCompileError(f"Module {name} compiler or classpath changed during compilation")
+        outputs = _tree_manifest(staging)
+        if not any(path.endswith('.class') for path in outputs):
+            raise SourceCompileError(f"Module {name} generated no class files")
         state = {
             "schema": 3,
             "fingerprint": fingerprint,
@@ -350,7 +386,7 @@ def compile_android_module(*, name: str, kotlin_roots: Sequence[str | Path],
             "name": name,
             "kotlin_files": kotlin_manifest,
             "java_files": java_manifest,
-            "outputs": _tree_manifest(staging),
+            "outputs": outputs,
         }
         pending_state = state_file.with_suffix(state_file.suffix + ".pending")
         pending_state.write_text(json.dumps(state, indent=2, sort_keys=True) + "\n", encoding="utf-8")

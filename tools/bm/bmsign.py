@@ -182,11 +182,12 @@ def align_zip(src, dst=None, alignment=4):
     dst = Path(dst or src)
     data, entries, eocd_off = read_central_directory(src)
 
+    view = memoryview(data)
     out = bytearray()
     for e in entries:
         doff = _local_data_offset(data, e)
         hdr = bytearray(data[e.local_off:doff])
-        payload = data[doff:doff + e.csize]
+        payload = view[doff:doff + e.csize]
 
         want = PAGE_ALIGNMENT if (e.name.endswith(".so") and e.method == 0) else alignment
 
@@ -210,7 +211,8 @@ def align_zip(src, dst=None, alignment=4):
         # 记下新偏移，后面重建中央目录要用
         e.local_off = new_off
         e.data_off = new_off + len(local_hdr)
-        out += local_hdr + payload
+        out += local_hdr
+        out += payload
 
     cd_start = len(out)
     out += _rebuild_cd(entries, data, eocd_off)
@@ -219,7 +221,7 @@ def align_zip(src, dst=None, alignment=4):
     struct.pack_into("<I", eocd, 16, cd_start)
     out += eocd
 
-    Path(dst).write_bytes(bytes(out))
+    dst.write_bytes(out)
     return dst
 
 
@@ -247,13 +249,13 @@ def _chunked_sha256(segments):
     把它们拼成一个长流再切会得出完全不同的摘要（实测对拍官方包即如此）。
     """
     chunk_digests = []
-    for seg in segments:
-        i = 0
-        while i < len(seg):
+    for segment in segments:
+        seg = memoryview(segment)
+        for i in range(0, len(seg), CHUNK_SIZE):
             blk = seg[i:i + CHUNK_SIZE]
-            i += CHUNK_SIZE
-            chunk_digests.append(
-                hashlib.sha256(b"\xa5" + _u32(len(blk)) + blk).digest())
+            chunk = hashlib.sha256(b"\xa5" + _u32(len(blk)))
+            chunk.update(blk)
+            chunk_digests.append(chunk.digest())
     h = hashlib.sha256()
     h.update(b"\x5a" + _u32(len(chunk_digests)))
     for d in chunk_digests:
@@ -269,9 +271,10 @@ def _apk_digest(data, cd_off, eocd_off, sig_block_size):
     """
     # 第一段：签名块之前的全部内容
     seg1_end = cd_off - sig_block_size
-    seg1 = data[:seg1_end]
+    view = memoryview(data)
+    seg1 = view[:seg1_end]
     # 第二段：中央目录
-    seg2 = data[cd_off:eocd_off]
+    seg2 = view[cd_off:eocd_off]
     # 第三段：EOCD（把 CD 偏移改回 seg1_end）
     eocd = bytearray(data[eocd_off:])
     struct.pack_into("<I", eocd, 16, seg1_end)
@@ -304,7 +307,6 @@ def sign_apk(path, key, cert_der, min_sdk=24, v3=True, v2=True):
     data = Path(path).read_bytes()
     # 若已存在签名块，先剥掉（避免重复签名导致解析出错）
     data, cd_off, eocd_off = _strip_existing_block(data)
-    Path(path).write_bytes(data)
 
     algo = ALGO_RSA_PKCS1_SHA256
     hash_alg = hashes.SHA256()
@@ -312,8 +314,6 @@ def sign_apk(path, key, cert_der, min_sdk=24, v3=True, v2=True):
     # 先算「没有签名块」时的三段摘要，再据此签名
     digest = _apk_digest(data, cd_off, eocd_off, 0)
 
-    signed_data = _build_signed_data(algo, [_u32(algo) + _lenprefixed(digest)], [cert_der])
-    signature = key.sign(signed_data, padding.PKCS1v15(), hash_alg)
     public_key_der = key.public_key().public_bytes(
         serialization.Encoding.DER,
         serialization.PublicFormat.SubjectPublicKeyInfo,
@@ -352,7 +352,7 @@ def sign_apk(path, key, cert_der, min_sdk=24, v3=True, v2=True):
         pairs.append((V3_BLOCK_ID, _lenprefixed_seq([signer])))
 
     block = _build_sig_block(pairs)
-    _insert_block(path, block)
+    _insert_block(path, data, cd_off, eocd_off, block)
     return [algo]
 
 
@@ -368,19 +368,15 @@ def _build_sig_block(pairs):
     return _u64(size) + body + _u64(size) + SIG_BLOCK_MAGIC
 
 
-def _insert_block(path, block):
-    """把签名块插到「最后一个条目之后、中央目录之前」，并修正 EOCD 的 CD 偏移。"""
-    data = Path(path).read_bytes()
-    data, cd_off, eocd_off = _strip_existing_block(data)
-
-    head = data[:cd_off]          # 全部条目
-    cd = data[cd_off:eocd_off]    # 中央目录
-    eocd = bytearray(data[eocd_off:])
-
-    # 签名块插在 head 与 cd 之间，中央目录整体后移 len(block)
-    new_cd_off = cd_off + len(block)
-    struct.pack_into("<I", eocd, 16, new_cd_off)
-    Path(path).write_bytes(head + block + cd + bytes(eocd))
+def _insert_block(path, data, cd_off, eocd_off, block):
+    """原地替换签名块和中央目录；重签时新块可能比旧块短。"""
+    tail = bytearray(block)
+    tail.extend(memoryview(data)[cd_off:])
+    struct.pack_into("<I", tail, len(block) + eocd_off - cd_off + 16, cd_off + len(block))
+    with Path(path).open("r+b") as target:
+        target.seek(cd_off)
+        target.write(tail)
+        target.truncate()
 
 
 def _strip_existing_block(data):
@@ -476,8 +472,7 @@ def _build_manifest(entries):
                + _mf_wrap("SHA-256-Digest: " + _b64sha256(data))
                + b"\r\n")
         sections.append((name, sec))
-        body += sec
-    return body, sections
+    return body + b"".join(sec for _, sec in sections), sections
 
 
 def _build_sf(manifest, sections):
@@ -487,11 +482,10 @@ def _build_sf(manifest, sections):
             + b"X-Android-APK-Signed: 2, 3\r\n"
             + _mf_wrap("SHA-256-Digest-Manifest: " + _b64sha256(manifest))
             + b"\r\n")
-    for name, sec in sections:
-        body += (_mf_wrap(f"Name: {name}")
-                 + _mf_wrap("SHA-256-Digest: " + _b64sha256(sec))
-                 + b"\r\n")
-    return body
+    return body + b"".join(
+        _mf_wrap(f"Name: {name}") + _mf_wrap("SHA-256-Digest: " + _b64sha256(sec)) + b"\r\n"
+        for name, sec in sections
+    )
 
 
 # ── 最小 DER 编码器（只用来拼 PKCS#7，不依赖 openssl）──
@@ -574,42 +568,37 @@ def _build_pkcs7(key, cert_der, content):
     return _der_seq(oid_signed, _der(0xA0, signed_data))
 
 
-def _zip_entries(data):
-    """读出全部条目，剔除旧签名三件套，保留原有压缩方式与时间戳。"""
-    import io
-    reader = zipfile.ZipFile(io.BytesIO(data))
-    out = []
+def _v1_entries(reader, writer):
     for info in reader.infolist():
         if _is_meta_sig(info.filename):
             continue
-        out.append((info, reader.read(info.filename)))
-    reader.close()
-    return out
+        blob = reader.read(info.filename)
+        if writer is not None:
+            new = zipfile.ZipInfo(info.filename, date_time=info.date_time)
+            new.compress_type = info.compress_type
+            new.external_attr = info.external_attr
+            writer.writestr(new, blob)
+        if not info.is_dir():
+            yield info.filename, blob
 
 
-def sign_v1(path, key, cert_der):
-    """写入 v1 JAR 签名（原地）。必须在 align 与 v2/v3 之前调用。"""
+def sign_v1(path, key, cert_der, *, prepared=False):
+    """写入 v1 JAR 签名（原地）。prepared 仅用于 package_source 规范化后的输出。"""
     import io
 
     path = Path(path)
-    entries = _zip_entries(path.read_bytes())
-
-    payload = [(i.filename, b) for i, b in entries if not i.filename.endswith("/")]
-    manifest, sections = _build_manifest(payload)
-    sf = _build_sf(manifest, sections)
-    pkcs7 = _build_pkcs7(key, cert_der, sf)
-
-    buf = io.BytesIO()
-    writer = zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED)
-    for info, blob in entries:
-        new = zipfile.ZipInfo(info.filename, date_time=info.date_time)
-        new.compress_type = info.compress_type
-        new.external_attr = info.external_attr
-        writer.writestr(new, blob)
-    writer.writestr(zipfile.ZipInfo("META-INF/MANIFEST.MF", (1980, 1, 1, 0, 0, 0)), manifest)
-    writer.writestr(zipfile.ZipInfo("META-INF/CERT.SF", (1980, 1, 1, 0, 0, 0)), sf)
-    writer.writestr(zipfile.ZipInfo("META-INF/CERT.RSA", (1980, 1, 1, 0, 0, 0)), pkcs7)
-    writer.close()
-
-    path.write_bytes(buf.getvalue())
+    source = io.BytesIO(path.read_bytes())
+    with zipfile.ZipFile(source) as reader:
+        # An existing signature or duplicate name requires rewriting, never appending.
+        append = (prepared and not reader.comment and len(reader.NameToInfo) == len(reader.infolist())
+                  and not any(_is_meta_sig(i.filename) or i.extra or i.comment for i in reader.infolist()))
+        buf = source if append else io.BytesIO()
+        with zipfile.ZipFile(buf, "a" if append else "w", zipfile.ZIP_DEFLATED) as writer:
+            manifest, sections = _build_manifest(_v1_entries(reader, None if append else writer))
+            sf = _build_sf(manifest, sections)
+            pkcs7 = _build_pkcs7(key, cert_der, sf)
+            writer.writestr(zipfile.ZipInfo("META-INF/MANIFEST.MF", (1980, 1, 1, 0, 0, 0)), manifest)
+            writer.writestr(zipfile.ZipInfo("META-INF/CERT.SF", (1980, 1, 1, 0, 0, 0)), sf)
+            writer.writestr(zipfile.ZipInfo("META-INF/CERT.RSA", (1980, 1, 1, 0, 0, 0)), pkcs7)
+    path.write_bytes(buf.getbuffer())
     return ["META-INF/MANIFEST.MF", "META-INF/CERT.SF", "META-INF/CERT.RSA"]

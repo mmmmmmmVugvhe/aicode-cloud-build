@@ -125,22 +125,42 @@ def compute_sources_sha256(root: str | Path, config: dict) -> str:
     package_inputs = config.get("package_inputs", {})
     declared.extend(package_inputs.get("asset_roots", []))
     declared.extend(package_inputs.get("jni_roots", []))
+    import stat
     files = set()
-    for relative in declared:
+    pending = []
+    scanned = set()
+    for relative in dict.fromkeys(declared):
         path = root / relative
-        if path.is_file() and not path.is_symlink():
-            files.add(path)
-        elif path.is_dir() and not path.is_symlink():
-            for current, directories, names in os.walk(path, followlinks=False):
-                directories.sort()
-                for name in sorted(names):
-                    item = Path(current) / name
-                    if item.is_file() and not item.is_symlink():
-                        files.add(item)
+        try:
+            mode = path.lstat().st_mode
+        except (FileNotFoundError, NotADirectoryError):
+            continue
+        name = path.relative_to(root).as_posix()
+        if stat.S_ISREG(mode):
+            files.add(name)
+        elif stat.S_ISDIR(mode):
+            pending.append('' if name == '.' else name + '/')
+    base = os.path.join(str(root), '')
+    while pending:
+        prefix = pending.pop()
+        if prefix in scanned:
+            continue
+        scanned.add(prefix)
+        with os.scandir(base + prefix) as entries:
+            for entry in entries:
+                if entry.is_dir(follow_symlinks=False):
+                    pending.append(prefix + entry.name + '/')
+                elif entry.is_file(follow_symlinks=False):
+                    files.add(prefix + entry.name)
     digest = hashlib.sha256()
-    for path in sorted(files, key=lambda item: item.relative_to(root).as_posix()):
-        digest.update(path.relative_to(root).as_posix().encode("utf-8") + b"\0")
-        digest.update(hashlib.sha256(path.read_bytes()).digest())
+    buffer = memoryview(bytearray(128 * 1024))
+    for name in sorted(files):
+        digest.update(name.encode('utf-8') + b'\0')
+        content = hashlib.sha256()
+        with open(base + name, 'rb', buffering=0) as source:
+            while count := source.readinto(buffer):
+                content.update(buffer[:count])
+        digest.update(content.digest())
     return digest.hexdigest()
 
 

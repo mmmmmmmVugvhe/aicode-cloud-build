@@ -6,8 +6,14 @@ from pathlib import Path
 import tempfile
 
 
+def _is_android_host():
+    return "android" in os.uname().release.lower() or os.path.exists("/system/build.prop")
+
+
 def efficient_cpus():
     allowed = sorted(os.sched_getaffinity(0))
+    if not _is_android_host():
+        return allowed
     capacity = {}
     for cpu in allowed:
         for name in ("cpu_capacity", "cpufreq/cpuinfo_max_freq"):
@@ -37,10 +43,11 @@ def recommended_workers(cpus=None, memory_kib=None):
 def apply():
     cpus = efficient_cpus()
     memory_kib = available_memory_kib()
-    os.sched_setaffinity(0, cpus)
-    if os.getpriority(os.PRIO_PROCESS, 0) < 15:
-        os.setpriority(os.PRIO_PROCESS, 0, 15)
-    return {"cpus": cpus, "nice": os.getpriority(os.PRIO_PROCESS, 0),
+    if _is_android_host():
+        os.sched_setaffinity(0, cpus)
+        if os.getpriority(os.PRIO_PROCESS, 0) < 15:
+            os.setpriority(os.PRIO_PROCESS, 0, 15)
+    return {"cpus": sorted(os.sched_getaffinity(0)), "nice": os.getpriority(os.PRIO_PROCESS, 0),
             "workers": recommended_workers(cpus, memory_kib),
             "memory_available_kib": memory_kib}
 

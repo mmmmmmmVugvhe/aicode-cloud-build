@@ -505,14 +505,14 @@ class Resolver:
                 if expected and expected != variant.artifact_sha256:
                     raise ResolverError(f"Gradle module artifact hash 与 expected_sha256 不一致：{coordinate.notation}")
                 expected = variant.artifact_sha256
-            data, repository, digest = self._fetch("artifact", coordinate, relative_path, expected,
+            size, repository, digest = self._fetch("artifact", coordinate, relative_path, expected,
                                                    artifact_file=artifact_file if variant else "")
             if artifact_repository and repository != artifact_repository:
                 raise ResolverError(f"Gradle module 与 artifact repository 不一致：{coordinate.notation}")
             path = self._cache_path(repository, relative_path)
-            if variant and variant.artifact_size is not None and len(data) != variant.artifact_size:
+            if variant and variant.artifact_size is not None and size != variant.artifact_size:
                 raise ResolverError(f"Gradle module artifact size 不匹配：{coordinate.notation}，"
-                                    f"期望 {variant.artifact_size}，实际 {len(data)}")
+                                    f"期望 {variant.artifact_size}，实际 {size}")
             class_jars, resource_paths, metadata_paths, aar_root, aar_entries = self._materialize(coordinate, path, digest)
             scope_key = selection_key(coordinate, model)
             resolved.append(Artifact(coordinate, path, digest, repository, selected_scopes[scope_key],
@@ -540,8 +540,10 @@ class Resolver:
         payload["poms"] = sorted(self._pom_records.values(), key=lambda item: item["coordinate"])
         payload["modules"] = sorted(self._module_records.values(), key=lambda item: item["coordinate"])
         payload["artifacts"] = sorted(self._artifact_records, key=lambda item: item["coordinate"])
-        if self.offline and payload != self._prior_lock:
-            raise ResolverError("离线缓存内容与 BM lock JSON 不一致，拒绝返回不精确的依赖结果")
+        if self.offline:
+            if payload != self._prior_lock:
+                raise ResolverError("离线缓存内容与 BM lock JSON 不一致，拒绝返回不精确的依赖结果")
+            return Resolution(tuple(resolved), self.lock_file)
         if prior_compatible and not refresh_lock:
             for field in ("poms", "modules", "artifacts"):
                 if payload[field] != self._prior_lock[field]:
@@ -851,6 +853,8 @@ class Resolver:
         return self.expected_sha256.get(coordinate.notation) or self.expected_sha256.get(coordinate.pom_notation)
 
     def _fetch(self, kind, coordinate, relative_path, expected, *, artifact_file=""):
+        """Return POM bytes or verified artifact length, repository and SHA-256."""
+        artifact = kind == "artifact"
         if self.offline:
             records = self._offline_records["poms" if kind == "pom" else "artifacts"]
             key = coordinate.pom_notation if kind == "pom" else coordinate.notation
@@ -866,18 +870,18 @@ class Resolver:
             if kind == "artifact" and artifact_file and record.get("file") != artifact_file:
                 raise ResolverError(f"BM lock JSON 的 artifact file 与 metadata 不一致：{key}")
             path = self._cache_path(repository, relative_path)
-            data = self._read_cache(path, digest)
-            if data is None:
+            cached = self._read_cache(path, digest, size_only=artifact)
+            if cached is None:
                 raise ResolverError(f"BM cache 离线精确命中失败（缺失或 hash 不符）：{key} @ {repository}")
             if expected and digest != expected:
                 raise ResolverError(f"SHA-256 校验失败：{key}，期望 {expected}，实际 {digest}")
-            return data, repository, digest
+            return cached[0], repository, digest
 
         if self.prefer_cache:
             for repository in self.repositories:
-                cached = self._read_cache(self._cache_path(repository, relative_path), expected)
+                cached = self._read_cache(self._cache_path(repository, relative_path), expected, size_only=artifact)
                 if cached is not None:
-                    return cached, repository, hashlib.sha256(cached).hexdigest()
+                    return cached[0], repository, cached[1]
         network_failures = []
         for repository in self.repositories:
             try:
@@ -901,7 +905,7 @@ class Resolver:
                 if self._allow_cache_fallback and locked and locked.get("path") != relative_path:
                     raise ResolverError(f"Gradle module artifact URL 与现有 lock 不一致：{coordinate.notation}")
             self._write_cache(repository, relative_path, data, digest)
-            return data, repository, digest
+            return len(data) if artifact else data, repository, digest
 
         if network_failures:
             if self._allow_cache_fallback:
@@ -919,9 +923,9 @@ class Resolver:
                     if not _SHA256.fullmatch(str(locked_hash or "")) or (expected and expected != locked_hash):
                         continue
                     path = self._cache_path(repository, relative_path)
-                    cached = self._read_cache(path, locked_hash)
+                    cached = self._read_cache(path, locked_hash, size_only=artifact)
                     if cached is not None:
-                        return cached, repository, locked_hash
+                        return cached[0], repository, locked_hash
         attempted = ", ".join(self.repositories)
         if network_failures:
             detail = "; ".join(f"{repo}: {message}" for repo, message in network_failures)
@@ -957,17 +961,25 @@ class Resolver:
         repository_id = hashlib.sha256(repository.encode("utf-8")).hexdigest()
         return self.cache_dir / "repositories" / repository_id / Path(*PurePosixPath(relative_path).parts)
 
-    def _read_cache(self, path, expected=None):
+    def _read_cache(self, path, expected=None, *, size_only=False):
         marker = Path(str(path) + ".bm-sha256")
         try:
             digest = marker.read_text(encoding="ascii").strip().lower()
             if not _SHA256.fullmatch(digest) or (expected and digest != expected):
                 return None
-            data = path.read_bytes()
+            if size_only:
+                result = 0
+                actual = hashlib.sha256()
+                with path.open("rb") as stream:
+                    while block := stream.read(256 * 1024):
+                        actual.update(block)
+                        result += len(block)
+            else:
+                result = path.read_bytes()
+                actual = hashlib.sha256(result)
         except OSError:
             return None
-        actual = hashlib.sha256(data).hexdigest()
-        return data if actual == digest else None
+        return (result, digest) if actual.hexdigest() == digest else None
 
     def _write_cache(self, repository, relative_path, data, digest):
         path = self._cache_path(repository, relative_path)
@@ -1524,32 +1536,27 @@ class Resolver:
             if repository not in self.repositories:
                 raise ResolverError(f"BM lock JSON module metadata 仓库无效：{key}")
             digest = record.get("sha256")
-            data = self._read_cache(self._cache_path(repository, relative_path), digest)
-            if not _SHA256.fullmatch(str(digest or "")) or data is None:
+            cached = self._read_cache(self._cache_path(repository, relative_path), digest)
+            if not _SHA256.fullmatch(str(digest or "")) or cached is None:
                 raise ResolverError(f"BM cache 缺少或损坏的 Gradle module metadata：{key}")
-            return data, repository, digest
+            return cached[0], repository, digest
 
         if self.prefer_cache:
             absent_marker = False
             for repository in self.repositories:
                 path = self._cache_path(repository, relative_path)
-                marker = Path(str(path) + ".bm-sha256")
-                try:
-                    digest = marker.read_text(encoding="ascii").strip().lower()
-                except OSError:
-                    digest = ""
-                if _SHA256.fullmatch(digest):
-                    data = self._read_cache(path, digest)
-                    if data is not None:
-                        previous = self._module_records.get(key, {})
-                        selected = previous.get("selected", {})
-                        if not selected and key in self._offline_records.get("modules", {}):
-                            selected = self._offline_records["modules"][key].get("selected", {})
-                        self._module_records[key] = {
-                            "coordinate": key, "present": True, "repository": repository,
-                            "sha256": digest, "selected": dict(selected),
-                        }
-                        return data, repository, digest
+                cached = self._read_cache(path)
+                if cached is not None:
+                    data, digest = cached
+                    previous = self._module_records.get(key, {})
+                    selected = previous.get("selected", {})
+                    if not selected and key in self._offline_records.get("modules", {}):
+                        selected = self._offline_records["modules"][key].get("selected", {})
+                    self._module_records[key] = {
+                        "coordinate": key, "present": True, "repository": repository,
+                        "sha256": digest, "selected": dict(selected),
+                    }
+                    return data, repository, digest
                 if Path(str(path) + ".bm-absent").is_file():
                     absent_marker = True
             if absent_marker:
@@ -1598,7 +1605,7 @@ class Resolver:
                     cached = self._read_cache(self._cache_path(repository, relative_path), digest)
                     if _SHA256.fullmatch(str(digest or "")) and cached is not None:
                         self._module_records[key] = old
-                        return cached, repository, digest
+                        return cached[0], repository, digest
             detail = "; ".join(f"{repo}: {message}" for repo, message in network_failures)
             raise ResolverError(f"无法确认 Gradle module metadata 是否存在：{key}: {detail}")
         record = {"coordinate": key, "present": False, "repositories": list(self.repositories), "selected": {}}

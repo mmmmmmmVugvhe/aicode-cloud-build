@@ -8,7 +8,6 @@ from pathlib import Path
 import re
 import shutil
 import subprocess
-import tempfile
 
 import dependencies
 
@@ -166,15 +165,9 @@ def _resolve(lock_path: Path, roots, repositories, cache_dir: Path, *, offline: 
         "prefer_cache": True,
         "allow_capabilities": True,
     }
-    if not offline:
-        return dependencies.resolve_dependencies(lock_file=lock_path, **options)
-    try:
-        with tempfile.TemporaryDirectory(prefix="bm-source-toolchain-lock-") as temporary:
-            replay_lock = Path(temporary) / lock_path.name
-            shutil.copyfile(lock_path, replay_lock)
-            return dependencies.resolve_dependencies(lock_file=replay_lock, **options)
-    except OSError as error:
-        raise SourceToolchainError(f"Cannot replay lock {lock_path}: {error}") from error
+    if offline and not lock_path.is_file():
+        raise SourceToolchainError(f"Cannot replay lock {lock_path}: missing lock file")
+    return dependencies.resolve_dependencies(lock_file=lock_path, **options)
 
 
 def _one_artifact(resolution: dependencies.Resolution, coordinate: str) -> dependencies.Artifact:
@@ -230,7 +223,7 @@ def _validate_config(config: dict) -> tuple[list[str], list[str], list[str], dic
 def resolve_processor_classpath(config: dict, cache_dir: str | Path, *,
                                 processor_lock: str | Path | None = None,
                                 lock_dir: str | Path | None = None) -> tuple[Path, ...]:
-    """Read the existing processor lock through a temporary, strictly offline replay."""
+    """Read the existing processor lock through a strictly offline replay."""
     repositories, _, _, _, roots = _validate_config(config)
     directory = _lock_directory(config, lock_dir)
     lock_path = (Path(processor_lock).expanduser().resolve() if processor_lock is not None

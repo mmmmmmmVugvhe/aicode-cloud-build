@@ -10,7 +10,7 @@ import dependencies
 @dataclass(frozen=True)
 class LockedDependencies:
     runtime: dependencies.Resolution
-    processor: dependencies.Resolution
+    processor: dependencies.Resolution | None
     desugar: dependencies.Resolution
     cache_dir: Path
     r8: dependencies.Resolution | None = None
@@ -56,6 +56,8 @@ class LockedDependencies:
 
     @property
     def processor_classpath(self) -> list[Path]:
+        if self.processor is None:
+            raise dependencies.ResolverError("Processor classpath is owned by the source toolchain")
         return [artifact.path for artifact in self.processor.artifacts]
 
     def desugar_coordinate(self, notation: str) -> Path:
@@ -99,7 +101,7 @@ def dependency_cache(root: str | Path, config: dict) -> Path:
 
 
 def resolve_locked_dependencies(root: str | Path, config: dict, *, offline: bool,
-                                refresh: bool = False) -> LockedDependencies:
+                                refresh: bool = False, _for_source_build: bool = False) -> LockedDependencies:
     root = Path(root).resolve()
     cache = dependency_cache(root, config)
     groups = dependencies.source_dependency_groups(config)
@@ -116,15 +118,16 @@ def resolve_locked_dependencies(root: str | Path, config: dict, *, offline: bool
         "prefer_cache": True,
     }
 
-    def resolve(name, roots, platforms=(), expected=None):
+    def lock_path(name):
         lock_name = lock_names.get(name)
         if not lock_name:
             raise dependencies.ResolverError(f"source config dependency_locks is missing {name}")
-        lock_path = Path(lock_name)
-        if not lock_path.is_absolute():
-            lock_path = Path(config["_config_path"]).parent / lock_path
+        path = Path(lock_name)
+        return path if path.is_absolute() else Path(config["_config_path"]).parent / path
+
+    def resolve(name, roots, platforms=(), expected=None):
         return dependencies.resolve_dependencies(
-            roots, common["repositories"], common["cache_dir"], lock_path,
+            roots, common["repositories"], common["cache_dir"], lock_path(name),
             offline=common["offline"], refresh_lock=refresh,
             expected_sha256=expected or {}, usage=common["usage"],
             platform_coordinates=platforms, pom_policy=common["pom_policy"],
@@ -133,7 +136,12 @@ def resolve_locked_dependencies(root: str | Path, config: dict, *, offline: bool
         )
 
     runtime = resolve("runtime", groups["runtime"], groups["platforms"])
-    processor = resolve("processor", groups["ksp_processors"] + groups["ksp_runtime"])
+    roots = groups["ksp_processors"] + groups["ksp_runtime"]
+    # The source toolchain verifies this exact offline request after resolving Kotlin and KSP.
+    share = (_for_source_build and offline and not refresh and roots == sorted(set(roots))
+             and lock_path("processor") == Path(config["_config_path"]).resolve().with_name(
+                 "aicode_beta_processor.lock.json"))
+    processor = None if share else resolve("processor", roots)
     desugar = resolve("desugar", groups["desugaring"],
                       expected=dependencies.source_expected_sha256(config))
     r8_coordinate = config["toolchain"]["r8"]["coordinate"]

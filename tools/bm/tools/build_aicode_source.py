@@ -36,7 +36,7 @@ def _execute_source_build(root: Path, output: Path, config: dict, plan: dict, *,
     from tools.hilt_transform import aggregate_variant, transform_entry_points
     from tools.java_resources import merge_java_resources
     from tools.package_agent import package_source
-    from tools.r8_release import ReleaseRequest, release
+    from tools.r8_release import ReleaseRequest, _hash_file, release
     from tools.source_dependencies import resolve_locked_dependencies
     from tools.source_stages import (
         build_source_resources,
@@ -56,7 +56,7 @@ def _execute_source_build(root: Path, output: Path, config: dict, plan: dict, *,
         return result
 
     dependencies = stage("dependencies", lambda: resolve_locked_dependencies(
-        root, config, offline=offline, refresh=refresh_dependencies))
+        root, config, offline=offline, refresh=refresh_dependencies, _for_source_build=True))
     toolchain = stage("toolchain", lambda: resolve_source_toolchain(
         config, dependencies.cache_dir, offline=offline, refresh=refresh_dependencies))
     resources = stage("resources", lambda: build_source_resources(
@@ -68,11 +68,13 @@ def _execute_source_build(root: Path, output: Path, config: dict, plan: dict, *,
     ))
     plan["dependency_counts"] = {
         "runtime": len(dependencies.runtime.artifacts),
-        "processor": len(dependencies.processor.artifacts),
+        "processor": len(toolchain.processor_classpath if dependencies.processor is None
+                         else dependencies.processor.artifacts),
         "desugar": len(dependencies.desugar.artifacts),
         "aar": len(dependencies.aar_roots),
     }
 
+    runtime_classpath = dependencies.runtime_classpath
     module_outputs = []
     app_classes = None
     ksp_outputs = None
@@ -80,12 +82,12 @@ def _execute_source_build(root: Path, output: Path, config: dict, plan: dict, *,
         if module["name"] == "app" and module.get("ksp_processors"):
             ksp_outputs = stage("ksp", lambda module=module: run_app_ksp(
                 root, module, output=output, config=config,
-                runtime_classpath=dependencies.runtime_classpath,
+                runtime_classpath=runtime_classpath,
                 prior_outputs=module_outputs, toolchain=toolchain,
             ))
         result = stage(f"compile-{module['name']}", lambda module=module: compile_source_module(
             root, module, output=output, config=config,
-            runtime_classpath=dependencies.runtime_classpath,
+            runtime_classpath=runtime_classpath,
             prior_outputs=module_outputs, resource_java=Path(resources["java_dir"]),
             toolchain=toolchain, force=full, ksp_outputs=ksp_outputs,
         ))
@@ -97,12 +99,12 @@ def _execute_source_build(root: Path, output: Path, config: dict, plan: dict, *,
 
     aggregate = stage("hilt-aggregate", lambda: aggregate_variant(
         [app_classes], output / "hilt-aggregate"))
-    app_classes = stage("hilt-compile", lambda: compile_hilt_aggregate_sources(
-        app_classes, aggregate, output=output,
-        runtime_classpath=dependencies.runtime_classpath, javac=toolchain.javac,
+    hilt_classes = stage("hilt-compile", lambda: compile_hilt_aggregate_sources(
+        app_classes, aggregate, output=output, generated_only=True,
+        runtime_classpath=runtime_classpath, javac=toolchain.javac,
     ))
     transformed = stage("hilt-transform", lambda: transform_entry_points(
-        [app_classes], output / "hilt-transformed"))
+        [app_classes, hilt_classes], output / "hilt-transformed"))
     program_jars = stage("program-jars", lambda: [
         jar_source_classes(transformed.output_dir, output / "program-jars/app.jar"),
         *[jar_source_classes(classes, output / "program-jars" / f"{classes.name}.jar", exclude_r=True)
@@ -110,7 +112,7 @@ def _execute_source_build(root: Path, output: Path, config: dict, plan: dict, *,
     ])
     release_output = output / "release"
     release_report = stage("r8-release", lambda: release(ReleaseRequest(
-        program_inputs=[*program_jars, *dependencies.runtime_classpath],
+        program_inputs=[*program_jars, *runtime_classpath],
         output_dir=release_output,
         config_path=config["_config_path"],
         project_root=root,
@@ -142,7 +144,7 @@ def _execute_source_build(root: Path, output: Path, config: dict, plan: dict, *,
         java_resources=java_resources["base_jar"],
         assets_dir=package_inputs["assets"], native_dir=package_inputs["jni_libs"],
         desugar_dir=release_output / "desugar-lib",
-        resource_excludes=config["package_inputs"]["resource_excludes"],
+        resource_excludes=config["package_inputs"]["resource_excludes"], prepare_v1=True,
     ))
     plan["package"] = package
 
@@ -157,7 +159,7 @@ def _execute_source_build(root: Path, output: Path, config: dict, plan: dict, *,
     key, certificate = load_key(root / "app" / properties["storeFile"],
                                 properties["storePassword"], properties["keyAlias"])
     stage("sign", lambda: (
-        sign_v1(unsigned, key, certificate),
+        sign_v1(unsigned, key, certificate, prepared=True),
         align_zip(unsigned, unsigned),
         sign_apk(unsigned, key, certificate, min_sdk=config["min_sdk"]),
     ))
@@ -165,7 +167,7 @@ def _execute_source_build(root: Path, output: Path, config: dict, plan: dict, *,
     unsigned.replace(signed)
     plan["apk"] = str(signed)
     plan["certificate_sha256"] = hashlib.sha256(certificate).hexdigest()
-    plan["apk_sha256"] = hashlib.sha256(signed.read_bytes()).hexdigest()
+    plan["apk_sha256"] = _hash_file(signed)
 
     verification = subprocess.run([
         sys.executable, str(Path(__file__).resolve().parents[1] / "verify_sig.py"), str(signed)],

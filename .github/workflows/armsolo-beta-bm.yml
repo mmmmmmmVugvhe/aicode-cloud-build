@@ -37,7 +37,7 @@ concurrency:
 
 jobs:
   build:
-    if: github.event.repository.private && github.ref == 'refs/heads/build/1.4.12-read-search' && github.event_name == 'workflow_dispatch'
+    if: github.ref == 'refs/heads/build/1.4.12-read-search' && github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     timeout-minutes: 240
     env:

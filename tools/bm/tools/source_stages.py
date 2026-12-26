@@ -110,41 +110,35 @@ def run_app_ksp(root: Path, module: dict, *, output: Path, config: dict,
 
 def jar_source_classes(source: Path, destination: Path, *, exclude_r: bool = False) -> Path:
     destination.parent.mkdir(parents=True, exist_ok=True)
-    if exclude_r:
-        staging = destination.parent / (destination.stem + "-classes")
-        if staging.exists():
-            shutil.rmtree(staging)
-        staging.mkdir()
-        for class_file in source.rglob("*.class"):
-            if class_file.name == "R.class" or class_file.name.startswith("R$"):
-                continue
-            target = staging / class_file.relative_to(source)
-            target.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copyfile(class_file, target)
-        _jar_class_files(staging, destination)
-        shutil.rmtree(staging)
-    else:
-        _jar_class_files(source, destination)
+    _jar_class_files(source, destination, exclude_r=exclude_r)
     return destination
 
 
 def compile_hilt_aggregate_sources(app_classes: Path, aggregate, *, output: Path,
-                                   runtime_classpath, javac: Path) -> Path:
+                                   runtime_classpath, javac: Path, generated_only: bool = False) -> Path:
     staging = output / "hilt-classes-staging"
     if staging.exists():
         shutil.rmtree(staging)
-    shutil.copytree(app_classes, staging)
-    _compile_java([str(javac)], list(aggregate.sources), [*runtime_classpath, staging, android_jar()],
+    if generated_only:
+        # The module's output manifest must still describe exactly classes/app on the next build.
+        staging.mkdir()
+        target = output / "hilt-classes"
+    else:
+        shutil.copytree(app_classes, staging)
+        target = app_classes
+    _compile_java([str(javac)], list(aggregate.sources), [*runtime_classpath, app_classes, android_jar()],
                   staging, label="Hilt variant aggregation")
     backup = output / "hilt-classes-previous"
     if backup.exists():
         shutil.rmtree(backup)
-    app_classes.replace(backup)
+    if target.exists():
+        target.replace(backup)
     try:
-        staging.replace(app_classes)
+        staging.replace(target)
     except BaseException:
-        if backup.exists() and not app_classes.exists():
-            backup.replace(app_classes)
+        if backup.exists() and not target.exists():
+            backup.replace(target)
         raise
-    shutil.rmtree(backup)
-    return app_classes
+    if backup.exists():
+        shutil.rmtree(backup)
+    return target

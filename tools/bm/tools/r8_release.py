@@ -318,7 +318,7 @@ def _compiler_thread_count() -> str:
         if not override.isdigit() or int(override) < 1:
             raise ReleaseError("BM_COMPILER_THREADS must be a positive integer", stage="config")
         return override
-    return str(max(1, min(8, os.cpu_count() or 1)))
+    return str(max(1, min(8, len(os.sched_getaffinity(0)))))
 
 
 def resolve_rules(config: dict, project_root=DEFAULT_PROJECT_ROOT, rules=None) -> list[Path]:
@@ -609,9 +609,10 @@ def _dex_files(directory: Path, stage: str) -> list[Path]:
     return files
 
 
-def _jar_class_files(source: Path, destination: Path) -> int:
+def _jar_class_files(source: Path, destination: Path, *, exclude_r: bool = False) -> int:
     class_files = sorted(item for item in source.rglob("*.class")
-                         if item.is_file() and not item.is_symlink())
+                         if not (exclude_r and (item.name == "R.class" or item.name.startswith("R$")))
+                         and item.is_file() and not item.is_symlink())
     if not class_files:
         raise ReleaseError(f"R8 produced no class files under {source}", stage="r8")
     with zipfile.ZipFile(destination, "w", zipfile.ZIP_DEFLATED) as archive:
@@ -731,39 +732,66 @@ def _dex_summary(info: dict) -> dict:
     }
 
 
-def _inspect_mapping(text: str, config: dict) -> dict:
-    lines = text.splitlines()
-    compiler_lines = [line for line in lines if line.startswith("# compiler:")]
-    version_lines = [line for line in lines if line.startswith("# compiler_version:")]
-    if not compiler_lines or compiler_lines[0].split(":", 1)[1].strip() != "R8":
-        raise ReleaseError("mapping.txt is not an R8 mapping", stage="mapping")
-    if not version_lines or version_lines[0].split(":", 1)[1].strip() != config["r8"]["version"]:
-        raise ReleaseError("mapping.txt compiler_version does not match locked R8", stage="mapping")
+def _mapping_blocks(source: str | Path):
+    if isinstance(source, str):
+        if source:
+            yield source
+        return
+    with source.open(encoding="utf-8") as stream:
+        while block := stream.read(1024 * 1024):
+            if not block.endswith("\n"):
+                block += stream.readline()
+            yield block
+
+
+def _inspect_mapping(text: str | Path, config: dict) -> dict:
+    digest = hashlib.sha256()
+    compiler = version = None
     classes = {}
-    member_count = 0
-    for line in lines:
-        if not line or line.startswith("#"):
-            continue
-        match = re.fullmatch(r"(\S+) -> (\S+):", line)
-        if match:
-            if re.fullmatch(r"R8\$\$REMOVED\$\$CLASS\$\$\d+", match.group(2)):
+    line_count = member_count = 0
+    records = re.compile(r"\n([^ \n][^\n]*)")
+    for block in _mapping_blocks(text):
+        digest.update(block.encode("utf-8"))
+        # Count indented members without creating strings for them. For other
+        # line separators retain the exact splitlines() contract.
+        if any(sep in block for sep in "\r\v\f\x1c\x1d\x1e\x85\u2028\u2029"):
+            lines = block.splitlines()
+            line_count += len(lines)
+            member_count += sum(line.startswith(" ") for line in lines)
+            candidates = (line for line in lines if line and line[0] != " ")
+        else:
+            line_count += block.count("\n") + int(not block.endswith("\n"))
+            prefixed = "\n" + block
+            member_count += prefixed.count("\n ")
+            candidates = (m[1] for m in records.finditer(prefixed))
+        for line in candidates:
+            if line.startswith("#"):
+                if compiler is None and line.startswith("# compiler:"):
+                    compiler = line.split(":", 1)[1].strip()
+                if version is None and line.startswith("# compiler_version:"):
+                    version = line.split(":", 1)[1].strip()
                 continue
-            classes[match.group(1)] = match.group(2)
-        elif line.startswith(" "):
-            member_count += 1
+            match = re.fullmatch(r"(\S+) -> (\S+):", line)
+            if match and not re.fullmatch(r"R8\$\$REMOVED\$\$CLASS\$\$\d+", match[2]):
+                classes[match[1]] = match[2]
+    if compiler != "R8":
+        raise ReleaseError("mapping.txt is not an R8 mapping", stage="mapping")
+    if version != config["r8"]["version"]:
+        raise ReleaseError("mapping.txt compiler_version does not match locked R8", stage="mapping")
     if not classes:
         raise ReleaseError("mapping.txt contains no class mappings", stage="mapping")
+    ordered = sorted(classes)
     return {
-        "sha256": hashlib.sha256(text.encode("utf-8")).hexdigest(),
-        "line_count": len(lines),
+        "sha256": digest.hexdigest(),
+        "line_count": line_count,
         "class_count": len(classes),
         "member_count": member_count,
         "compiler": "R8",
         "compiler_version": config["r8"]["version"],
         "classes": classes,
         "class_mappings_sha256": hashlib.sha256(
-            "\n".join(f"{key}->{classes[key]}" for key in sorted(classes)).encode("utf-8")).hexdigest(),
-        "sample": [[key, classes[key]] for key in sorted(classes)[:10]],
+            "\n".join(f"{key}->{classes[key]}" for key in ordered).encode("utf-8")).hexdigest(),
+        "sample": [[key, classes[key]] for key in ordered[:10]],
     }
 
 
@@ -1046,14 +1074,13 @@ def release(request: ReleaseRequest) -> dict:
         for source in desugar_sources:
             shutil.copy2(source, staging / "desugar-lib" / source.name)
         desugar_dexes = _dex_files(staging / "desugar-lib", "l8")
-        shutil.copy2(mapping_work, staging / "mapping.txt")
+        mapping_work.replace(staging / "mapping.txt")
         if resources_output is not None:
             shutil.copy2(resources_output, staging / "resources-shrunk.apk")
         timings["stage_outputs_ms"] = _elapsed_ms(start)
 
         start = time.monotonic()
-        mapping_text = mapping_work.read_text(encoding="utf-8")
-        mapping = _inspect_mapping(mapping_text, config)
+        mapping = _inspect_mapping(staging / "mapping.txt", config)
         app_infos = []
         app_classes: set[str] = set()
         for dex in app_dexes:

@@ -268,7 +268,7 @@ def _source_input_path(root, value, *, directory=False):
 
 
 def package_source(root, variant, dex_dir, output, *, resources_apk, java_resources,
-                   assets_dir, native_dir, desugar_dir=None, resource_excludes=()):
+                   assets_dir, native_dir, desugar_dir=None, resource_excludes=(), prepare_v1=False):
     root = Path(root).resolve(strict=True)
     if variant != "armsoloBeta":
         raise AgentPackageError("The source package contract supports armsoloBeta")
@@ -320,10 +320,19 @@ def package_source(root, variant, dex_dir, output, *, resources_apk, java_resour
         with tempfile.TemporaryDirectory(prefix=".package-source-", dir=output.parent) as temporary:
             staged = Path(temporary) / "unsigned.apk"
             with zipfile.ZipFile(staged, "w", allowZip64=True) as target:
-                target.comment = archives[0].comment
+                if not prepare_v1:
+                    target.comment = archives[0].comment
                 for entry in entries.values():
+                    if prepare_v1:
+                        # Match bmsign's v1 ZIP headers on the first compression pass.
+                        info = zipfile.ZipInfo(entry.info.filename, entry.info.date_time)
+                        info.compress_type = entry.info.compress_type
+                        info.external_attr = entry.info.external_attr
+                        info.file_size = entry.info.file_size
+                    else:
+                        info = copy.copy(entry.info)
                     digest = hashlib.sha256()
-                    with entry.open() as source, target.open(copy.copy(entry.info), "w") as destination:
+                    with entry.open() as source, target.open(info, "w") as destination:
                         while block := source.read(_CHUNK):
                             destination.write(block)
                             digest.update(block)
