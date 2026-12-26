@@ -144,7 +144,7 @@ class MessagePersistenceUseCaseTest {
         val useCase = MessagePersistenceUseCase(dao, database)
 
         val first = useCase.buildHistory("session", "PENDING")
-        assertEquals(listOf("old"), first.map { it.content })
+        assertEquals(listOf("old"), first.mapNotNull { it.userOrAssistantContent() })
 
         val insertStarted = CompletableDeferred<Unit>()
         val releaseInsert = CompletableDeferred<Unit>()
@@ -163,7 +163,7 @@ class MessagePersistenceUseCaseTest {
 
         releaseInsert.complete(Unit)
         val second = secondDeferred.await()
-        assertEquals(listOf("old", "new"), second.map { it.content })
+        assertEquals(listOf("old", "new"), second.mapNotNull { it.userOrAssistantContent() })
     }
 
     @Test
@@ -175,4 +175,10 @@ class MessagePersistenceUseCaseTest {
             MessagePersistenceUseCase.capBytes(normal, MessagePersistenceUseCase.MAX_SNAPSHOT_BYTES)
         )
     }
+}
+
+private fun com.aicode.feature.agent.domain.model.AgentMessage.userOrAssistantContent(): String? = when (this) {
+    is com.aicode.feature.agent.domain.model.AgentMessage.UserMessage -> content
+    is com.aicode.feature.agent.domain.model.AgentMessage.AssistantMessage -> content
+    else -> null
 }
