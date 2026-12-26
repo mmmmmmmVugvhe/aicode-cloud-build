@@ -1474,6 +1474,13 @@ class AIAgentViewModel @Inject constructor(
         if (id == null) emptyList() else tools[id]?.values?.toList() ?: emptyList()
     }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
+    val allSessionRunningTools: StateFlow<Map<String, Map<String, RunningToolOutput>>> = agentRunManager.runningTools
+
+    fun observeRecentMessagesForCanvas(sessionId: String, limit: Int = 120): kotlinx.coroutines.flow.Flow<List<AgentUIMessage>> =
+        agentMessageDao.getMessagesBySessionPaged(sessionId, limit)
+            .map { list -> list.map { entity -> entity.toUIMessage() } }
+            .flowOn(Dispatchers.Default)
+
     val preparingTool: StateFlow<String?> = combine(_currentSessionId, agentRunManager.preparingTools) { id, tools ->
         if (id == null) null else tools[id]
     }.stateIn(viewModelScope, SharingStarted.Eagerly, null)

@@ -46,6 +46,19 @@ object Brand {
     val Orange = Color(0xFFF57C00)
 }
 
+/** 执行可视化里的协作者光标色板：仅用于光标 caret 与名牌底色，按 lane 序号循环取色。 */
+object AgentCursorPalette {
+    val colors = listOf(
+        Brand.Blue,
+        Color(0xFF7C3AED),
+        Color(0xFF0891B2),
+        Color(0xFFD97706),
+        Color(0xFFDB2777)
+    )
+
+    fun colorForLane(lane: Int): Color = colors[(lane % colors.size + colors.size) % colors.size]
+}
+
 /** 全局统一语义色彩，解决业务代码私自 hardcode 颜色问题。 */
 data class AppSemanticColors(
     val success: Color,

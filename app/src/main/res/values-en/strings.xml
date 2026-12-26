@@ -2554,4 +2554,32 @@
     <string name="team_workflow_open_blocking_team">View blocking team</string>
     <string name="team_workflow_waiting_other_unrestricted">Waiting for team %1$s: its unrestricted command tools require exclusive workspace access</string>
     <string name="team_workflow_status_stopping">Stopping; waiting for child tasks to exit</string>
+
+    <string name="exec_viz_open_canvas">Canvas</string>
+    <string name="exec_viz_canvas_title">Execution Canvas</string>
+    <string name="exec_viz_canvas_subtitle">%1$d files · %2$d active sub-agents</string>
+    <string name="exec_viz_main_agent">Main Agent</string>
+    <string name="exec_viz_subagent_default">Sub-agent</string>
+    <string name="exec_viz_action_writing">Writing %1$s</string>
+    <string name="exec_viz_status_writing">Writing</string>
+    <string name="exec_viz_status_written">Saved</string>
+    <string name="exec_viz_status_error">Failed</string>
+    <string name="exec_viz_stage_explore">Explore &amp; understand</string>
+    <string name="exec_viz_stage_explore_detail">%1$d reads &amp; searches</string>
+    <string name="exec_viz_stage_modify">Edit &amp; write files</string>
+    <string name="exec_viz_stage_modify_detail">%1$d files · +%2$d</string>
+    <string name="exec_viz_stage_subagents">Sub-agent collaboration</string>
+    <string name="exec_viz_stage_subagents_running">%1$d running</string>
+    <string name="exec_viz_stage_subagents_total">%1$d sub-agents total</string>
+    <string name="exec_viz_stage_verify">Tests &amp; build</string>
+    <string name="exec_viz_stage_pending">Pending</string>
+    <string name="exec_viz_view_subagent">Open session</string>
+    <string name="exec_viz_subagent_completed">Returned</string>
+    <string name="exec_viz_subagent_failed">Failed</string>
+    <string name="exec_viz_subagent_stopped">Stopped</string>
+    <string name="exec_viz_waiting_code">Preparing file changes…</string>
+    <string name="exec_viz_empty_state">Understanding the task. Code and collaborator cursors will appear here once edits begin.</string>
+    <string name="exec_viz_input_hint">Add instructions (queued while busy)…</string>
+    <string name="exec_viz_team_section">Collaborators</string>
+    <string name="exec_viz_files_section">Live files</string>
 </resources>

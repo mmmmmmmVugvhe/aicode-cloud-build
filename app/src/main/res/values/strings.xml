@@ -2580,4 +2580,32 @@
     <string name="team_workflow_open_blocking_team">查看占用团队</string>
     <string name="team_workflow_waiting_other_unrestricted">等待团队 %1$s：其任务可执行任意命令，暂时独占工作区</string>
     <string name="team_workflow_status_stopping">正在停止，等待子任务退出</string>
+
+    <string name="exec_viz_open_canvas">画布</string>
+    <string name="exec_viz_canvas_title">执行画布</string>
+    <string name="exec_viz_canvas_subtitle">%1$d 个文件 · %2$d 个分身运行中</string>
+    <string name="exec_viz_main_agent">主 Agent</string>
+    <string name="exec_viz_subagent_default">分身</string>
+    <string name="exec_viz_action_writing">正在写入 %1$s</string>
+    <string name="exec_viz_status_writing">写入中</string>
+    <string name="exec_viz_status_written">已写入</string>
+    <string name="exec_viz_status_error">失败</string>
+    <string name="exec_viz_stage_explore">定位与理解代码</string>
+    <string name="exec_viz_stage_explore_detail">已读取/检索 %1$d 次</string>
+    <string name="exec_viz_stage_modify">修改与写入文件</string>
+    <string name="exec_viz_stage_modify_detail">%1$d 个文件 · +%2$d</string>
+    <string name="exec_viz_stage_subagents">子代理并行协作</string>
+    <string name="exec_viz_stage_subagents_running">%1$d 个运行中</string>
+    <string name="exec_viz_stage_subagents_total">共 %1$d 个分身</string>
+    <string name="exec_viz_stage_verify">离线回归测试与构建</string>
+    <string name="exec_viz_stage_pending">待执行</string>
+    <string name="exec_viz_view_subagent">查看会话</string>
+    <string name="exec_viz_subagent_completed">已回传</string>
+    <string name="exec_viz_subagent_failed">失败</string>
+    <string name="exec_viz_subagent_stopped">已停止</string>
+    <string name="exec_viz_waiting_code">正在生成文件改动…</string>
+    <string name="exec_viz_empty_state">正在理解需求，尚未修改文件。开始改代码后，代码片段与协作者光标会实时显示在这里。</string>
+    <string name="exec_viz_input_hint">补充指令，运行中会排队…</string>
+    <string name="exec_viz_team_section">协作者泳道</string>
+    <string name="exec_viz_files_section">实时文件画布</string>
 </resources>

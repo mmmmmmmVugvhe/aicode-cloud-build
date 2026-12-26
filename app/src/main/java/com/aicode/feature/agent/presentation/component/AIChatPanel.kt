@@ -108,7 +108,10 @@ import com.aicode.feature.agent.presentation.AIAgentViewModel
 import com.aicode.feature.agent.presentation.MessageRole
 import com.aicode.feature.agent.presentation.QueuedRequest
 import com.aicode.feature.agent.presentation.StreamingAssistantMessage
+import com.aicode.feature.agent.presentation.SubAgentCardState
+import com.aicode.feature.agent.presentation.buildExecutionVisualModel
 import com.aicode.feature.agent.presentation.hasVisibleContent
+import com.aicode.feature.agent.presentation.selectRelevantSubAgents
 import com.aicode.feature.onboarding.domain.OnboardingStep
 import com.aicode.feature.onboarding.presentation.onboardingTarget
 import com.aicode.feature.plugin.domain.PluginUiEntry
@@ -923,6 +926,15 @@ fun AIChatPanel(
     }
     SideEffect { turnKeyHistory.putAll(stableTurnKeys) }
     val activeTurnKey = if (isBusy) messages.lastOrNull()?.let { stableTurnKeys[it.id] } else null
+    val childSessionMap by viewModel.subSessionsByParent.collectAsStateWithLifecycle()
+    val allSessionRunningTools by viewModel.allSessionRunningTools.collectAsStateWithLifecycle()
+    val turnMessagesByTurnKey = remember(messages, stableTurnKeys) {
+        messages.groupBy { m -> stableTurnKeys[m.id].orEmpty() }
+    }
+    val childSessionIdsForCurrent = remember(childSessionMap, currentSessionId) {
+        currentSessionId?.let { id -> childSessionMap[id].orEmpty().mapTo(HashSet()) { it.id } } ?: emptySet()
+    }
+    var executionCanvasOpen by remember(currentSessionId) { mutableStateOf(false) }
     // 长会话里重建整张列表要遍历全部消息（拆轮、分组、拆块），在主线程上做会卡住每次落库与补载历史。
     // 超过阈值后改在后台算，算完前继续显示上一版（LazyColumn 与它的条数一直自洽）；
     // 切换会话后的首版仍同步算，避免短暂显示上一个会话的内容。
@@ -1552,16 +1564,52 @@ fun AIChatPanel(
         val group = item.toolGroup
         when {
             header != null -> {
-                TurnCollapseHeader(
-                    running = header.running,
-                    durationMs = header.endMessageId?.let { taskDurations[it] },
-                    expanded = header.expanded,
-                    turnUsage = header.endMessageId?.let { turnUsages[it] },
-                    onToggle = {
-                        viewModel.setTurnExpanded(header.key, !header.expanded)
-                        onToolItemToggled()
+                if (header.running) {
+                    val turnMessages = turnMessagesByTurnKey[header.key].orEmpty()
+                    val turnSubAgents = remember(turnMessages, subAgentCards, childSessionIdsForCurrent) {
+                        selectRelevantSubAgents(
+                            cards = subAgentCards,
+                            turnMessages = turnMessages,
+                            turnStartedAtMs = turnMessages.firstOrNull()?.timestamp ?: 0L,
+                            childSessionIdsForCurrentSession = childSessionIdsForCurrent
+                        )
                     }
-                )
+                    val turnModel = remember(turnMessages, header.key, runningTool, turnSubAgents, allSessionRunningTools) {
+                        buildExecutionVisualModel(
+                            turnKey = header.key,
+                            turnMessages = turnMessages,
+                            running = true,
+                            runningTools = runningTool,
+                            subAgents = turnSubAgents,
+                            childRunningTools = allSessionRunningTools
+                        )
+                    }
+                    InlineExecutionCard(
+                        model = turnModel,
+                        expanded = header.expanded,
+                        thinkingLabel = thinkingLabel,
+                        onToggle = {
+                            viewModel.setTurnExpanded(header.key, !header.expanded)
+                            onToolItemToggled()
+                        },
+                        onOpenCanvas = { executionCanvasOpen = true },
+                        onOpenSubSession = { sid ->
+                            executionCanvasOpen = false
+                            viewModel.selectSession(sid)
+                        }
+                    )
+                } else {
+                    TurnCollapseHeader(
+                        running = header.running,
+                        durationMs = header.endMessageId?.let { taskDurations[it] },
+                        expanded = header.expanded,
+                        turnUsage = header.endMessageId?.let { turnUsages[it] },
+                        onToggle = {
+                            viewModel.setTurnExpanded(header.key, !header.expanded)
+                            onToolItemToggled()
+                        }
+                    )
+                }
             }
             item.contentType == REASONING_CONTENT_TYPE -> {
                 // 助手的思考抽为过程项：展开态交给宿主持久化，划出视口/切页返回仍保持。
@@ -1627,6 +1675,60 @@ fun AIChatPanel(
                 )
             }
         }
+    }
+
+    if (executionCanvasOpen) {
+        val activeTurnMessages = activeTurnKey?.let { turnMessagesByTurnKey[it].orEmpty() }
+            ?: turnMessagesByTurnKey.values.lastOrNull().orEmpty()
+        val effectiveTurnKey = activeTurnKey ?: "canvas-last"
+        val canvasSubAgents = remember(activeTurnMessages, effectiveTurnKey, subAgentCards, childSessionIdsForCurrent) {
+            selectRelevantSubAgents(
+                cards = subAgentCards,
+                turnMessages = activeTurnMessages,
+                turnStartedAtMs = activeTurnMessages.firstOrNull()?.timestamp ?: 0L,
+                childSessionIdsForCurrentSession = childSessionIdsForCurrent
+            )
+        }
+        val canvasSubIds = remember(canvasSubAgents) { canvasSubAgents.map { it.subSessionId }.sorted() }
+        val childRecentMessages by remember(canvasSubIds, viewModel) {
+            if (canvasSubIds.isEmpty()) {
+                kotlinx.coroutines.flow.flowOf(emptyMap<String, List<AgentUIMessage>>())
+            } else {
+                kotlinx.coroutines.flow.combine(
+                    canvasSubIds.map { sid ->
+                        viewModel.observeRecentMessagesForCanvas(sid, 120).map { msgs -> sid to msgs }
+                    }
+                ) { pairs -> pairs.associate { it } }
+            }
+        }.collectAsStateWithLifecycle(initialValue = emptyMap())
+        val canvasModel = remember(
+            effectiveTurnKey, activeTurnMessages, isBusy, runningTool, canvasSubAgents,
+            allSessionRunningTools, childRecentMessages
+        ) {
+            buildExecutionVisualModel(
+                turnKey = effectiveTurnKey,
+                turnMessages = activeTurnMessages,
+                running = isBusy,
+                runningTools = runningTool,
+                subAgents = canvasSubAgents,
+                childRunningTools = allSessionRunningTools,
+                childRecentMessages = childRecentMessages
+            )
+        }
+        ExecutionCanvasDialog(
+            model = canvasModel,
+            thinkingLabel = thinkingLabel,
+            inputDraft = inputText,
+            isBusy = isBusy,
+            onInputChange = viewModel::updateInputDraft,
+            onSend = { sendMessage() },
+            onStop = { viewModel.stopAgent() },
+            onClose = { executionCanvasOpen = false },
+            onOpenSession = { sid ->
+                executionCanvasOpen = false
+                viewModel.selectSession(sid)
+            }
+        )
     }
 
     teamControlError?.let { message ->
