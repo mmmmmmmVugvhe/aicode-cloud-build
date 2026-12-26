@@ -127,7 +127,9 @@ import compose.icons.feathericons.ArrowDown
 import java.io.File
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
@@ -1692,9 +1694,9 @@ fun AIChatPanel(
         val canvasSubIds = remember(canvasSubAgents) { canvasSubAgents.map { it.subSessionId }.sorted() }
         val childRecentMessages by remember(canvasSubIds, viewModel) {
             if (canvasSubIds.isEmpty()) {
-                kotlinx.coroutines.flow.flowOf(emptyMap<String, List<AgentUIMessage>>())
+                flowOf(emptyMap<String, List<AgentUIMessage>>())
             } else {
-                kotlinx.coroutines.flow.combine(
+                combine(
                     canvasSubIds.map { sid ->
                         viewModel.observeRecentMessagesForCanvas(sid, 120).map { msgs -> sid to msgs }
                     }

@@ -8,7 +8,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.contentOrNull
 
-enum class ToolVisualKind { FILE_WRITE, EXPLORE, VERIFY, SUBAGENT, OTHER }
+internal enum class ToolVisualKind { FILE_WRITE, EXPLORE, VERIFY, SUBAGENT, OTHER }
 
 internal fun toolKindFor(toolName: String?): ToolVisualKind {
     val name = toolName?.trim().orEmpty()
@@ -129,7 +129,7 @@ internal object PartialToolArgsReader {
                     'r' -> sb.append('\r')
                     't' -> sb.append('\t')
                     'b' -> sb.append('\b')
-                    'f' -> sb.append('\f')
+                    'f' -> sb.append('\u000C')
                     'u' -> {
                         if (i + 6 > raw.length) return StringScan(sb.toString(), raw.length, false)
                         val hex = raw.substring(i + 2, i + 6)
@@ -274,7 +274,7 @@ private data class SessionSlice(
  * 把本轮消息、当前会话实时工具与子代理卡片合成为可视化模型。
  * 所有代码行与增删统计均来自真实工具参数或落库结果（parseEditDiff），不生成示例/占位代码。
  */
-fun buildExecutionVisualModel(
+internal fun buildExecutionVisualModel(
     turnKey: String,
     turnMessages: List<AgentUIMessage>,
     running: Boolean,
@@ -609,7 +609,7 @@ private fun linesFromHunks(hunks: List<Pair<Int, String>>): List<VisualCodeLine>
     return out.takeLast(40)
 }
 
-fun selectRelevantSubAgents(
+internal fun selectRelevantSubAgents(
     cards: Map<String, SubAgentCardState>,
     turnMessages: List<AgentUIMessage>,
     turnStartedAtMs: Long,

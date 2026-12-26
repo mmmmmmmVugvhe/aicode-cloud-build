@@ -75,6 +75,7 @@ import com.aicode.core.theme.AgentCursorPalette
 import com.aicode.core.theme.Brand
 import com.aicode.core.theme.Radius
 import com.aicode.core.theme.Spacing
+import com.aicode.core.theme.semanticColors
 import com.aicode.feature.agent.presentation.ExecutionVisualModel
 import com.aicode.feature.agent.presentation.SubAgentCardStatus
 import com.aicode.feature.agent.presentation.VisualCodeLine

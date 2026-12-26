@@ -146,7 +146,7 @@ class ExecutionVisualModelsTest {
             "{\"old_string\":\"oldB\",\"new_string\":\"newB_first\\nnewB_se"
         val pairs = PartialToolArgsReader.editPairs(truncated)
         assertEquals(4, pairs.size)
-        assertEquals("old_string" to "oldB", pairs[1])
+        assertEquals("old_string" to "oldB", pairs[2])
 
         val rt = RunningToolOutput("tool_edit", "", "editFile", truncated)
         val model = buildExecutionVisualModel(
