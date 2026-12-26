@@ -9,11 +9,11 @@ on:
       version_code:
         description: versionCode
         required: true
-        default: '1405'
+        default: '1414'
       version_name:
         description: versionName
         required: true
-        default: '1.4.05'
+        default: '1.4.14'
       skip_unit_tests:
         description: Skip Android unit tests for BM tooling-only iterations
         required: false
@@ -41,11 +41,11 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 240
     env:
-      VERSION_CODE: ${{ inputs.version_code || '1405' }}
-      VERSION_NAME: ${{ inputs.version_name || '1.4.05' }}
+      VERSION_CODE: ${{ inputs.version_code || '1414' }}
+      VERSION_NAME: ${{ inputs.version_name || '1.4.14' }}
       BUILD_MODE: ${{ inputs.build_mode || 'full' }}
-      AICODE_VERSION_CODE: ${{ inputs.version_code || '1405' }}
-      AICODE_VERSION_NAME: ${{ inputs.version_name || '1.4.05' }}
+      AICODE_VERSION_CODE: ${{ inputs.version_code || '1414' }}
+      AICODE_VERSION_NAME: ${{ inputs.version_name || '1.4.14' }}
       BM_ART_ROOT: 'false'
       BM_ART_TIMEOUT: '3600'
 
@@ -62,7 +62,7 @@ jobs:
           set -euo pipefail
           [[ "$VERSION_CODE" =~ ^[1-9][0-9]*$ ]]
           [[ "$VERSION_NAME" =~ ^[0-9]+\.[0-9]+\.[0-9]+([-.][A-Za-z0-9.]+)?$ ]]
-          [[ "$BUILD_MODE" == full && "$VERSION_CODE" == 1413 && "$VERSION_NAME" == 1.4.13 && '${{ inputs.skip_unit_tests }}' == false ]]
+          [[ "$BUILD_MODE" == full && "$VERSION_CODE" == 1414 && "$VERSION_NAME" == 1.4.14 && '${{ inputs.skip_unit_tests }}' == false ]]
           echo 'a90da0c9bb00b0c3e660af9a2eb1e9de40a95097cab38264d473788896ff1361  app/src/_armAssets/container/arm/rslive.bin' | sha256sum -c -
           python3 - <<'PY'
           import json

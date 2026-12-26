@@ -307,6 +307,25 @@ class ContextCompactorTest {
     }
 
     @Test
+    fun blankLengthTruncationSplitsInsteadOfFailingWholeCompaction() = runTest {
+        prepare()
+        val blankTruncatedOnce = java.util.concurrent.atomic.AtomicBoolean(true)
+        every { provider.completeStream(any(), any(), any(), any(), any()) } answers {
+            val response = if (blankTruncatedOnce.getAndSet(false)) {
+                AIResponse("", stopReason = "length")
+            } else {
+                AIResponse("Concise handoff", stopReason = "stop")
+            }
+            flowOf(AIStreamChunk.Final(response))
+        }
+        val result = compactor.compactIfNeeded(history(), provider, force = true)
+        assertTrue(result.compacted)
+        assertTrue(result.messages.filterIsInstance<AgentMessage.AssistantMessage>().any { it.content.isNotBlank() })
+        coVerify(atLeast = 1) { records.insert(match { it.status == "success" && it.stopReason == "length" }) }
+        coVerify(exactly = 0) { records.insert(match { it.status == "error" }) }
+    }
+
+    @Test
     fun outputLimitIsRaisedToReduceTruncationAndRestored() = runTest {
         prepare()
         val result = compactor.compactIfNeeded(history(), provider, force = true)

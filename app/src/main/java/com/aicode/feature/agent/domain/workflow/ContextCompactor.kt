@@ -336,7 +336,7 @@ class ContextCompactor @Inject constructor(
         val instruction = prompt.replace("{{INSTRUCTION}}", buildSummaryInstruction(previous))
         val request = listOf(AgentMessage.UserMessage(content = instruction + "\n\n<history-material block=\"$block\">\n" + chunk + "\n</history-material>"))
         val response = summarize(provider, sessionId, request, persistence, effort = "low")
-        check(response.content.isNotBlank() && !response.isAborted && response.toolCalls.isEmpty()) {
+        check((response.content.isNotBlank() || response.isTruncated) && !response.isAborted && response.toolCalls.isEmpty()) {
             "Incomplete summary response: ${response.stopReason ?: "empty or tool response"}"
         }
         if (!response.isTruncated) return response.content
@@ -477,7 +477,7 @@ class ContextCompactor @Inject constructor(
             response = filled
             // 空正文、被中止或返回工具调用的摘要属于无效响应，在这里抛出，落库才会记成失败。
             // 截断不在这里抛：交给 summarizeChunk 切块自愈，那一类记录保留 success + stopReason=length。
-            check(filled.content.isNotBlank() && !filled.isAborted && filled.toolCalls.isEmpty()) {
+            check((filled.content.isNotBlank() || filled.isTruncated) && !filled.isAborted && filled.toolCalls.isEmpty()) {
                 "Incomplete summary response: ${filled.stopReason ?: "empty or tool response"}"
             }
             return filled

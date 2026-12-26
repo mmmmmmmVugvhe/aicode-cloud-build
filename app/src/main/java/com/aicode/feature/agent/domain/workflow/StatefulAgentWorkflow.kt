@@ -631,7 +631,7 @@ class StatefulAgentWorkflow @Inject constructor(
             ContextTokenEstimator.estimate(systemPrompt,
                 currentContext.history.take(lastAssistantIndex.coerceAtLeast(0)), currentTools)
         }
-        var baselineUsage = if (currentContext.lastInputTokens > 0 && lastAssistantIndex >= 0) {
+        var baselineUsage = if (lastAssistantIndex >= 0) {
             (currentContext.history[lastAssistantIndex] as AgentMessage.AssistantMessage).inputTokens
         } else 0
         var overflowRecoveryAttempted = false
