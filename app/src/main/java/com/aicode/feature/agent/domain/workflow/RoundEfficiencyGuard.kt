@@ -35,16 +35,21 @@ data class RoundEfficiencyGuard(
 
     fun markNudged(): RoundEfficiencyGuard = copy(nudged = true, singleStreak = 0)
 
+    /** 提醒正文（中文人话）：随系统提醒注入模型上下文，并在聊天里渲染为居中灰胶囊。 */
     fun nudgeMessage(): String =
+        "工具执行是并行的：最近连续 $singleStreak 轮都只发了一个工具调用。相互独立的下一步（读不同文件、" +
+            "查不同日志/符号、核对不同模块）请在同一轮里一次发出多个调用；读多个片段优先合为一次 readFile(ranges)，" +
+            "查调用链用 symbol 和 scope。确有依赖的步骤按顺序。本提醒只发一次，不改变权限与模式规则。"
+
+    /** 提醒的英文原文：只作为系统提醒的「技术详情」块落库，供 UI 折叠展示。 */
+    fun nudgeTechnicalDetail(): String =
         "Round-efficiency reminder (application workflow hint, not new task authorization): " +
             "the last $singleStreak tool rounds each issued a single call. Tool execution here is parallel " +
             "(independent calls run concurrently; only same-path writes serialize). When several next steps are " +
             "independent — e.g. reading different files, querying different logs/symbols, or checking different " +
             "modules — issue them together in ONE round as multiple tool_calls instead of one per round, then " +
             "continue with the results. Keep genuinely dependent steps sequential. This does not change permission " +
-            "or mode rules and is issued only once. " +
-            "工具执行是并行的：相互独立的下一步（读不同文件、查不同日志/符号、核对不同模块）请在同一轮里一次发出多个 " +
-            "tool_calls；读多个片段优先合为一次 readFile(ranges)，查调用链用 symbol 和 scope。确有依赖的步骤按顺序。本提醒只发一次，不改变权限与模式规则。"
+            "or mode rules and is issued only once."
 
     companion object {
         private const val SINGLE_STREAK_THRESHOLD = 5

@@ -46,6 +46,7 @@ import com.aicode.feature.agent.domain.tool.file.ReadFileTool
 import com.aicode.feature.agent.domain.tool.explorer.SearchCodeTool
 import com.aicode.feature.agent.domain.tool.toTransportString
 import com.aicode.feature.agent.presentation.AgentAttachment
+import com.aicode.feature.agent.presentation.buildSystemReminderContent
 import com.aicode.feature.settings.data.remote.ModelMetadataService
 import com.aicode.feature.settings.data.repository.CompactionModelSettingsRepository
 import com.aicode.feature.settings.data.repository.DefaultModelSettingsRepository
@@ -528,7 +529,13 @@ class StatefulAgentWorkflow @Inject constructor(
                         effects.add(AgentSideEffect.PersistUser(warning))
                     }
                     if (roundGuard.shouldNudge) {
-                        val nudge = AgentMessage.UserMessage(content = roundGuard.nudgeMessage())
+                        // 内容带系统提醒标记：落库后被识别为非用户输入，不再开启新一轮、也不再切断轮次统计。
+                        val nudge = AgentMessage.UserMessage(
+                            content = buildSystemReminderContent(
+                                roundGuard.nudgeMessage(),
+                                roundGuard.nudgeTechnicalDetail()
+                            )
+                        )
                         newState = newState.copy(
                             messages = newState.messages + nudge,
                             roundEfficiencyGuard = roundGuard.markNudged()

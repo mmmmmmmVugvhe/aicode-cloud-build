@@ -1,5 +1,6 @@
 package com.aicode.feature.agent.presentation.component
 
+import android.widget.Toast
 import androidx.annotation.StringRes
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.RepeatMode
@@ -10,6 +11,7 @@ import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -19,7 +21,9 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -35,6 +39,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Construction
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -44,6 +49,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.key
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -59,18 +65,23 @@ import androidx.compose.ui.input.pointer.PointerId
 import androidx.compose.ui.input.pointer.PointerInputScope
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.aicode.core.theme.Brand
 import com.aicode.core.theme.Radius
 import com.aicode.core.theme.Spacing
 import com.aicode.core.theme.semanticColors
+import com.aicode.core.ui.LocalImageViewer
 import com.aicode.feature.agent.domain.session.SessionUseCase
+import com.aicode.feature.agent.presentation.AgentAttachment
 import com.aicode.feature.agent.presentation.AgentUIMessage
 import com.aicode.core.ui.ExpandableChevronIcon
 import compose.icons.FeatherIcons
@@ -89,6 +100,7 @@ import compose.icons.feathericons.Search
 import compose.icons.feathericons.Terminal
 import compose.icons.feathericons.Tool
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
@@ -117,6 +129,15 @@ internal val DiffRemoveBg: Color
 
 internal val DiffRemoveText: Color
     @Composable get() = MaterialTheme.semanticColors.diffRemove
+
+/** viewImage 缩略图条：缩略图 64dp 方形，文字列略宽以便放下文件名。 */
+private val ViewImageThumbSize = 64.dp
+private val ViewImageItemWidth = 104.dp
+
+/** 画廊格尺寸与列数：2×2 网格。 */
+private val GalleryCellWidth = 140.dp
+private val GalleryCellHeight = 90.dp
+private const val GALLERY_COLUMNS = 2
 
 internal const val DIFF_COLLAPSE_THRESHOLD = 20
 internal const val TOOL_SECTION_LINE_LIMIT = 20
@@ -149,8 +170,10 @@ internal fun ToolMessageBody(
     onExpandedChange: ((Boolean) -> Unit)? = null,
     onToggle: (() -> Unit)? = null
 ) {
-    val streaming = liveOutput != null
     val running = message.isToolRunning(liveOutput)
+    val isViewImage = message.toolName.equals("viewImage", ignoreCase = true)
+    val isGalleryTool = message.toolName.equals("sendFile", ignoreCase = true) ||
+        message.toolName.equals("generateImage", ignoreCase = true)
     // produceState 的 key 只重启任务，不重置 value；组合 key 同时隔离旧输入的结果。
     val metadata by key(message.id, message.content, message.toolName, message.isError, running) {
         produceState<ToolMessageMetadata?>(initialValue = null) {
@@ -170,18 +193,26 @@ internal fun ToolMessageBody(
                         parseSubAgentDispatch(message.toolArgs, message.content)
                     } else null,
                     notifications = if (!running) parseToolNotifications(message.content) else emptyList(),
-                    hasResult = !running && hasToolResult(message.content)
+                    hasResult = !running && hasToolResult(message.content),
+                    resultImagePaths = if (isViewImage && !running && !message.isError) {
+                        extractResultImagePaths(message.content)
+                    } else emptyList()
                 )
             }
         }
     }
-    val argumentMetadata by key(message.id, message.toolArgs) {
+    val argumentMetadata by key(message.id, message.toolArgs, message.toolName) {
         produceState<ToolArgumentMetadata?>(initialValue = null) {
             value = withContext(Dispatchers.Default) {
+                val imagePaths = extractImagePathArgs(message.toolArgs)
                 ToolArgumentMetadata(
                     hint = toolArgHint(message.toolArgs),
                     path = extractFilePathArg(message.toolArgs),
-                    hasArgs = hasToolArgs(message.toolArgs)
+                    hasArgs = hasToolArgs(message.toolArgs),
+                    imagePaths = imagePaths,
+                    pendingImages = if (isGalleryTool) {
+                        buildPendingGalleryImages(message.toolName, imagePaths, message.toolArgs)
+                    } else emptyList()
                 )
             }
         }
@@ -191,22 +222,50 @@ internal fun ToolMessageBody(
     val argHint = argumentMetadata?.hint
     val notifications = metadata?.notifications.orEmpty()
 
-    // 执行中也可折叠/展开（如 bash 刷屏时可收起只看标题行），无论当前是否有输出；无输出时折叠态无内容，但保持可点击与箭头一致
     val hasLiveOutput = !liveOutput.isNullOrBlank()
-    val expandable = streaming || (!running && (metadata == null || argumentMetadata == null ||
-        edit != null || metadata?.hasResult == true || argumentMetadata?.hasArgs == true ||
-        (todoData != null && todoData.items.isNotEmpty()) || metadata?.webSearch != null))
+    // 参数/结果 JSON 一律收成一行「查看参数」，点开才渲染；运行中也不自动弹开。
+    var paramsExpanded by remember(message.id) { mutableStateOf(false) }
+    val hasParams = argumentMetadata?.hasArgs == true || metadata?.hasResult == true || hasLiveOutput
+    val paramsText by key(
+        message.id, message.toolArgs, message.content, message.toolName,
+        message.isError, running, paramsExpanded
+    ) {
+        produceState<ToolParamsText?>(initialValue = null) {
+            if (!paramsExpanded) return@produceState
+            value = withContext(Dispatchers.Default) {
+                ToolParamsText(
+                    args = formatToolArgs(message.toolArgs),
+                    result = if (running) null else formatToolResult(message.content)
+                )
+            }
+        }
+    }
+    val liveTail = remember(liveOutput) { liveOutput?.takeLastLines(TOOL_SECTION_LINE_LIMIT) }
+
+    // 标题行下方常显的图片卡片：viewImage 的缩略图条、sendFile / generateImage 的画廊。
+    val viewImagePaths = argumentMetadata?.imagePaths.orEmpty()
+        .ifEmpty { metadata?.resultImagePaths.orEmpty() }
+    val hasViewImageStrip = isViewImage && viewImagePaths.isNotEmpty()
+    val galleryImages = message.attachments.filter { it.isImage }
+    val pendingImages = if (running && isGalleryTool) argumentMetadata?.pendingImages.orEmpty() else emptyList()
+    val hasGallery = isGalleryTool && (pendingImages.isNotEmpty() || galleryImages.isNotEmpty())
+    val hideHeaderDetail = hasViewImageStrip || hasGallery
+
+    // 工具行的展开态只管差异卡 / 待办卡 / 联网搜索卡；参数与结果走「查看参数」。
+    val hasCard = edit != null || (todoData != null && todoData.items.isNotEmpty()) || metadata?.webSearch != null
+    val expandable = hasCard
     // 工具调用一律默认收起（差异卡、待办卡也不例外）：要不要看细节由用户点开，
     // 手动开关过（expandedOverride 非 null）就以用户的选择为准。展开态由宿主保管，
     // 因此滚出视口、切页返回都不会再丢。
     val effectiveExpanded = expandedOverride == true
 
     val toolLabel = message.toolName ?: stringResource(R.string.common_tool)
-    // 文件相关工具：从结构化 diff 或工具参数里取路径，统一按「工具名 + 路径 + 文件名」展示
-    val filePath = if (edit != null) {
-        edit.path
-    } else {
-        argumentMetadata?.path
+    // 文件相关工具：从结构化 diff 或工具参数里取路径，统一按「工具名 + 路径 + 文件名」展示；
+    // 图片工具由缩略图条 / 画廊自己带文件名，标题行不再重复一段被截断的路径。
+    val filePath = when {
+        edit != null -> edit.path
+        hideHeaderDetail -> null
+        else -> argumentMetadata?.path
     }
 
     Column(modifier = Modifier.fillMaxWidth()) {
@@ -268,7 +327,7 @@ internal fun ToolMessageBody(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
-                    if (!argHint.isNullOrBlank()) {
+                    if (!argHint.isNullOrBlank() && !hideHeaderDetail) {
                         Spacer(Modifier.width(Spacing.sm))
                         Text(
                             text = argHint,
@@ -287,8 +346,11 @@ internal fun ToolMessageBody(
                 // 运行中的这条：行尾用统一的涟漪场景文案说明「正在做什么」。工具名在开始执行前
                 // 就已到达（AgentEvent.ToolCallStarted），所以不必停在笼统的「执行中」；
                 // 折叠态也看得见，不必展开才知道它在跑。
-                Spacer(Modifier.width(Spacing.sm))
-                RippleText(text = stringResource(toolRunningLabelRes(message.toolName)))
+                // viewImage 的状态由缩略图条上的「正在看」角标表达，这里不再重复一行文案。
+                if (!hasViewImageStrip) {
+                    Spacer(Modifier.width(Spacing.sm))
+                    RippleText(text = stringResource(toolRunningLabelRes(message.toolName)))
+                }
             } else if (message.durationMillis != null) {
                 Spacer(Modifier.width(Spacing.sm))
                 Text(
@@ -320,33 +382,31 @@ internal fun ToolMessageBody(
                 )
             }
         }
-        if (streaming) {
-            // 展开态与落库卡片同构：先「指令」（工具参数），再「结果」（实时输出尾部）；
-            // 折叠态只保留标题行。「还在跑」由标题行行尾的涟漪场景文案表达，不在这里重复一遍。
-            AnimatedVisibility(
-                visible = effectiveExpanded,
-                enter = expandVertically(expandFrom = Alignment.Top) + fadeIn(),
-                exit = shrinkVertically(shrinkTowards = Alignment.Top) + fadeOut(),
-            ) {
-                val preparedArgs by key(message.id, message.toolArgs, running) {
-                    produceState<String?>(initialValue = null) {
-                        value = withContext(Dispatchers.Default) { formatToolArgs(message.toolArgs) }
-                    }
-                }
-                val argsFull = preparedArgs
-                Column {
-                    if (!argsFull.isNullOrBlank()) {
-                        Spacer(Modifier.height(Spacing.sm))
-                        ToolSection(label = stringResource(R.string.tool_instruction), content = argsFull)
-                    }
-                    if (hasLiveOutput) {
-                        val truncated = remember(liveOutput) { liveOutput.takeLastLines(TOOL_SECTION_LINE_LIMIT) }
-                        Spacer(Modifier.height(Spacing.sm))
-                        ToolSection(label = stringResource(R.string.tool_result), content = truncated, live = true)
-                    }
-                }
+        if (hasViewImageStrip) {
+            ViewImageStrip(paths = viewImagePaths, running = running)
+        }
+        if (hasGallery) {
+            ImageGalleryCard(pending = pendingImages, images = galleryImages, running = running)
+        }
+        if (hasParams) {
+            ParamsToggleRow(expanded = paramsExpanded, onToggle = { paramsExpanded = !paramsExpanded })
+        }
+        if (paramsExpanded) {
+            val argsFull = paramsText?.args
+            val resultText = paramsText?.result
+            if (!argsFull.isNullOrBlank()) {
+                Spacer(Modifier.height(Spacing.sm))
+                ToolSection(label = stringResource(R.string.tool_instruction), content = argsFull)
             }
-        } else {
+            if (!liveTail.isNullOrBlank()) {
+                Spacer(Modifier.height(Spacing.sm))
+                ToolSection(label = stringResource(R.string.tool_result), content = liveTail, live = true)
+            } else if (!resultText.isNullOrBlank()) {
+                Spacer(Modifier.height(Spacing.sm))
+                ToolSection(label = stringResource(R.string.tool_result), content = resultText)
+            }
+        }
+        if (hasCard) {
             AnimatedVisibility(
                 visible = effectiveExpanded,
                 enter = expandVertically(expandFrom = Alignment.Top) + fadeIn(),
@@ -354,26 +414,18 @@ internal fun ToolMessageBody(
             ) {
                 // 详情任务跟随 AnimatedVisibility 的内容生命周期，收起时保留至退出动画结束。
                 val details by key(
-                    message.id, message.content, message.toolArgs, message.toolName,
-                    message.isError, running
+                    message.id, message.content, message.toolName, message.isError, running
                 ) {
                     produceState<ToolMessageDetails?>(initialValue = null, key1 = metadata) {
                         val prepared = metadata ?: return@produceState
                         value = withContext(Dispatchers.Default) {
-                            val webSearch = prepared.webSearch
-                            val plain = prepared.edit == null &&
-                                prepared.todo?.items.isNullOrEmpty() && webSearch == null
                             ToolMessageDetails(
-                                args = if (plain) formatToolArgs(message.toolArgs) else null,
-                                result = if (plain && !running) formatToolResult(message.content) else null,
-                                webSearch = webSearch,
+                                webSearch = prepared.webSearch,
                                 diffCopyText = prepared.edit?.hunks?.joinToString("\n") { it.diff }
                             )
                         }
                     }
                 }
-                val argsFull = details?.args
-                val resultText = details?.result
                 val webSearchData = details?.webSearch
                 Column(
                     modifier = Modifier.pointerInput(message.id) {
@@ -407,15 +459,6 @@ internal fun ToolMessageBody(
                             Spacer(Modifier.height(Spacing.xs))
                         }
                     }
-                } else {
-                    if (!argsFull.isNullOrBlank()) {
-                        Spacer(Modifier.height(Spacing.sm))
-                        ToolSection(label = stringResource(R.string.tool_instruction), content = argsFull)
-                    }
-                    if (!resultText.isNullOrBlank()) {
-                        Spacer(Modifier.height(Spacing.sm))
-                        ToolSection(label = stringResource(R.string.tool_result), content = resultText)
-                    }
                 }
                 }
             }
@@ -431,12 +474,16 @@ internal fun ToolMessageBody(
             notifications.forEach { ToolNotificationRow(it) }
         }
         // 文件列表：工具结束后常显在消息底部，一行一个文件，点击用系统 app 打开。
+        // 图片附件已由画廊卡接管，这里只留非图片附件。
         if (!running && message.attachments.isNotEmpty()) {
             val opener = LocalAttachmentOpener.current
-            MessageAttachmentList(
-                attachments = message.attachments,
-                onClick = { opener.open(it) }
-            )
+            val restAttachments = if (isGalleryTool) message.attachments.filterNot { it.isImage } else message.attachments
+            if (restAttachments.isNotEmpty()) {
+                MessageAttachmentList(
+                    attachments = restAttachments,
+                    onClick = { opener.open(it) }
+                )
+            }
         }
     }
 }
@@ -447,17 +494,25 @@ private data class ToolMessageMetadata(
     val webSearch: ParsedWebSearchResult?,
     val subAgent: ParsedSubAgentDispatch?,
     val notifications: List<ToolNotificationInfo>,
-    val hasResult: Boolean
+    val hasResult: Boolean,
+    val resultImagePaths: List<String>
 )
 
-private data class ToolArgumentMetadata(val hint: String?, val path: String?, val hasArgs: Boolean)
+private data class ToolArgumentMetadata(
+    val hint: String?,
+    val path: String?,
+    val hasArgs: Boolean,
+    val imagePaths: List<String>,
+    val pendingImages: List<PendingGalleryImage>
+)
 
 private data class ToolMessageDetails(
-    val args: String?,
-    val result: String?,
     val webSearch: ParsedWebSearchResult?,
     val diffCopyText: String?
 )
+
+/** 「查看参数」展开后的 JSON 文本：指令与结果。 */
+private data class ToolParamsText(val args: String?, val result: String?)
 
 internal data class ToolNotificationInfo(val summary: String, val succeeded: Boolean, val isMessage: Boolean = false)
 
@@ -1116,4 +1171,343 @@ private fun extractFilePathArg(argsJson: String?): String? {
             (obj[key] as? JsonPrimitive)?.contentOrNull
         }
     }.getOrNull()
+}
+
+/** viewImage / sendFile 的图片路径参数：`images` / `paths` 数组优先，兼容单数 `path`。 */
+private fun extractImagePathArgs(argsJson: String?): List<String> {
+    if (argsJson.isNullOrBlank()) return emptyList()
+    return runCatching {
+        val obj = Json.parseToJsonElement(argsJson).jsonObject
+        val fromArray = listOf("images", "paths").firstNotNullOfOrNull { key ->
+            (obj[key] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull }
+        }
+        val single = listOf("path", "file_path", "file").firstNotNullOfOrNull { key ->
+            (obj[key] as? JsonPrimitive)?.contentOrNull
+        }
+        (fromArray ?: listOfNotNull(single))
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+            .distinct()
+    }.getOrDefault(emptyList())
+}
+
+/** viewImage 结果里回传的图片路径：参数里没有 images 时兜底。 */
+private fun extractResultImagePaths(content: String): List<String> {
+    val data = extractToolDataObject(content.withoutToolStatusPrefix()) ?: return emptyList()
+    val paths = data["paths"] as? JsonArray ?: return emptyList()
+    return paths.mapNotNull { (it as? JsonPrimitive)?.contentOrNull?.trim() }
+        .filter { it.isNotEmpty() }
+        .distinct()
+}
+
+/** BitmapFactory 能解的扩展名：sendFile 运行中只给图片出缩略图，其余留给文件行。 */
+private val THUMBNAIL_IMAGE_EXTS = setOf("png", "jpg", "jpeg", "gif", "webp", "bmp")
+
+private fun isThumbnailImagePath(path: String): Boolean =
+    path.substringAfterLast('.', "").lowercase() in THUMBNAIL_IMAGE_EXTS
+
+/** 运行中画廊的待出图项：生成中路径还未知时 path 为 null，只出骨架。 */
+private data class PendingGalleryImage(val path: String?, val name: String)
+
+private fun buildPendingGalleryImages(
+    toolName: String?,
+    imagePaths: List<String>,
+    argsJson: String?
+): List<PendingGalleryImage> {
+    if (toolName.equals("sendFile", ignoreCase = true)) {
+        return imagePaths.filter(::isThumbnailImagePath)
+            .map { PendingGalleryImage(path = it, name = it.substringAfterLast('/').ifBlank { it }) }
+    }
+    if (toolName.equals("generateImage", ignoreCase = true)) {
+        val count = extractIntArg(argsJson, "n")?.coerceIn(1, 4) ?: 1
+        return List(count) { PendingGalleryImage(path = null, name = "生成中") }
+    }
+    return emptyList()
+}
+
+private fun extractIntArg(argsJson: String?, key: String): Int? {
+    if (argsJson.isNullOrBlank()) return null
+    return runCatching {
+        (Json.parseToJsonElement(argsJson).jsonObject[key] as? JsonPrimitive)?.intOrNull
+    }.getOrNull()
+}
+
+/** viewImage 缩略图条：运行中整条带主题色描边与「正在看」角标，看完换成绿色对勾。 */
+@Composable
+private fun ViewImageStrip(paths: List<String>, running: Boolean) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .horizontalScroll(rememberScrollState())
+            .padding(top = Spacing.xs),
+        horizontalArrangement = Arrangement.spacedBy(Spacing.sm)
+    ) {
+        paths.forEach { path -> ViewImageStripItem(path = path, running = running) }
+    }
+}
+
+@Composable
+private fun ViewImageStripItem(path: String, running: Boolean) {
+    val viewer = LocalImageViewer.current
+    val load = rememberContainerThumbnail(path)
+    val name = path.trimEnd('/').substringAfterLast('/').ifBlank { path }
+    val dir = path.trimEnd('/').substringBeforeLast('/', "")
+    val previewLabel = stringResource(R.string.common_image_preview)
+    Column(modifier = Modifier.width(ViewImageItemWidth)) {
+        Box(
+            modifier = Modifier
+                .size(ViewImageThumbSize)
+                .clip(RoundedCornerShape(Radius.md))
+                .then(
+                    if (running) {
+                        Modifier.border(2.dp, MaterialTheme.colorScheme.primary, RoundedCornerShape(Radius.md))
+                    } else Modifier
+                )
+                .clickable(onClickLabel = previewLabel) { viewer.show(markdownViewerRequest(path)) },
+            contentAlignment = Alignment.BottomEnd
+        ) {
+            ThumbnailContent(load = load, contentDescription = name, modifier = Modifier.fillMaxSize())
+            if (running) {
+                Box(
+                    modifier = Modifier
+                        .padding(Spacing.xs)
+                        .clip(RoundedCornerShape(Radius.xs))
+                        .background(MaterialTheme.colorScheme.primary)
+                        .padding(horizontal = 4.dp, vertical = 1.dp)
+                ) {
+                    Text(
+                        text = "正在看",
+                        color = MaterialTheme.colorScheme.onPrimary,
+                        style = MaterialTheme.typography.labelSmall,
+                        maxLines = 1
+                    )
+                }
+            } else {
+                Box(
+                    modifier = Modifier
+                        .padding(Spacing.xs)
+                        .size(14.dp)
+                        .clip(CircleShape)
+                        .background(MaterialTheme.semanticColors.success),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        FeatherIcons.Check,
+                        contentDescription = null,
+                        tint = MaterialTheme.semanticColors.onSuccess,
+                        modifier = Modifier.size(10.dp)
+                    )
+                }
+            }
+        }
+        Text(
+            text = name,
+            color = MaterialTheme.colorScheme.onSurface,
+            style = MaterialTheme.typography.labelSmall,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+        if (dir.isNotEmpty()) {
+            Text(
+                text = dir,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style = MaterialTheme.typography.labelSmall,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+        if (load is ThumbnailLoad.Failed) {
+            Text(
+                text = stringResource(R.string.common_image_load_failed),
+                color = MaterialTheme.colorScheme.error,
+                style = MaterialTheme.typography.labelSmall,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+}
+
+/**
+ * sendFile / generateImage 的图片卡片：运行中按参数先出骨架格与文件名，
+ * 完成后换成 2×2 网格画廊，底部给「全屏浏览」「全部保存」。
+ */
+@Composable
+private fun ImageGalleryCard(
+    pending: List<PendingGalleryImage>,
+    images: List<AgentAttachment>,
+    running: Boolean
+) {
+    val viewer = LocalImageViewer.current
+    val context = LocalContext.current
+    val fileAccess = rememberChatFileAccess()
+    val scope = rememberCoroutineScope()
+    Surface(
+        shape = RoundedCornerShape(Radius.xl),
+        color = MaterialTheme.colorScheme.surface,
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = Spacing.xs)
+    ) {
+        Column(modifier = Modifier.padding(Spacing.md)) {
+            Text(
+                text = if (running) "正在发送 ${pending.size} 张图片" else "${images.size} 张图片已发送",
+                color = MaterialTheme.colorScheme.onSurface,
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.Medium
+            )
+            Spacer(Modifier.height(Spacing.sm))
+            if (running) {
+                pending.chunked(GALLERY_COLUMNS).forEach { rowItems ->
+                    Row(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+                        rowItems.forEach { item ->
+                            PendingGalleryCell(
+                                item = item,
+                                onClick = { item.path?.let { viewer.show(markdownViewerRequest(it)) } }
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(Spacing.sm))
+                }
+            } else {
+                images.chunked(GALLERY_COLUMNS).forEach { rowItems ->
+                    Row(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+                        rowItems.forEach { attachment ->
+                            AttachmentGalleryCell(
+                                attachment = attachment,
+                                onClick = { viewer.show(attachment.toViewerRequest()) }
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(Spacing.sm))
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+                    GalleryActionButton(
+                        text = "全屏浏览",
+                        containerColor = MaterialTheme.colorScheme.primaryContainer,
+                        contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                        onClick = { viewer.show(images.first().toViewerRequest()) }
+                    )
+                    GalleryActionButton(
+                        text = "全部保存",
+                        containerColor = MaterialTheme.colorScheme.surfaceVariant,
+                        contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                        onClick = {
+                            scope.launch {
+                                val saved = saveImagesToGallery(context, images, fileAccess)
+                                val message = if (saved > 0) "已保存 $saved 张图片到相册" else "保存失败"
+                                Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
+                            }
+                        }
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PendingGalleryCell(item: PendingGalleryImage, onClick: () -> Unit) {
+    val load = if (item.path != null) rememberContainerThumbnail(item.path) else ThumbnailLoad.Loading
+    GalleryCellContent(name = item.name, load = load, onClick = onClick, onClickLabel = item.name)
+}
+
+@Composable
+private fun AttachmentGalleryCell(attachment: AgentAttachment, onClick: () -> Unit) {
+    val load = rememberHostThumbnail(attachment.localPath)
+    GalleryCellContent(
+        name = attachment.fileName.ifBlank { attachment.containerPath.substringAfterLast('/') },
+        load = load,
+        onClick = onClick,
+        onClickLabel = stringResource(R.string.chat_attachment_preview, attachment.fileName)
+    )
+}
+
+@Composable
+private fun GalleryCellContent(
+    name: String,
+    load: ThumbnailLoad,
+    onClick: () -> Unit,
+    onClickLabel: String
+) {
+    Column {
+        Box(
+            modifier = Modifier
+                .size(width = GalleryCellWidth, height = GalleryCellHeight)
+                .clip(RoundedCornerShape(Radius.sm))
+                .clickable(onClickLabel = onClickLabel, onClick = onClick),
+            contentAlignment = Alignment.Center
+        ) {
+            ThumbnailContent(load = load, contentDescription = name, modifier = Modifier.fillMaxSize())
+            if (load is ThumbnailLoad.Failed) {
+                Text(
+                    text = stringResource(R.string.common_image_load_failed),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = MaterialTheme.typography.labelSmall,
+                    textAlign = TextAlign.Center,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(horizontal = Spacing.xs)
+                )
+            }
+        }
+        Text(
+            text = name,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.width(GalleryCellWidth)
+        )
+    }
+}
+
+@Composable
+private fun RowScope.GalleryActionButton(
+    text: String,
+    containerColor: Color,
+    contentColor: Color,
+    onClick: () -> Unit
+) {
+    Surface(
+        shape = RoundedCornerShape(Radius.md),
+        color = containerColor,
+        modifier = Modifier
+            .weight(1f)
+            .clickable(onClickLabel = text, onClick = onClick)
+    ) {
+        Text(
+            text = text,
+            color = contentColor,
+            style = MaterialTheme.typography.labelLarge,
+            textAlign = TextAlign.Center,
+            maxLines = 1,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(vertical = Spacing.sm)
+        )
+    }
+}
+
+/** 参数/结果 JSON 的唯一入口：一行「查看参数」，点开才渲染 JSON 面板。 */
+@Composable
+private fun ParamsToggleRow(expanded: Boolean, onToggle: () -> Unit) {
+    val label = if (expanded) "收起参数" else "查看参数"
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(ChatStyle.panelCorner))
+            .clickable(onClickLabel = label, onClick = onToggle)
+            .padding(vertical = Spacing.xs),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        ExpandableChevronIcon(expanded = expanded, contentDescription = null, tint = Brand.IconGray, size = 16.dp)
+        Spacer(Modifier.width(Spacing.xs))
+        Text(
+            text = label,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            style = MaterialTheme.typography.labelMedium,
+            fontWeight = FontWeight.Medium
+        )
+    }
 }

@@ -9,7 +9,6 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -38,9 +37,11 @@ import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -56,7 +57,10 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Brush
@@ -87,7 +91,6 @@ import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.DialogWindowProvider
 import androidx.core.view.WindowCompat
 import com.aicode.R
-import com.aicode.core.theme.Brand
 import com.aicode.core.theme.Radius
 import com.aicode.core.theme.Spacing
 import com.aicode.core.theme.semanticColors
@@ -102,6 +105,7 @@ import com.aicode.feature.agent.domain.model.GoalStatus
 import com.aicode.feature.agent.presentation.SessionGoalUi
 import com.aicode.feature.agent.domain.model.ReasoningEffort
 import com.aicode.feature.agent.domain.model.TodoItem
+import com.aicode.feature.agent.domain.model.TodoStatus
 import com.aicode.feature.agent.domain.provider.ReasoningProtocol
 import com.aicode.feature.agent.domain.provider.reasoningCapabilityOf
 import com.aicode.feature.agent.domain.provider.reasoningProtocolOf
@@ -122,7 +126,6 @@ import com.aicode.feature.workspace.presentation.WorkspaceViewModel
 import com.aicode.feature.workspace.presentation.component.WorkspaceIconButton
 import com.aicode.core.ui.ExpandableChevronIcon
 import compose.icons.FeatherIcons
-import compose.icons.feathericons.AlertCircle
 import compose.icons.feathericons.ArrowUp
 import compose.icons.feathericons.Check
 import compose.icons.feathericons.ChevronDown
@@ -133,14 +136,14 @@ import compose.icons.feathericons.Play
 import compose.icons.feathericons.Target
 import compose.icons.feathericons.X
 import compose.icons.feathericons.Maximize
+import compose.icons.feathericons.Mic
 import compose.icons.feathericons.Minimize
 import compose.icons.feathericons.Plus
-import compose.icons.feathericons.Square
 import compose.icons.feathericons.Shield
 import kotlinx.coroutines.launch
 
-/** 输入框区域蒙版高度：盖住圆角容器，滚动内容滑入时被渐变遮罩；随键盘（IME）上移。 */
-private val INPUT_BAR_MASK_HEIGHT = 110.dp
+/** 输入框区域蒙版高度：盖住运行状态条 + 圆角输入卡，滚动内容滑入时被渐变遮罩；随键盘（IME）上移。 */
+private val INPUT_BAR_MASK_HEIGHT = 150.dp
 
 /** 输入框高度上下限：超过上限后文本在框内滚动，右上角露出「展开」按钮。与 TextField 的 heightIn 一致。 */
 private val INPUT_FIELD_MIN_HEIGHT = 44.dp
@@ -206,7 +209,14 @@ internal fun ChatInputBar(
     onDashboardExpandedChange: (Boolean) -> Unit = {},
     todoItems: List<TodoItem> = emptyList(),
     sessionId: String = "",
-    onTodoExpandedChange: (Boolean) -> Unit = {},
+    /** 运行状态条左侧的当前阶段文案；null 表示空闲（不显示圆点、阶段与停止按钮）。 */
+    runPhaseLabel: String? = null,
+    /** 派工胶囊文案（如「直派 4」）；null 表示当前会话不显示派工入口。 */
+    dispatchLabel: String? = null,
+    onOpenDispatchPanel: () -> Unit = {},
+    onOpenTodoPanel: () -> Unit = {},
+    /** 语音输入入口：宿主未接入时由调用方决定行为。 */
+    onVoiceInput: () -> Unit = {},
     forceCollapseDashboard: Boolean = false,
     /** 消息列表正在滚动时内容区淡出到 40%，停止滚动恢复；用于长列表阅读时降低底部干扰（同 git 页 tab 栏）。 */
     isScrolling: Boolean = false,
@@ -467,15 +477,6 @@ internal fun ChatInputBar(
                 )
             }
 
-            if (todoItems.isNotEmpty()) {
-                TodoDashboardBar(
-                    items = todoItems,
-                    sessionId = sessionId,
-                    forceCollapse = forceCollapseDashboard,
-                    onExpandedChange = onTodoExpandedChange
-                )
-            }
-
             if (activeProvider != null && activeProvider.dashboardScriptPath.isNotBlank()) {
                 ProviderDashboardBar(
                     provider = activeProvider,
@@ -496,17 +497,35 @@ internal fun ChatInputBar(
                 )
             }
 
+            if (runPhaseLabel != null || todoItems.isNotEmpty()) {
+                RunStatusBar(
+                    phaseLabel = runPhaseLabel,
+                    todoCompleted = todoItems.count { it.status == TodoStatus.COMPLETED },
+                    todoTotal = todoItems.size,
+                    onOpenTodo = onOpenTodoPanel,
+                    onStop = onStop
+                )
+            }
+
+            val inputCardShape = RoundedCornerShape(24.dp)
+            // 深色底下 8% 的黑几乎不可见，按底色亮度分档；浅色保持 8%。
+            val inputCardShadow = Color.Black.copy(
+                alpha = if (MaterialTheme.colorScheme.surface.luminance() < 0.5f) 0.3f else 0.08f
+            )
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(Radius.lg))
-                    .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.98f))
-                    .border(
-                        1.dp,
-                        MaterialTheme.colorScheme.outlineVariant,
-                        RoundedCornerShape(Radius.lg)
+                    .shadow(
+                        elevation = 8.dp,
+                        shape = inputCardShape,
+                        clip = false,
+                        ambientColor = inputCardShadow,
+                        spotColor = inputCardShadow
                     )
-                    .padding(horizontal = Spacing.sm, vertical = Spacing.xs)
+                    .clip(inputCardShape)
+                    .background(MaterialTheme.colorScheme.surface)
+                    .border(1.dp, MaterialTheme.colorScheme.outlineVariant, inputCardShape)
+                    .padding(horizontal = Spacing.md, vertical = Spacing.sm)
             ) {
                 PendingAttachmentPreviewList(
                     attachments = pendingAttachments,
@@ -572,88 +591,52 @@ internal fun ChatInputBar(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .heightIn(min = Spacing.xl * 2)
-                        .padding(horizontal = Spacing.xs, vertical = Spacing.xs),
+                        .padding(top = Spacing.xs),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Row(
                         modifier = Modifier
                             .weight(1f)
-                            .heightIn(min = Spacing.xl * 2)
                             .horizontalScroll(rememberScrollState()),
-                        verticalAlignment = Alignment.CenterVertically
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(Spacing.sm)
                     ) {
-                        val modeColor = when (currentMode) {
-                            AgentMode.PLAN -> MaterialTheme.colorScheme.primaryContainer
-                            AgentMode.AUTO -> MaterialTheme.colorScheme.error
-                            AgentMode.BUILD -> MaterialTheme.semanticColors.success
+                        CircleKeyButton(
+                            icon = FeatherIcons.Plus,
+                            contentDescription = stringResource(R.string.chat_add_attachment),
+                            enabled = !isBusy,
+                            onClick = { showAttachmentSheet = true }
+                        )
+                        ModePill(currentMode = currentMode, onToggleMode = onToggleMode)
+                        if (dispatchLabel != null) {
+                            DispatchPill(label = dispatchLabel, onClick = onOpenDispatchPanel)
                         }
-                        val modeTextColor = when (currentMode) {
-                            AgentMode.PLAN -> MaterialTheme.colorScheme.onPrimaryContainer
-                            AgentMode.AUTO -> MaterialTheme.colorScheme.onError
-                            AgentMode.BUILD -> MaterialTheme.semanticColors.onSuccess
-                        }
-                        Surface(
-                            shape = RoundedCornerShape(Radius.xl),
-                            color = modeColor,
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(Radius.xl))
-                                .clickable {
-                                    val nextMode = when (currentMode) {
-                                        AgentMode.BUILD -> AgentMode.PLAN
-                                        AgentMode.PLAN -> AgentMode.AUTO
-                                        AgentMode.AUTO -> AgentMode.BUILD
-                                    }
-                                    onToggleMode(nextMode)
-                                }
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .widthIn(min = Spacing.xl * 2)
-                                    .heightIn(min = Spacing.xl * 2)
-                                    .padding(horizontal = Spacing.sm, vertical = Spacing.xs),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text(
-                                    text = currentMode.name,
-                                    style = MaterialTheme.typography.labelMedium,
-                                    fontWeight = FontWeight.Bold,
-                                    color = modeTextColor,
-                                    maxLines = 1
-                                )
-                            }
-                        }
-                        Spacer(Modifier.width(Spacing.xs))
 
                         var showExecutionMenu by remember { mutableStateOf(false) }
                         Box {
                             val sandboxSelected = executionMode == AgentExecutionMode.SANDBOX
-                            Surface(
-                                shape = RoundedCornerShape(Radius.xl),
-                                color = if (sandboxSelected) MaterialTheme.colorScheme.tertiaryContainer
-                                else MaterialTheme.colorScheme.surfaceVariant,
+                            Row(
                                 modifier = Modifier
-                                    .clip(RoundedCornerShape(Radius.xl))
+                                    .height(32.dp)
+                                    .clip(CircleShape)
+                                    .background(
+                                        if (sandboxSelected) MaterialTheme.colorScheme.tertiaryContainer
+                                        else MaterialTheme.colorScheme.surfaceVariant
+                                    )
                                     .clickable(enabled = sandboxSelected || sandboxAvailable) {
                                         showExecutionMenu = true
                                     }
+                                    .padding(horizontal = Spacing.md),
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Box(
-                                    modifier = Modifier
-                                        .widthIn(min = Spacing.xl * 2)
-                                        .heightIn(min = Spacing.xl * 2)
-                                        .padding(horizontal = Spacing.sm, vertical = Spacing.xs),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Text(
-                                        text = if (sandboxSelected) "沙箱" else "执行",
-                                        style = MaterialTheme.typography.labelMedium,
-                                        fontWeight = FontWeight.Bold,
-                                        color = if (sandboxSelected) MaterialTheme.colorScheme.onTertiaryContainer
-                                        else MaterialTheme.colorScheme.onSurfaceVariant,
-                                        maxLines = 1
-                                    )
-                                }
+                                Text(
+                                    text = if (sandboxSelected) "沙箱" else "执行",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (sandboxSelected) MaterialTheme.colorScheme.onTertiaryContainer
+                                    else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1
+                                )
                             }
                             DropdownMenu(
                                 expanded = showExecutionMenu,
@@ -678,8 +661,6 @@ internal fun ChatInputBar(
                                 )
                             }
                         }
-                        Spacer(Modifier.width(Spacing.xs))
-
                         ModelIconButton(
                             provider = activeProvider,
                             providers = providers,
@@ -690,7 +671,7 @@ internal fun ChatInputBar(
                             onSheetDismiss = onModelSheetDismiss,
                             runModelTest = onRunModelTest,
                             modifier = Modifier
-                                .size(Spacing.xl * 2)
+                                .size(36.dp)
                                 .onboardingTarget(OnboardingStep.OPEN_MODEL_PICKER)
                         )
 
@@ -723,13 +704,17 @@ internal fun ChatInputBar(
                             )
                         }
                     }
-                    UploadIconButton(
-                        enabled = !isBusy,
-                        icon = FeatherIcons.Plus,
-                        contentDescription = stringResource(R.string.chat_add_attachment),
-                        onClick = { showAttachmentSheet = true }
+                    CircleKeyButton(
+                        icon = FeatherIcons.Mic,
+                        contentDescription = "语音输入",
+                        onClick = onVoiceInput
                     )
-                    SendButton(canSend = canSend, hasContent = hasContent, isBusy = isBusy, tokenProgress = tokenProgress, tokenEstimated = tokenEstimated, onSend = onSend, onStop = onStop)
+                    SendButton(
+                        canSend = canSend,
+                        tokenProgress = tokenProgress,
+                        tokenEstimated = tokenEstimated,
+                        onSend = onSend
+                    )
                 }
             }
         }
@@ -862,51 +847,14 @@ private fun FullScreenInputDialog(
 }
 
 @Composable
-internal fun UploadIconButton(
-    enabled: Boolean,
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
-    contentDescription: String,
-    onClick: () -> Unit
-) {
-    IconButton(
-        onClick = onClick,
-        enabled = enabled,
-        modifier = Modifier.size(36.dp)
-    ) {
-        Icon(
-            icon,
-            contentDescription = contentDescription,
-            tint = if (enabled) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.38f),
-            modifier = Modifier.size(20.dp)
-        )
-    }
-}
-
-@Composable
 internal fun SendButton(
     canSend: Boolean,
-    hasContent: Boolean,
-    isBusy: Boolean,
     tokenProgress: Float,
     tokenEstimated: Boolean,
-    onSend: () -> Unit,
-    onStop: () -> Unit
+    onSend: () -> Unit
 ) {
-    // AI 工作中：输入框为空显示停止按钮；有内容显示橙色发送（消息排队发送）；空闲时按常规发送按钮
-    val showStop = isBusy && !hasContent
-    val clickable = showStop || canSend
-    val buttonColor = when {
-        showStop -> MaterialTheme.colorScheme.error
-        isBusy -> Brand.Orange
-        canSend -> MaterialTheme.semanticColors.success
-        else -> MaterialTheme.colorScheme.surfaceVariant
-    }
-    // 前景色相对按钮底色而非主题：深色主题下的亮绿底用主题 onSurface（近白）会看不清。
-    val iconTint = when {
-        !clickable -> MaterialTheme.colorScheme.onSurfaceVariant
-        buttonColor.luminance() > 0.5f -> Color(0xFF1C1C1E)
-        else -> Color.White
-    }
+    // 停止键只留在运行状态条：这里恒为 primary 发送键，无内容时整体 40% 透明度且不可点。
+    val buttonColor = MaterialTheme.colorScheme.primary
     val arcColor = buttonColor.copy(alpha = 0.85f)
     val clampedProgress = tokenProgress.coerceIn(0f, 1f)
     Box(
@@ -943,24 +891,185 @@ internal fun SendButton(
         Box(
             modifier = Modifier
                 .size(36.dp)
+                .alpha(if (canSend) 1f else 0.4f)
                 .clip(CircleShape)
                 .background(buttonColor)
-                .clickable(enabled = clickable, onClick = if (showStop) onStop else onSend),
+                .clickable(enabled = canSend, onClick = onSend),
             contentAlignment = Alignment.Center
         ) {
-            if (showStop) {
-                Icon(
-                    FeatherIcons.Square,
-                    contentDescription = stringResource(R.string.chat_stop),
-                    tint = iconTint,
-                    modifier = Modifier.size(18.dp)
+            Icon(
+                FeatherIcons.ArrowUp,
+                contentDescription = stringResource(R.string.chat_send),
+                tint = MaterialTheme.colorScheme.onPrimary,
+                modifier = Modifier.size(18.dp)
+            )
+        }
+    }
+}
+
+/** 输入卡下排的 32dp 圆形键：surfaceVariant 底 + onSurfaceVariant 图标。 */
+@Composable
+private fun CircleKeyButton(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    contentDescription: String,
+    enabled: Boolean = true,
+    onClick: () -> Unit
+) {
+    Box(
+        modifier = Modifier
+            .size(32.dp)
+            .clip(CircleShape)
+            .background(MaterialTheme.colorScheme.surfaceVariant)
+            .clickable(enabled = enabled, onClick = onClick),
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(
+            icon,
+            contentDescription = contentDescription,
+            tint = if (enabled) MaterialTheme.colorScheme.onSurfaceVariant
+            else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.38f),
+            modifier = Modifier.size(16.dp)
+        )
+    }
+}
+
+/** 模式胶囊：选中（AUTO）用 primary 底 + onPrimary 字，其余用 surfaceVariant 底 + onSurfaceVariant 字；点击循环切换。 */
+@Composable
+private fun ModePill(currentMode: AgentMode, onToggleMode: (AgentMode) -> Unit) {
+    val selected = currentMode == AgentMode.AUTO
+    val nextMode = when (currentMode) {
+        AgentMode.BUILD -> AgentMode.PLAN
+        AgentMode.PLAN -> AgentMode.AUTO
+        AgentMode.AUTO -> AgentMode.BUILD
+    }
+    Row(
+        modifier = Modifier
+            .height(32.dp)
+            .clip(CircleShape)
+            .background(
+                if (selected) MaterialTheme.colorScheme.primary
+                else MaterialTheme.colorScheme.surfaceVariant
+            )
+            .clickable { onToggleMode(nextMode) }
+            .padding(horizontal = Spacing.md),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            text = currentMode.name,
+            style = MaterialTheme.typography.labelMedium,
+            fontWeight = FontWeight.Bold,
+            color = if (selected) MaterialTheme.colorScheme.onPrimary
+            else MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1
+        )
+    }
+}
+
+/** 派工胶囊：文案 + 下拉箭头，点击打开派工设置弹层。 */
+@Composable
+private fun DispatchPill(label: String, onClick: () -> Unit) {
+    Row(
+        modifier = Modifier
+            .height(32.dp)
+            .clip(CircleShape)
+            .background(MaterialTheme.colorScheme.surfaceVariant)
+            .clickable(onClick = onClick)
+            .padding(start = Spacing.md, end = Spacing.sm),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1
+        )
+        Spacer(Modifier.width(2.dp))
+        Icon(
+            FeatherIcons.ChevronDown,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.size(14.dp)
+        )
+    }
+}
+
+/**
+ * 运行状态条：输入卡上方一行。运行中显示阶段与停止按钮；待办胶囊在有待办时常驻（空闲时也能打开待办弹层）。
+ */
+@Composable
+private fun RunStatusBar(
+    phaseLabel: String?,
+    todoCompleted: Int,
+    todoTotal: Int,
+    onOpenTodo: () -> Unit,
+    onStop: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = Spacing.xs)
+            .padding(bottom = Spacing.xs),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        if (phaseLabel != null) {
+            Box(
+                modifier = Modifier
+                    .size(8.dp)
+                    .clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.primary)
+            )
+            Spacer(Modifier.width(Spacing.sm))
+            Text(
+                text = "运行中 · $phaseLabel",
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f)
+            )
+        } else {
+            Spacer(Modifier.weight(1f))
+        }
+        if (todoTotal > 0) {
+            Row(
+                modifier = Modifier
+                    .height(28.dp)
+                    .clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.surfaceVariant)
+                    .clickable(onClick = onOpenTodo)
+                    .padding(horizontal = Spacing.sm),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "待办 $todoCompleted/$todoTotal",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1
                 )
-            } else {
-                Icon(
-                    FeatherIcons.ArrowUp,
-                    contentDescription = stringResource(R.string.chat_send),
-                    tint = iconTint,
-                    modifier = Modifier.size(18.dp)
+            }
+        }
+        if (phaseLabel != null) {
+            Spacer(Modifier.width(Spacing.sm))
+            Row(
+                modifier = Modifier
+                    .height(28.dp)
+                    .clip(CircleShape)
+                    .border(1.dp, MaterialTheme.colorScheme.error, CircleShape)
+                    .clickable(onClick = onStop)
+                    .padding(horizontal = Spacing.sm),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(6.dp)
+                        .background(MaterialTheme.colorScheme.error)
+                )
+                Spacer(Modifier.width(Spacing.xs))
+                Text(
+                    text = stringResource(R.string.chat_stop),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.error,
+                    maxLines = 1
                 )
             }
         }
@@ -1167,7 +1276,11 @@ internal fun ToolPermissionPanel(
 }
 
 @Composable
-internal fun StatusBanner(state: AgentUIState) {
+internal fun StatusBanner(
+    state: AgentUIState,
+    onRetry: (() -> Unit)? = null,
+    onOpenModelPicker: (() -> Unit)? = null
+) {
     // 退出动画期间 state 已不是 Error，when 会走 else 渲染空内容，横幅的淡出就变成了瞬间消失；
     // 拿最后一次的错误文本兜住整段退场。
     val lastError = rememberLastNonNull((state as? AgentUIState.Error)?.message)
@@ -1176,50 +1289,62 @@ internal fun StatusBanner(state: AgentUIState) {
         enter = fadeIn() + expandVertically(),
         exit = fadeOut() + shrinkVertically()
     ) {
-        lastError?.let { ErrorBubble(message = it) }
+        lastError?.let {
+            ErrorBubble(message = it, onRetry = onRetry, onOpenModelPicker = onOpenModelPicker)
+        }
     }
 }
 
 /**
- * 失败错误气泡：风格对齐 ToolPermissionPanel / AskUserQuestionPanel（内联面板，与输入框同宽且两侧留距）。
- * 默认折叠为一行标题（请求失败），点击展开完整错误详情；右上角可一键复制。
+ * 失败卡片：标题 + 一行人话原因 + 重试 / 换个模型 / 查看技术详情；原始错误文本默认收起。
  */
 @Composable
-private fun ErrorBubble(message: String) {
-    var expanded by remember(message) { mutableStateOf(false) }
+private fun ErrorBubble(
+    message: String,
+    onRetry: (() -> Unit)?,
+    onOpenModelPicker: (() -> Unit)?
+) {
+    var showDetails by remember(message) { mutableStateOf(false) }
     var copied by remember(message) { mutableStateOf(false) }
     val clipboard = LocalClipboard.current
     val copyScope = rememberCoroutineScope()
+    val cardShape = RoundedCornerShape(14.dp)
     Surface(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = Spacing.lg, vertical = Spacing.xs),
         color = MaterialTheme.colorScheme.surface,
-        shape = RoundedCornerShape(Radius.md),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+        shape = cardShape
     ) {
-        Column(modifier = Modifier.padding(Spacing.md)) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(Radius.sm))
-                    .clickable { expanded = !expanded },
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Icon(
-                    FeatherIcons.AlertCircle,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.error,
-                    modifier = Modifier.size(16.dp)
-                )
-                Spacer(Modifier.width(Spacing.sm))
-                Text(
-                    text = stringResource(R.string.chat_error_title),
-                    style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.error,
-                    fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier.weight(1f)
-                )
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(cardShape)
+                .drawBehind {
+                    drawRect(
+                        color = Color(0xFFD97706),
+                        size = androidx.compose.ui.geometry.Size(3.5.dp.toPx(), size.height)
+                    )
+                }
+                .padding(start = 3.5.dp + Spacing.md, end = Spacing.sm, top = Spacing.sm, bottom = Spacing.sm)
+        ) {
+            Row(verticalAlignment = Alignment.Top) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "这一轮没有成功",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        text = friendlyFailureReason(message),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
                 IconButton(onClick = {
                     copyScope.launch {
                         clipboard.setClipEntry(ClipEntry(ClipData.newPlainText("error", message)))
@@ -1229,40 +1354,68 @@ private fun ErrorBubble(message: String) {
                     Icon(
                         if (copied) FeatherIcons.Check else FeatherIcons.Copy,
                         contentDescription = if (copied) stringResource(R.string.chat_copied) else stringResource(R.string.chat_copy),
-                        tint = if (copied) MaterialTheme.colorScheme.primary else Brand.IconGray,
+                        tint = if (copied) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.size(16.dp)
                     )
                 }
-                ExpandableChevronIcon(
-                    expanded = expanded,
-                    contentDescription = if (expanded) stringResource(R.string.common_collapse) else stringResource(R.string.common_expand),
-                    tint = Brand.IconGray,
-                    size = 18.dp
-                )
+            }
+            Spacer(Modifier.height(Spacing.sm))
+            Row(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+                Button(
+                    onClick = { onRetry?.invoke() },
+                    enabled = onRetry != null
+                ) {
+                    Text("重试")
+                }
+                OutlinedButton(
+                    onClick = { onOpenModelPicker?.invoke() },
+                    enabled = onOpenModelPicker != null
+                ) {
+                    Text("换个模型")
+                }
+            }
+            TextButton(onClick = { showDetails = !showDetails }) {
+                Text("查看技术详情")
             }
             AnimatedVisibility(
-                visible = expanded,
+                visible = showDetails,
                 enter = fadeIn(tween(180)) + expandVertically(tween(220)),
                 exit = fadeOut(tween(140)) + shrinkVertically(tween(180))
             ) {
-                Column {
-                    Spacer(Modifier.height(Spacing.sm))
-                    SelectionContainer {
-                        Column(
-                            modifier = Modifier
-                                .heightIn(max = 160.dp)
-                                .verticalScroll(rememberScrollState())
-                        ) {
-                            Text(
-                                text = message,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
+                SelectionContainer {
+                    Column(
+                        modifier = Modifier
+                            .heightIn(max = 160.dp)
+                            .verticalScroll(rememberScrollState())
+                    ) {
+                        Text(
+                            text = message,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
                     }
                 }
             }
         }
+    }
+}
+
+/**
+ * 把原始错误文本归成一行中文原因。只覆盖当前代码里真实会出现的几类错误文本，其余一律兜底。
+ */
+private fun friendlyFailureReason(message: String): String {
+    val text = message.lowercase()
+    return when {
+        text.contains("安全策略") || text.contains("refusal") -> "模型基于内容安全策略拒绝了这次回答"
+        text.contains("上下文窗口") || text.contains("输入预算") || text.contains("context window") -> "上下文超出模型能处理的范围"
+        text.contains("dns") || text.contains("域名") || text.contains("resolve host") -> "网络不通，域名解析失败"
+        text.contains("超时") || text.contains("timeout") || text.contains("timed out") -> "网络超时，服务没有及时响应"
+        text.contains("连接被拒绝") || text.contains("connection refused") || text.contains("failed to connect") -> "连不上模型服务，请检查地址与端口"
+        text.contains("ssl") || text.contains("证书") -> "安全连接建立失败"
+        text.contains("http 429") || text.contains("rate limit") || text.contains("限流") -> "请求太频繁，被限流"
+        text.contains("http 401") || text.contains("http 402") || text.contains("http 403") -> "模型服务拒绝了这次请求，请检查密钥或额度"
+        text.contains("http 5") || text.contains("服务端错误") || text.contains("负载过高") -> "模型服务暂时不可用"
+        else -> "请求没有成功"
     }
 }
 

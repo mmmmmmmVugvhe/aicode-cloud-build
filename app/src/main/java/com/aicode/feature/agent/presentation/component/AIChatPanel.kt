@@ -20,9 +20,12 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.DragInteraction
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -31,6 +34,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -53,7 +57,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -79,19 +82,24 @@ import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.unit.Velocity
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.aicode.R
 import com.aicode.core.theme.Spacing
+import com.aicode.core.ui.AdaptiveModalBottomSheet
 import com.aicode.core.ui.ImageViewerHost
 import com.aicode.core.ui.LocalImageViewer
 import com.aicode.core.ui.readableContentMaxWidth
 import com.aicode.core.ui.rememberImageViewerState
 import com.aicode.core.ui.rememberViewerDecodeSpec
+import com.aicode.feature.agent.domain.model.TodoItem
+import com.aicode.feature.agent.domain.model.TodoStatus
+import com.aicode.feature.agent.domain.team.TeamCustomization
+import com.aicode.feature.agent.domain.team.TeamDispatchMode
 import com.aicode.feature.agent.domain.team.TeamExecutionPolicy
 import com.aicode.feature.agent.domain.tool.question.UserQuestionAnswer
 import com.aicode.feature.agent.presentation.AgentUIMessage
@@ -871,8 +879,6 @@ fun AIChatPanel(
     // 思考卡片的展开态，同款快照。
     val reasoningExpansionOverrides = viewModel.reasoningExpansionOverrides
     val reasoningOverrideSnapshot = reasoningExpansionOverrides.toMap()
-    // 「思考自动展开」偏好：没有手动展开/收起记录的思考卡片默认展开。
-    val autoExpandReasoning by viewModel.autoExpandReasoning.collectAsStateWithLifecycle()
     // 正在执行的工具 id 集合：只让集合内容参与 remember key，避免实时输出逐字刷新导致整表重建。
     val runningToolIds by remember { derivedStateOf { runningTool.mapTo(HashSet()) { it.messageId } } }
     val scope = rememberCoroutineScope()
@@ -983,17 +989,19 @@ fun AIChatPanel(
     val imeBottomPx = WindowInsets.ime.getBottom(LocalDensity.current)
     val imeVisible = imeBottomPx > 0
 
-    // 余额/待办面板展开状态：展开时叠加面板联动折叠，避免输入框被双重顶开
+    // 余额/团队面板展开状态：展开时叠加面板联动折叠，避免输入框被双重顶开
     var dashboardExpanded by rememberSaveable { mutableStateOf(false) }
-    var todoExpanded by rememberSaveable { mutableStateOf(false) }
     var teamExpanded by rememberSaveable(currentSessionId) { mutableStateOf(false) }
+    // 派工设置与任务待办收进底部弹层，由输入卡下排胶囊与运行状态条触发。
+    var dispatchSheetOpen by rememberSaveable { mutableStateOf(false) }
+    var todoSheetOpen by rememberSaveable { mutableStateOf(false) }
+    var modelSheetRequested by rememberSaveable { mutableStateOf(false) }
     // ProviderDashboardBar 仅在有面板脚本的 provider 下渲染（见 ChatInputBar）。无该栏时
     // dashboardExpanded 可能残留 true：面板曾展开后随 provider 切换/脚本移除而卸载，LaunchedEffect
     // 上报链路中断无法复位，直接拿它做 forceCollapse 会把授权/询问/计划面板永久压成收起态。
     // 故叠加可见性，只在面板当前可见且展开时才折叠叠加面板。
     val dashboardBarVisible = activeProvider?.dashboardScriptPath?.isNotBlank() == true
-    val dashboardCollapseActive = (dashboardExpanded && dashboardBarVisible) ||
-        (todoExpanded && currentTodoItems.isNotEmpty()) || (teamExpanded && currentTeam != null)
+    val dashboardCollapseActive = (dashboardExpanded && dashboardBarVisible) || (teamExpanded && currentTeam != null)
 
     fun buildDashboardContext(
         lastInput: Int = 0,
@@ -1557,7 +1565,7 @@ fun AIChatPanel(
                     cache = markdownCache,
                     durationMs = reasoningDurations[item.message.id],
                     expandedOverride = reasoningOverrideSnapshot[item.message.id],
-                    defaultExpanded = autoExpandReasoning,
+                    defaultExpanded = false,
                     onExpandedChange = {
                         viewModel.setReasoningExpanded(item.message.id, it)
                         onToolItemToggled()
@@ -1600,7 +1608,7 @@ fun AIChatPanel(
                     onToolExpandedChange = { isExpanded -> viewModel.setToolExpanded(message.id, isExpanded) },
                     onToolToggle = onToolItemToggled,
                     reasoningExpandedOverride = reasoningOverrideSnapshot[message.id],
-                    reasoningDefaultExpanded = autoExpandReasoning,
+                    reasoningDefaultExpanded = false,
                     onReasoningExpandedChange = {
                         viewModel.setReasoningExpanded(message.id, it)
                         onToolItemToggled()
@@ -1608,7 +1616,9 @@ fun AIChatPanel(
                     reasoningDurationMs = reasoningDurations[message.id],
                     taskDurationMs = taskDurations[message.id],
                     turnUsage = turnUsages[message.id],
-                    entryDelayMs = messageEntryDelays[message.id]
+                    entryDelayMs = messageEntryDelays[message.id],
+                    onRetryCompaction = { viewModel.compactCurrentSession() },
+                    onOpenModelPicker = { modelSheetRequested = true },
                 )
             }
         }
@@ -1751,7 +1761,7 @@ fun AIChatPanel(
                                         sessionKey = assistant.messageId,
                                         live = reasoningLive,
                                         expandedOverride = reasoningOverrideSnapshot[assistant.messageId],
-                                        defaultExpanded = autoExpandReasoning,
+                                        defaultExpanded = false,
                                         onExpandedChange = { expanded ->
                                             viewModel.setReasoningExpanded(assistant.messageId, expanded)
                                             onToolItemToggled()
@@ -1833,7 +1843,11 @@ fun AIChatPanel(
             ) {
             PluginTipBanner(modifier = Modifier.graphicsLayer { alpha = floatingPanelAlpha })
             Box(modifier = Modifier.fillMaxWidth().graphicsLayer { alpha = floatingPanelAlpha }) {
-                StatusBanner(state = agentState)
+                StatusBanner(
+                    state = agentState,
+                    onRetry = null,
+                    onOpenModelPicker = { modelSheetRequested = true }
+                )
             }
 
             // 退场动画期间 uploadingCount 已归零，直接读会淡出一个「正在上传 0 个文件」，
@@ -1888,33 +1902,14 @@ fun AIChatPanel(
                 }
             }
 
-            val showTeamDispatchSelector = activeExternalSession == null && currentSession?.parentId == null
-            if (showTeamDispatchSelector) {
-                // Measure the input before allocating the remaining height to team controls.
-                Column(
-                    modifier = Modifier
-                        .weight(1f, fill = false)
-                        .heightIn(max = LocalConfiguration.current.screenHeightDp.dp * 0.4f)
-                        .verticalScroll(rememberScrollState())
-                ) {
-                    if (showTeamDispatchSelector) {
-                        key(currentSessionId, activeProvider?.id) {
-                            TeamDispatchModeSelector(
-                                mode = teamDispatchMode,
-                                customization = teamCustomization,
-                                availableModels = activeProvider?.models.orEmpty(),
-                                onModeSelected = viewModel::setTeamDispatchMode,
-                                onCustomizationChanged = viewModel::setTeamCustomization,
-                                teamEnabled = teamEnabled,
-                                onTeamEnabledChange = viewModel::setTeamEnabled,
-                                forceCollapse = pendingPermission != null || pendingQuestion != null ||
-                                    planApproval != null || imeVisible,
-                                modifier = Modifier.padding(horizontal = Spacing.lg, vertical = Spacing.xs)
-                            )
-                        }
+            val dispatchLabel = if (activeExternalSession == null && currentSession?.parentId == null) {
+                teamCustomization.workerParallelism?.let { "并发 $it" }
+                    ?: when (teamDispatchMode) {
+                        TeamDispatchMode.DIRECT_FOUR -> "直派 4"
+                        TeamDispatchMode.DIRECT_EIGHT -> "直派 8"
+                        TeamDispatchMode.PAIRED_TWO -> "结对 2"
                     }
-                }
-            }
+            } else null
 
             displayTeam?.let { team ->
                 val teamSessionIds = remember(team) {
@@ -1974,6 +1969,22 @@ fun AIChatPanel(
                 }
             }
 
+            val runPhaseLabel = when {
+                !isBusy -> null
+                isCompacting -> stringResource(R.string.chat_compressing_context)
+                retryState != null -> stringResource(
+                    R.string.chat_retrying,
+                    retryState!!.attempt,
+                    retryState!!.maxRetries
+                )
+                keySwitchState != null -> stringResource(
+                    R.string.chat_key_switched,
+                    keySwitchState!!.newIndex,
+                    keySwitchState!!.total
+                )
+                else -> thinkingLabel
+            }
+
             ChatInputBar(
                 value = inputText,
                 onValueChange = viewModel::updateInputDraft,
@@ -2027,7 +2038,13 @@ fun AIChatPanel(
                 dashboardState = currentDashboardState,
                 todoItems = currentTodoItems,
                 sessionId = currentSessionId.orEmpty(),
-                onTodoExpandedChange = { todoExpanded = it },
+                runPhaseLabel = runPhaseLabel,
+                dispatchLabel = dispatchLabel,
+                onOpenDispatchPanel = { dispatchSheetOpen = true },
+                onOpenTodoPanel = { todoSheetOpen = true },
+                onVoiceInput = {
+                    Toast.makeText(context, "语音输入暂未接入", Toast.LENGTH_SHORT).show()
+                },
                 forceCollapseDashboard = pendingPermission != null || pendingQuestion != null ||
                     planApproval != null || imeVisible || (teamExpanded && currentTeam != null),
                 onDashboardExpandedChange = { dashboardExpanded = it },
@@ -2054,9 +2071,15 @@ fun AIChatPanel(
                     } else 0f
                 },
                 isScrolling = listState.isScrollInProgress,
-                forceOpenModelSheet = onboardingStep == OnboardingStep.SIMULATE_CHOOSE_MODEL,
-                onSelectModelInOnboarding = onSelectModelInOnboarding,
-                onModelSheetDismiss = onDismissModelSheetInOnboarding,
+                forceOpenModelSheet = onboardingStep == OnboardingStep.SIMULATE_CHOOSE_MODEL || modelSheetRequested,
+                onSelectModelInOnboarding = {
+                    modelSheetRequested = false
+                    onSelectModelInOnboarding?.invoke()
+                },
+                onModelSheetDismiss = {
+                    modelSheetRequested = false
+                    onDismissModelSheetInOnboarding?.invoke()
+                },
                 // 主页模型弹层的「测试」按钮：直接复用设置页的连通性测试链路，状态由弹层自己持有。
                 onRunModelTest = settingsViewModel?.let { svm -> { p, m -> svm.runModelTest(p, m) } },
                 modifier = Modifier
@@ -2064,6 +2087,25 @@ fun AIChatPanel(
                     .onboardingTarget(OnboardingStep.SEND_MESSAGE)
             )
             } // 悬浮层结束
+
+            if (dispatchSheetOpen) {
+                DispatchSettingsSheet(
+                    mode = teamDispatchMode,
+                    customization = teamCustomization,
+                    availableModels = activeProvider?.models.orEmpty(),
+                    teamEnabled = teamEnabled,
+                    onModeSelected = viewModel::setTeamDispatchMode,
+                    onCustomizationChanged = viewModel::setTeamCustomization,
+                    onTeamEnabledChange = viewModel::setTeamEnabled,
+                    onDismiss = { dispatchSheetOpen = false }
+                )
+            }
+            if (todoSheetOpen) {
+                TodoListSheet(
+                    items = currentTodoItems,
+                    onDismiss = { todoSheetOpen = false }
+                )
+            }
 
             // 悬浮授权弹窗：独立于底栏排版流，悬浮于输入框上方，避免撑大底栏高度导致消息列表被顶上去。
             // 用户上下滑动消息列表时跟随透明弱化，不遮挡阅读视线。
@@ -2259,6 +2301,103 @@ private fun ScrollToBottomButton(
                 tint = MaterialTheme.colorScheme.onSurface,
                 modifier = Modifier.size(20.dp)
             )
+        }
+    }
+}
+
+/** 派工设置弹层：沿用现有 TeamDispatchModeSelector（卡片默认收起，点标题展开）。 */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun DispatchSettingsSheet(
+    mode: TeamDispatchMode,
+    customization: TeamCustomization,
+    availableModels: List<String>,
+    teamEnabled: Boolean,
+    onModeSelected: (TeamDispatchMode) -> Unit,
+    onCustomizationChanged: (TeamCustomization) -> Unit,
+    onTeamEnabledChange: (Boolean) -> Unit,
+    onDismiss: () -> Unit
+) {
+    AdaptiveModalBottomSheet(
+        onDismissRequest = onDismiss,
+        containerColor = MaterialTheme.colorScheme.surface
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = Spacing.lg)
+                .padding(bottom = Spacing.xl)
+        ) {
+            Text(
+                text = "派工设置",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.padding(bottom = Spacing.sm)
+            )
+            TeamDispatchModeSelector(
+                mode = mode,
+                customization = customization,
+                availableModels = availableModels,
+                onModeSelected = onModeSelected,
+                onCustomizationChanged = onCustomizationChanged,
+                teamEnabled = teamEnabled,
+                onTeamEnabledChange = onTeamEnabledChange
+            )
+        }
+    }
+}
+
+/** 任务待办弹层：沿用现有 TodoItemRow 渲染同一份待办列表。 */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun TodoListSheet(items: List<TodoItem>, onDismiss: () -> Unit) {
+    val completed = items.count { it.status == TodoStatus.COMPLETED }
+    AdaptiveModalBottomSheet(
+        onDismissRequest = onDismiss,
+        containerColor = MaterialTheme.colorScheme.surface
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = Spacing.lg)
+                .padding(bottom = Spacing.xl)
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = stringResource(R.string.todo_dashboard_title),
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Spacer(Modifier.width(Spacing.sm))
+                Text(
+                    text = stringResource(R.string.todo_dashboard_progress, completed, items.size),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            Spacer(Modifier.height(Spacing.sm))
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 360.dp)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                items.sortedBy { it.order }.forEach { todo ->
+                    TodoItemRow(
+                        item = ParsedTodoItem(
+                            id = todo.id,
+                            subject = todo.subject,
+                            description = todo.description,
+                            status = todo.status.name.lowercase(),
+                            priority = todo.priority,
+                            order = todo.order
+                        )
+                    )
+                }
+            }
         }
     }
 }

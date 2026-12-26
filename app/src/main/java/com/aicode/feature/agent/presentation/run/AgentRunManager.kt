@@ -68,6 +68,7 @@ import com.aicode.feature.agent.domain.workflow.AgentWorkflowRegistry
 import com.aicode.feature.agent.presentation.AgentAttachment
 import com.aicode.feature.agent.presentation.AgentUIState
 import com.aicode.feature.agent.presentation.BACKGROUND_NOTIFICATION_PREFIX
+import com.aicode.feature.agent.presentation.buildCompactionFailureCardContent
 import com.aicode.feature.agent.presentation.COMPACTION_FAILURE_TOOL_NAME
 import com.aicode.feature.agent.presentation.KeySwitchState
 import com.aicode.feature.agent.presentation.LlmCallEvent
@@ -888,7 +889,7 @@ class AgentRunManager @Inject constructor(
                         messagePersistenceUseCase.persist(
                             sessionId = sessionId,
                             role = MessageRole.TOOL,
-                            content = event.reason,
+                            content = compactionFailureCardContent(sessionId, event.reason),
                             toolName = COMPACTION_FAILURE_TOOL_NAME,
                             isError = true
                         )
@@ -909,12 +910,43 @@ class AgentRunManager @Inject constructor(
             FileLogger.e(TAG, "手动压缩失败: session=$sessionId", e)
             messagePersistenceUseCase.persist(
                 sessionId = sessionId,
-                role = MessageRole.ASSISTANT,
-                content = context.getString(R.string.agent_compaction_failed, e.message)
+                role = MessageRole.TOOL,
+                content = compactionFailureCardContent(sessionId, e.message),
+                toolName = COMPACTION_FAILURE_TOOL_NAME,
+                isError = true
             )
         } finally {
             setCompacting(sessionId, false)
         }
+    }
+
+    /**
+     * 压缩失败说明卡内容：标题 + 中文正文 + 英文原文技术详情。
+     *
+     * 上下文用量只在拿到真实（非估算）token 数时写出「当前上下文 {N}k」，拿不到就省略那一句；
+     * 其余文案不编造，失败原因原样收进技术详情。
+     */
+    private fun compactionFailureCardContent(sessionId: String, reason: String?): String {
+        val rawReason = reason?.trim().orEmpty()
+        val base = when {
+            rawReason.startsWith("Incomplete summary response") ->
+                if (rawReason.contains("length", ignoreCase = true)) "摘要模型返回不完整（长度超限）"
+                else "摘要模型返回不完整"
+            else -> "自动压缩没成功"
+        }
+        val tokensK = _contextUsages.value[sessionId]
+            ?.takeIf { !it.estimated && it.inputTokens > 0 }
+            ?.let { maxOf(1, (it.inputTokens + 500) / 1000) }
+        val body = buildString {
+            append(base)
+            if (tokensK != null) append("，当前上下文 ${tokensK}k")
+            append("。压缩成功后会自动继续，无需重输。")
+        }
+        return buildCompactionFailureCardContent(
+            title = "上下文太长，自动压缩没成功",
+            body = body,
+            technicalDetail = rawReason.ifBlank { null }
+        )
     }
 
     /** /usage：输出今日与累计调用次数、token 用量与预估费用。 */
@@ -2035,7 +2067,7 @@ class AgentRunManager @Inject constructor(
                         messagePersistenceUseCase.persist(
                             sessionId,
                             MessageRole.TOOL,
-                            event.reason,
+                            compactionFailureCardContent(sessionId, event.reason),
                             toolName = COMPACTION_FAILURE_TOOL_NAME,
                             isError = true
                         )

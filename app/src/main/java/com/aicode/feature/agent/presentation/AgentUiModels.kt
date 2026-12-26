@@ -212,6 +212,115 @@ const val BACKGROUND_NOTIFICATION_PREFIX = "[系统通知 - 非用户输入]"
 const val COMPACTION_FAILURE_TOOL_NAME = "上下文压缩"
 
 /**
+ * 系统提醒（应用在轮内注入的提醒，非用户输入）的内容标记。
+ *
+ * 必须紧跟在 [BACKGROUND_NOTIFICATION_PREFIX] 之后：持久化层只按那两个前缀把 USER 行判成
+ * 「非用户输入」（见 `AgentMessageEntity.toUIMessage`），聊天面板才不会再把它当成新一轮的起点。
+ */
+const val SYSTEM_REMINDER_MARKER = "[系统提醒 - 非用户输入]"
+
+/** 系统提醒里「技术详情」块的起止标记：块内保留注入前的英文原文，仅供 UI 折叠展示。 */
+const val SYSTEM_REMINDER_DETAIL_BEGIN = "<system-reminder-detail>"
+const val SYSTEM_REMINDER_DETAIL_END = "</system-reminder-detail>"
+
+private const val SYSTEM_REMINDER_PREFIX = BACKGROUND_NOTIFICATION_PREFIX + SYSTEM_REMINDER_MARKER
+
+/** 组装系统提醒内容：展示文本 + 可选的技术详情块。 */
+fun buildSystemReminderContent(text: String, technicalDetail: String? = null): String = buildString {
+    append(SYSTEM_REMINDER_PREFIX)
+    append('\n')
+    append(text.trim())
+    if (!technicalDetail.isNullOrBlank()) {
+        append("\n\n")
+        append(SYSTEM_REMINDER_DETAIL_BEGIN)
+        append('\n')
+        append(technicalDetail.trim())
+        append('\n')
+        append(SYSTEM_REMINDER_DETAIL_END)
+    }
+}
+
+/** 该内容是否为应用注入的系统提醒（UI 据此渲染居中灰胶囊，不作为用户气泡）。 */
+fun isSystemReminderContent(content: String): Boolean = content.startsWith(SYSTEM_REMINDER_PREFIX)
+
+/** 系统提醒的展示文本：剥掉前缀标记与技术详情块。 */
+fun systemReminderDisplayText(content: String): String {
+    val body = content.removePrefix(SYSTEM_REMINDER_PREFIX)
+    val begin = body.indexOf(SYSTEM_REMINDER_DETAIL_BEGIN)
+    return (if (begin >= 0) body.substring(0, begin) else body).trim()
+}
+
+/** 系统提醒的技术详情原文；没有详情块时返回 null。 */
+fun systemReminderTechnicalDetail(content: String): String? {
+    val body = content.removePrefix(SYSTEM_REMINDER_PREFIX)
+    val begin = body.indexOf(SYSTEM_REMINDER_DETAIL_BEGIN)
+    if (begin < 0) return null
+    val start = begin + SYSTEM_REMINDER_DETAIL_BEGIN.length
+    val end = body.indexOf(SYSTEM_REMINDER_DETAIL_END, start)
+    val detail = if (end < 0) body.substring(start) else body.substring(start, end)
+    return detail.trim().takeIf { it.isNotEmpty() }
+}
+
+/**
+ * 压缩失败说明卡的内容标记：带此标记的失败消息按「标题 + 正文 + 技术详情」渲染成说明卡。
+ * 不带标记的历史失败消息（只存了英文原因）仍按旧样式回落渲染。
+ */
+const val COMPACTION_FAILURE_CARD_MARKER = "[压缩失败说明卡]"
+
+/** 说明卡里「技术详情」块的起止标记：块内是失败原因的英文原文。 */
+const val COMPACTION_FAILURE_DETAIL_BEGIN = "<technical-detail>"
+const val COMPACTION_FAILURE_DETAIL_END = "</technical-detail>"
+
+/** 压缩失败说明卡的解析结果。 */
+@Immutable
+data class CompactionFailureCardData(
+    val title: String,
+    val body: String,
+    val technicalDetail: String?
+)
+
+/** 组装压缩失败说明卡内容。 */
+fun buildCompactionFailureCardContent(
+    title: String,
+    body: String,
+    technicalDetail: String? = null
+): String = buildString {
+    append(COMPACTION_FAILURE_CARD_MARKER)
+    append('\n')
+    append(title.trim())
+    append('\n')
+    append(body.trim())
+    if (!technicalDetail.isNullOrBlank()) {
+        append("\n\n")
+        append(COMPACTION_FAILURE_DETAIL_BEGIN)
+        append('\n')
+        append(technicalDetail.trim())
+        append('\n')
+        append(COMPACTION_FAILURE_DETAIL_END)
+    }
+}
+
+/** 解析压缩失败说明卡内容；不是说明卡（无标记）时返回 null，调用方走旧样式回落。 */
+fun parseCompactionFailureCardContent(content: String): CompactionFailureCardData? {
+    if (!content.startsWith(COMPACTION_FAILURE_CARD_MARKER)) return null
+    val body = content.removePrefix(COMPACTION_FAILURE_CARD_MARKER).trimStart('\n')
+    val titleEnd = body.indexOf('\n')
+    val title = if (titleEnd < 0) body.trim() else body.substring(0, titleEnd).trim()
+    val rest = if (titleEnd < 0) "" else body.substring(titleEnd + 1)
+    val detailBegin = rest.indexOf(COMPACTION_FAILURE_DETAIL_BEGIN)
+    val text = (if (detailBegin >= 0) rest.substring(0, detailBegin) else rest).trim()
+    val technicalDetail = if (detailBegin < 0) {
+        null
+    } else {
+        val start = detailBegin + COMPACTION_FAILURE_DETAIL_BEGIN.length
+        val end = rest.indexOf(COMPACTION_FAILURE_DETAIL_END, start)
+        val raw = if (end < 0) rest.substring(start) else rest.substring(start, end)
+        raw.trim().takeIf { it.isNotEmpty() }
+    }
+    return CompactionFailureCardData(title = title, body = text, technicalDetail = technicalDetail)
+}
+
+/**
  * 一次会话消息查询的结果快照。
  * - [sessionId]：这批消息所属会话；null 表示当前还没有解析出会话（冷启动中）。
  * - [messages]：已过滤、可直接渲染的消息列表。

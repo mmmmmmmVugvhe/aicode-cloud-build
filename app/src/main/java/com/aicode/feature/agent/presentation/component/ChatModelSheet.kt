@@ -1,5 +1,6 @@
 package com.aicode.feature.agent.presentation.component
 
+import android.content.Context
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -28,6 +29,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -362,9 +364,9 @@ private fun ReasoningEffort.labelRes(): Int = when (this) {
 }
 
 /**
- * 模型选择弹窗：复用设置页默认模型的 [ModelSelectionSheet]（iOS 胶囊搜索框、提供商分组卡片、能力 Tag）。
- * 传入 [runModelTest] 时每个模型行提供「测试」按钮（不显示选中小勾）。测试态与结果按 provider+模型
- * 在弹层内持有：跨 provider 的同名模型不会串结果，弹层关闭随作用域取消在途请求。
+ * 模型选择弹窗：复用设置页默认模型的 [ModelSelectionSheet]，聊天面板额外开启平铺列表、能力筛选与最近使用。
+ * 传入 [runModelTest] 时保留测试能力：平铺视图里入口在行尾 ⋯ 菜单（「测试连接」），分组视图里仍是行尾「测试」。
+ * 测试态与结果按 provider+模型在弹层内持有：跨 provider 的同名模型不会串结果，弹层关闭随作用域取消在途请求。
  */
 @Composable
 internal fun ModelSheet(
@@ -379,6 +381,11 @@ internal fun ModelSheet(
     val testScope = rememberCoroutineScope()
     var testingModels by remember { mutableStateOf<Set<String>>(emptySet()) }
     var testResults by remember { mutableStateOf<Map<String, ModelTestResult>>(emptyMap()) }
+    val context = LocalContext.current
+    val recentStore = remember { ModelSheetRecentStore(context.applicationContext) }
+    var recentModels by remember(currentProviderId, currentModel) {
+        mutableStateOf(recentStore.load(currentProviderId, currentModel))
+    }
 
     ModelSelectionSheet(
         title = stringResource(R.string.common_model),
@@ -403,6 +410,55 @@ internal fun ModelSheet(
             }
         },
         testingModels = testingModels,
-        testResults = testResults
+        testResults = testResults,
+        flatList = true,
+        showFilters = true,
+        recentModels = recentModels,
+        onRecentPersist = { updated ->
+            recentStore.save(updated)
+            recentModels = updated
+        }
     )
+}
+
+/**
+ * 聊天模型面板「最近使用」持久化：记住最近选过的 5 个 providerId + 模型（LRU 去重），重开面板与重启后保持。
+ *
+ * 与设置页的 ModelSheetCollapseStore 同风格（SharedPreferences + applicationContext）；
+ * 当前模型始终排第一位由 [load] 合并保证，写入方只需在选中后调用 [save]。
+ */
+private class ModelSheetRecentStore(context: Context) {
+
+    private val prefs = context.getSharedPreferences("model_sheet_recent", Context.MODE_PRIVATE)
+
+    /** 读取最近使用；[currentProviderId] / [currentModel] 非空时强制排在第一位。 */
+    fun load(currentProviderId: String, currentModel: String): List<Pair<String, String>> {
+        val stored = prefs.getString(KEY, null)
+            ?.split(ENTRY_SEPARATOR)
+            ?.mapNotNull { entry ->
+                val parts = entry.split(FIELD_SEPARATOR)
+                if (parts.size != 2 || parts[0].isBlank() || parts[1].isBlank()) {
+                    return@mapNotNull null
+                }
+                parts[0] to parts[1]
+            }
+            ?: emptyList()
+        val current = currentProviderId.takeIf { it.isNotBlank() }?.let { providerId ->
+            currentModel.takeIf { it.isNotBlank() }?.let { model -> providerId to model }
+        }
+        return (listOfNotNull(current) + stored).distinct().take(MAX_RECENT)
+    }
+
+    fun save(models: List<Pair<String, String>>) {
+        val encoded = models.distinct().take(MAX_RECENT)
+            .joinToString(ENTRY_SEPARATOR) { "${it.first}$FIELD_SEPARATOR${it.second}" }
+        prefs.edit().putString(KEY, encoded).apply()
+    }
+
+    private companion object {
+        const val KEY = "recent_models"
+        const val MAX_RECENT = 5
+        const val ENTRY_SEPARATOR = "\n"
+        const val FIELD_SEPARATOR = "\u001F"
+    }
 }

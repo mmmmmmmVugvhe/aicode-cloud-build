@@ -1,9 +1,15 @@
 package com.aicode.feature.agent.presentation.component
 
+import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
+import android.media.MediaScannerConnection
+import android.os.Build
+import android.os.Environment
+import android.provider.MediaStore
 import android.widget.Toast
 import androidx.compose.foundation.Image as ComposeImage
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -19,8 +25,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.produceState
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
@@ -28,6 +34,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -45,7 +52,12 @@ import compose.icons.FeatherIcons
 import compose.icons.feathericons.ChevronRight
 import compose.icons.feathericons.FileText
 import compose.icons.feathericons.Image
+import dagger.hilt.EntryPoint
+import dagger.hilt.InstallIn
+import dagger.hilt.android.EntryPointAccessors
+import dagger.hilt.components.SingletonComponent
 import java.io.File
+import java.io.FileInputStream
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -183,26 +195,119 @@ private fun AttachmentThumb(attachment: AgentAttachment) {
 
 @Composable
 private fun AttachmentImageThumb(attachment: AgentAttachment) {
-    // 读盘 + 解码放 IO 线程：以前在 remember 里同步 decodeFile，滚到带图消息时会卡主线程。
-    // 采样与 OOM 兜底统一走 decodeSampledBitmap。
-    val path = attachment.localPath
-    val bitmap by produceState<ImageBitmap?>(ThumbnailCache.peek(path), path) {
-        value = ThumbnailCache.peek(path) ?: withContext(Dispatchers.IO) { ThumbnailCache.load(path) }
+    ThumbnailContent(
+        load = rememberHostThumbnail(attachment.localPath),
+        contentDescription = attachment.fileName.ifBlank { stringResource(R.string.common_image_preview) },
+        modifier = Modifier.fillMaxSize()
+    )
+}
+
+/**
+ * 聊天卡片读取容器路径所需的 [FileAccessProvider]：与 ViewModel 注入的是同一个 Hilt 单例
+ * （[com.aicode.feature.workspace.domain.DelegatingFileAccess]，按当前执行后端转发）。
+ */
+@EntryPoint
+@InstallIn(SingletonComponent::class)
+interface ChatFileAccessEntryPoint {
+    fun fileAccess(): FileAccessProvider
+}
+
+/**
+ * 取当前进程的 [FileAccessProvider]。工具卡片手上只有容器路径（`/root/workspace/...`），
+ * 必须经它落到宿主文件才能解码；拿不到时（非 Hilt 进程、预览、单测）返回 null，
+ * 调用方退回宿主路径直读，失败落到占位而不是崩。
+ */
+@Composable
+internal fun rememberChatFileAccess(): FileAccessProvider? {
+    val context = LocalContext.current
+    return remember(context) {
+        runCatching {
+            EntryPointAccessors.fromApplication(
+                context.applicationContext,
+                ChatFileAccessEntryPoint::class.java
+            ).fileAccess()
+        }.getOrNull()
     }
-    val loaded = bitmap
-    if (loaded != null) {
-        ComposeImage(
-            bitmap = loaded,
-            contentDescription = attachment.fileName.ifBlank { stringResource(R.string.common_image_preview) },
+}
+
+/** 缩略图三态：骨架（还在读盘解码）/ 真图 / 失败占位。 */
+internal sealed interface ThumbnailLoad {
+    object Loading : ThumbnailLoad
+    object Failed : ThumbnailLoad
+    data class Ready(val bitmap: ImageBitmap) : ThumbnailLoad
+}
+
+/** 缩略图源文件上限：超过就不为一张小图去下载（远程模式）或解码整份大文件。 */
+private const val THUMBNAIL_MAX_SOURCE_BYTES = 24L * 1024 * 1024
+
+/** 宿主本地路径的缩略图：命中 [ThumbnailCache] 时直接给真图，不闪占位。 */
+@Composable
+internal fun rememberHostThumbnail(path: String): ThumbnailLoad {
+    // 状态按 path 重新 remember：列表回收复用同一个组合位时，路径一变必须回到骨架，
+    // 否则会把上一张图挂在新路径上。
+    val state = remember(path) {
+        mutableStateOf(path.takeIf { it.isNotBlank() }?.let { ThumbnailCache.peek(it) }?.let { ThumbnailLoad.Ready(it) } ?: ThumbnailLoad.Loading)
+    }
+    LaunchedEffect(path) {
+        if (state.value is ThumbnailLoad.Ready) return@LaunchedEffect
+        state.value = withContext(Dispatchers.IO) { loadHostThumbnail(path) }
+    }
+    return state.value
+}
+
+/** 容器路径的缩略图：先经 [FileAccessProvider.copyToLocal] 落到宿主文件，再走同一套解码与缓存。 */
+@Composable
+internal fun rememberContainerThumbnail(path: String): ThumbnailLoad {
+    val fileAccess = rememberChatFileAccess()
+    val state = remember(path, fileAccess) { mutableStateOf<ThumbnailLoad>(ThumbnailLoad.Loading) }
+    LaunchedEffect(path, fileAccess) {
+        state.value = withContext(Dispatchers.IO) { loadContainerThumbnail(path, fileAccess) }
+    }
+    return state.value
+}
+
+private fun loadHostThumbnail(path: String): ThumbnailLoad {
+    if (path.isBlank()) return ThumbnailLoad.Failed
+    val file = File(path)
+    if (!file.isFile || file.length() <= 0L) return ThumbnailLoad.Failed
+    return ThumbnailCache.load(path)?.let { ThumbnailLoad.Ready(it) } ?: ThumbnailLoad.Failed
+}
+
+private fun loadContainerThumbnail(path: String, fileAccess: FileAccessProvider?): ThumbnailLoad {
+    if (path.isBlank()) return ThumbnailLoad.Failed
+    if (fileAccess == null) return loadHostThumbnail(path)
+    return runCatching {
+        if (!fileAccess.isFile(path)) return@runCatching ThumbnailLoad.Failed
+        if (fileAccess.fileSize(path) > THUMBNAIL_MAX_SOURCE_BYTES) return@runCatching ThumbnailLoad.Failed
+        loadHostThumbnail(fileAccess.copyToLocal(path).absolutePath)
+    }.getOrDefault(ThumbnailLoad.Failed)
+}
+
+/** 缩略图内容：骨架块 / 真图 / 失败占位三态共用一处，尺寸与圆角由调用方给。 */
+@Composable
+internal fun ThumbnailContent(
+    load: ThumbnailLoad,
+    contentDescription: String?,
+    modifier: Modifier = Modifier
+) {
+    when (load) {
+        is ThumbnailLoad.Ready -> ComposeImage(
+            bitmap = load.bitmap,
+            contentDescription = contentDescription,
             contentScale = ContentScale.Crop,
-            modifier = Modifier.fillMaxSize()
+            modifier = modifier
         )
-    } else {
-        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        ThumbnailLoad.Loading -> Box(
+            modifier = modifier.background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f))
+        )
+        ThumbnailLoad.Failed -> Box(
+            modifier = modifier.background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f)),
+            contentAlignment = Alignment.Center
+        ) {
             Icon(
                 FeatherIcons.Image,
                 contentDescription = null,
-                tint = MaterialTheme.colorScheme.primary,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.size(20.dp)
             )
         }
@@ -282,11 +387,66 @@ internal suspend fun openSentAttachment(
 }
 
 /** 卡片记录的宿主路径失效（远程临时副本被清、文件被删或移动）时，退回容器路径重取。 */
-private suspend fun resolveLocalFile(attachment: AgentAttachment, fileAccess: FileAccessProvider): File? {
+private suspend fun resolveLocalFile(attachment: AgentAttachment, fileAccess: FileAccessProvider?): File? {
     attachment.localPath.takeIf { it.isNotBlank() }?.let(::File)?.takeIf { it.isFile }?.let { return it }
     val containerPath = attachment.containerPath
-    if (containerPath.isBlank()) return null
+    if (fileAccess == null || containerPath.isBlank()) return null
     return runCatching { fileAccess.copyToLocal(containerPath) }.getOrNull()?.takeIf { it.isFile }
+}
+
+/** 另存的图片统一落在相册的 Pictures/AiCode 下。 */
+private const val GALLERY_SUBDIR = "AiCode"
+
+/**
+ * 把已发送的图片附件另存到系统相册，返回成功张数。
+ *
+ * Android 10+ 走 MediaStore 分区存储（无需权限）；更低版本写公共 Pictures 目录
+ * （清单已声明 WRITE_EXTERNAL_STORAGE，targetSdk 28 下为安装期授权）。
+ */
+internal suspend fun saveImagesToGallery(
+    context: Context,
+    attachments: List<AgentAttachment>,
+    fileAccess: FileAccessProvider?
+): Int = withContext(Dispatchers.IO) {
+    var saved = 0
+    attachments.forEach { attachment ->
+        val source = resolveLocalFile(attachment, fileAccess) ?: return@forEach
+        if (runCatching { copyIntoGallery(context, source, attachment) }.getOrDefault(false)) saved++
+    }
+    saved
+}
+
+private fun copyIntoGallery(context: Context, source: File, attachment: AgentAttachment): Boolean {
+    val name = attachment.fileName.ifBlank { source.name }
+    val mime = attachment.mimeType.ifBlank { "image/*" }
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+        val resolver = context.contentResolver
+        val values = ContentValues().apply {
+            put(MediaStore.Images.Media.DISPLAY_NAME, name)
+            put(MediaStore.Images.Media.MIME_TYPE, mime)
+            put(MediaStore.Images.Media.RELATIVE_PATH, "${Environment.DIRECTORY_PICTURES}/$GALLERY_SUBDIR")
+            put(MediaStore.Images.Media.IS_PENDING, 1)
+        }
+        val uri = resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values) ?: return false
+        val copied = resolver.openOutputStream(uri)?.use { out ->
+            FileInputStream(source).use { input -> input.copyTo(out) }
+            true
+        } ?: false
+        if (!copied) {
+            resolver.delete(uri, null, null)
+            return false
+        }
+        values.clear()
+        values.put(MediaStore.Images.Media.IS_PENDING, 0)
+        resolver.update(uri, values, null, null)
+        return true
+    }
+    val dir = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_PICTURES), GALLERY_SUBDIR)
+    if (!dir.isDirectory && !dir.mkdirs()) return false
+    val target = File(dir, name)
+    source.copyTo(target, overwrite = true)
+    MediaScannerConnection.scanFile(context, arrayOf(target.absolutePath), arrayOf(mime), null)
+    return true
 }
 
 /** 路径落在 FileProvider 声明的目录树内时可直接授权；不能就抛异常，故按能否取到 URI 判定。 */

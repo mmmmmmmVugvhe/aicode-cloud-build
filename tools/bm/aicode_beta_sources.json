@@ -12,7 +12,7 @@
   "jvm_target": "17",
   "kotlin_version": "2.2.21",
   "ksp_version": "2.2.21-2.0.5",
-  "sources_sha256": "08cbe9ce61eeb7458d5f6b9d483d43fe431eedac48a186a954c2fd8cde98b07b",
+  "sources_sha256": "62fd1f96ab8475541deddd348d05c9d003e40c7f7ae60ead9a3a1422c51d878b",
   "sources_sha256_validated": true,
   "out_dir": "build/bm-source/armsoloBeta",
   "apk_packaging_validated": true,
@@ -354,5 +354,5 @@
     "available_at_selections": 79,
     "unresolved": []
   },
-  "_config_path": "/root/workspace/40_bm构建器/aicode_beta_sources.json"
+  "_config_path": "/tmp/cloud1412-read-search/tools/bm/aicode_beta_sources.json"
 }
