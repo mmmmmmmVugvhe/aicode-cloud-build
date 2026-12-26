@@ -320,4 +320,26 @@ class ExecutionVisualModelsTest {
         assertEquals("abc", middleEllipsis("abc", 10))
         assertNotNull(middleEllipsis("abcdef", 3))
     }
+
+    @Test
+    fun pendingPlaceholderIsNotRenderedAsTerminalOutput() {
+        assertEquals("", commandOutputFromResult("[running] Bash 执行中…"))
+        assertEquals("", commandOutputFromResult("  ⏳ 执行中"))
+        val realJson = """{"status":"success","data":{"output":"hello\nworld"}}"""
+        assertEquals("hello\nworld", commandOutputFromResult(realJson))
+
+        val messages = listOf(
+            toolMsg("t1", "Bash", """{"command":"./gradlew test"}""", "[running] Bash 执行中…", timestamp = 2_000L)
+        )
+        val model = buildExecutionVisualModel(
+            turnKey = "turn:p",
+            turnMessages = messages,
+            running = true,
+            runningTools = listOf(RunningToolOutput("t1", "", "Bash", """{"command":"./gradlew test"}""")),
+            subAgents = emptyList()
+        )
+        assertEquals("./gradlew test", model.terminalCommand)
+        assertEquals(emptyList<String>(), model.terminalLines)
+        assertTrue(model.terminalRunning)
+    }
 }

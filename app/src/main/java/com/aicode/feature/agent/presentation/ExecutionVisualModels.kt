@@ -67,7 +67,13 @@ internal fun commandFromToolArgs(raw: String?): String? {
 
 internal fun commandOutputFromResult(content: String?): String {
     if (content.isNullOrBlank()) return ""
-    val obj = parseTransportData(content.trim())
+    val trimmedStart = content.trimStart()
+    if (trimmedStart.startsWith(SessionUseCase.PENDING_TOOL_MARKER) ||
+        trimmedStart.startsWith(SessionUseCase.LEGACY_PENDING_TOOL_MARKER)
+    ) {
+        return ""
+    }
+    val obj = parseTransportData(trimmedStart)
     if (obj != null) {
         for (key in listOf("output", "stdout", "content", "text")) {
             val v = (obj[key] as? JsonPrimitive)?.contentOrNull

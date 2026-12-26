@@ -747,6 +747,28 @@ internal fun ExecutionCanvasDialog(
                     contentPadding = PaddingValues(horizontal = Spacing.lg, vertical = Spacing.md),
                     verticalArrangement = Arrangement.spacedBy(Spacing.md)
                 ) {
+                    if (model.stages.isNotEmpty()) {
+                        item(key = "stages_card") {
+                            Surface(
+                                modifier = Modifier.fillMaxWidth(),
+                                shape = RoundedCornerShape(ChatStyle.cardCorner),
+                                color = chatCardSurfaceColor(),
+                                border = BorderStroke(ChatStyle.hairline, chatHairlineColor())
+                            ) {
+                                Column(modifier = Modifier.padding(Spacing.md)) {
+                                    model.stages.forEachIndexed { index, stage ->
+                                        StageNodeRow(
+                                            item = stage,
+                                            isFirst = index == 0,
+                                            isLast = index == model.stages.lastIndex,
+                                            content = null
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+
                     if (model.subAgents.isNotEmpty()) {
                         item(key = "subagents_header") {
                             Text(
