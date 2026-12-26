@@ -15,7 +15,10 @@ class StreamingAssistantHandoffTest {
     private val stream = StreamingAssistantMessage("s1", "a1", reasoning = "thinking")
 
     private fun render(messages: List<AgentUIMessage>) = flattenChatProcesses(buildChatItems(
-        messages, emptyMap(), activeTurnKey = "turn:u1",
+        messages,
+        groupOverrides = emptyMap(),
+        turnOverrides = mapOf("turn:u1" to true),
+        activeTurnKey = "turn:u1",
     ))
 
     @Test

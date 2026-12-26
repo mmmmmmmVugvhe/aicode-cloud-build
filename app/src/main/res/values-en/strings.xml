@@ -2582,4 +2582,21 @@
     <string name="exec_viz_input_hint">Add instructions (queued while busy)…</string>
     <string name="exec_viz_team_section">Collaborators</string>
     <string name="exec_viz_files_section">Live files</string>
+    <string name="exec_viz_canvas_subtitle_full">%1$d files · %2$d thoughts · %3$d actions · %4$d collaborators</string>
+    <string name="exec_viz_filter_all">All</string>
+    <string name="exec_viz_filter_process">Thoughts &amp; actions</string>
+    <string name="exec_viz_filter_code">Code</string>
+    <string name="exec_viz_filter_lanes">Collaborators</string>
+    <string name="exec_viz_thoughts_section">Reasoning</string>
+    <string name="exec_viz_actions_section">All actions</string>
+    <string name="exec_viz_expand_text">Show more</string>
+    <string name="exec_viz_collapse_text">Show less</string>
+    <string name="exec_viz_view_result">View output (%1$d lines)</string>
+    <string name="exec_viz_action_running">Running</string>
+    <string name="exec_viz_action_done">Done</string>
+    <string name="exec_viz_action_stopped">Stopped</string>
+    <string name="exec_viz_thinking_now">Thinking</string>
+    <string name="exec_viz_open_turn_canvas">Canvas</string>
+    <string name="exec_viz_chat_clean_hint">Reasoning and actions collected in canvas</string>
+    <string name="exec_viz_no_process">No reasoning or tool actions recorded for this turn</string>
 </resources>

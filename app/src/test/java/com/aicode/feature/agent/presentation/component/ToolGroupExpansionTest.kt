@@ -14,8 +14,8 @@ import org.junit.Test
  * 分组展开与否 = **上层持久化的手动选择**（[AIAgentViewModel.toolExpansionOverrides]，按 [toolGroupKey] 取）：
  * 没有手动记录就一律收起——工具调用统一默认不展开。
  *
- * 整轮折叠（最外层）只认 [AIAgentViewModel.turnExpansionOverrides]；没记录时「末轮运行中默认展开、
- * 其余默认收起」，任务收工由 activeTurnKey 归 null 自动收起。
+ * 整轮折叠（最外层）只认 [AIAgentViewModel.turnExpansionOverrides]；没记录时默认收起
+ * （思考与执行过程由画布与内联执行卡承载），手动展开或压缩失败时展开。
  *
  * 构建时过程项归入 [ChatRenderItem.turnProcess]，随后展开为独立列表项，保持追加与分页前后的布局结构稳定。
  */
@@ -183,13 +183,22 @@ class ToolGroupExpansionTest {
     // ---- 整轮任务折叠 ----
 
     @Test
-    fun activeTurn_expandsByDefault() {
-        // 末轮且 agent 忙：折叠头显示「执行中」并默认展开，过程项照常挂载
-        val items = items(listOf(user("u0"), tool("t1"), tool("t2")), activeTurnKey = "turn:u0")
+    fun activeTurn_collapsesByDefaultAndExpandsManually() {
+        // 新规则：运行中折叠头显示「执行中」但默认收起过程（思考与工具明细进画布，聊天流保持干净）
+        val messages = listOf(user("u0"), tool("t1"), tool("t2"))
+        val items = items(messages, activeTurnKey = "turn:u0")
         val header = items.header().turnHeader!!
         assertTrue(header.running)
-        assertTrue(header.expanded)
+        assertFalse(header.expanded)
         assertEquals(1, items.groupItems().size)
+        val defaultFlat = flattenChatProcesses(items)
+        assertFalse(defaultFlat.any { it.key == "toolgroup:t1" })
+
+        val manual = flattenChatProcesses(
+            items(messages, turnOverrides = mapOf("turn:u0" to true), activeTurnKey = "turn:u0")
+        )
+        assertTrue(manual.header().turnHeader!!.expanded)
+        assertTrue(manual.any { it.key == "toolgroup:t1" })
     }
 
     @Test
@@ -355,8 +364,14 @@ class ToolGroupExpansionTest {
 
     @Test
     fun shortProcess_usesIndependentItems() {
-        val rendered = flattenChatProcesses(items(
+        val collapsed = flattenChatProcesses(items(
             listOf(user("u0"), tool("t1")), activeTurnKey = "turn:u0"
+        ))
+        assertFalse(collapsed.any { it.key == "t1" })
+        val rendered = flattenChatProcesses(items(
+            listOf(user("u0"), tool("t1")),
+            turnOverrides = mapOf("turn:u0" to true),
+            activeTurnKey = "turn:u0"
         ))
         assertTrue(rendered.header().turnProcess.isEmpty())
         assertTrue(rendered.any { it.key == "t1" })
@@ -399,6 +414,7 @@ class ToolGroupExpansionTest {
         fun render(count: Int) = flattenChatProcesses(items(
             listOf(user("u0")) + (1..count).map { tool("t$it") },
             overrides = mapOf(groupKey to true),
+            turnOverrides = mapOf("turn:u0" to true),
             activeTurnKey = "turn:u0",
         ))
         val before = render(8)
@@ -433,7 +449,14 @@ class ToolGroupExpansionTest {
             sessionId = "s1", turnKeys = nextKeys,
         )
         assertTrue(rendered.header().turnHeader!!.running)
-        assertTrue(rendered.header().turnHeader!!.expanded)
+        assertFalse(rendered.header().turnHeader!!.expanded)
+        val manual = buildChatItems(
+            full.drop(1) + tool("t2"), emptyMap(),
+            turnOverrides = mapOf("turn:u0" to true),
+            activeTurnKey = "turn:u0",
+            sessionId = "s1", turnKeys = nextKeys,
+        )
+        assertTrue(manual.header().turnHeader!!.expanded)
     }
 
     @Test

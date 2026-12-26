@@ -1,6 +1,9 @@
 package com.aicode.feature.agent.presentation
 
 import com.aicode.feature.agent.domain.session.SessionUseCase
+import com.aicode.feature.agent.domain.team.TeamRun
+import com.aicode.feature.agent.domain.team.TeamStatus
+import com.aicode.feature.agent.domain.team.TeamTaskStatus
 import com.aicode.feature.agent.presentation.component.parseEditDiff
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
@@ -253,6 +256,53 @@ internal data class VisualSubAgentItem(
     val startedAtMs: Long?
 )
 
+internal enum class VisualActionKind { COMMAND, WRITE_FILE, READ_FILE, SEARCH, SUBAGENT, TEAM, PLAN_TODO, OTHER }
+
+internal enum class VisualActionStatus { RUNNING, DONE, ERROR, STOPPED }
+
+internal data class VisualThoughtItem(
+    val id: String,
+    val text: String,
+    val ownerLabel: String,
+    val lane: Int,
+    val timestampMs: Long,
+    val isRunning: Boolean
+)
+
+internal data class VisualActionItem(
+    val id: String,
+    val toolName: String,
+    val kind: VisualActionKind,
+    val title: String,
+    val summary: String,
+    val outputLines: List<String>,
+    val status: VisualActionStatus,
+    val durationMs: Long?,
+    val lane: Int,
+    val ownerLabel: String,
+    val subSessionId: String?,
+    val timestampMs: Long
+)
+
+internal data class VisualTeamLaneItem(
+    val key: String,
+    val roleTag: String,
+    val title: String,
+    val sessionId: String?,
+    val statusLabel: String,
+    val running: Boolean,
+    val lane: Int,
+    val latestAction: String?
+)
+
+internal data class VisualTerminalEntry(
+    val id: String,
+    val command: String,
+    val outputLines: List<String>,
+    val running: Boolean,
+    val ownerLabel: String
+)
+
 internal data class ExecutionVisualModel(
     val turnKey: String,
     val running: Boolean,
@@ -262,7 +312,11 @@ internal data class ExecutionVisualModel(
     val subAgents: List<VisualSubAgentItem>,
     val terminalCommand: String?,
     val terminalLines: List<String>,
-    val terminalRunning: Boolean
+    val terminalRunning: Boolean,
+    val thoughts: List<VisualThoughtItem> = emptyList(),
+    val actions: List<VisualActionItem> = emptyList(),
+    val teamLanes: List<VisualTeamLaneItem> = emptyList(),
+    val terminals: List<VisualTerminalEntry> = emptyList()
 )
 
 private data class SessionSlice(
@@ -287,7 +341,11 @@ internal fun buildExecutionVisualModel(
     runningTools: List<RunningToolOutput>,
     subAgents: List<SubAgentCardState>,
     childRunningTools: Map<String, Map<String, RunningToolOutput>> = emptyMap(),
-    childRecentMessages: Map<String, List<AgentUIMessage>> = emptyMap()
+    childRecentMessages: Map<String, List<AgentUIMessage>> = emptyMap(),
+    teamRuns: List<TeamRun> = emptyList(),
+    currentSessionId: String? = null,
+    runningSessionIds: Set<String> = emptySet(),
+    sessionLabels: Map<String, String> = emptyMap()
 ): ExecutionVisualModel {
     val rootSlice = SessionSlice(
         sessionId = null,
@@ -327,7 +385,46 @@ internal fun buildExecutionVisualModel(
     var verifyRunning = false
     var sequence = 0L
 
-    val slices = listOf(rootSlice) + subSlices
+    val activeTeam = relatedTeamForCanvas(teamRuns, currentSessionId, subAgents, childRecentMessages)
+    val teamSessionLane = HashMap<String, Int>()
+    var laneCursor = subSlices.size + 1
+    val teamSlices = ArrayList<SessionSlice>()
+    val teamSliceTeamIds = HashMap<String, Set<String>>()
+    if (activeTeam != null) {
+        val minTimestamp = activeTeam.createdAt - 10_000L
+        fun addTeamSessionSlice(sid: String?, label: String) {
+            if (sid.isNullOrBlank() || teamSessionLane.containsKey(sid)) return
+            val lane = laneCursor++
+            teamSessionLane[sid] = lane
+            val allMsgs = childRecentMessages[sid].orEmpty().filter { !it.isCompactionFailure && it.timestamp >= minTimestamp }
+            val completedToolIds = allMsgs.filter { it.role == MessageRole.TOOL }.mapTo(HashSet()) { it.id }
+            val live = childRunningTools[sid].orEmpty().values.filter { it.messageId !in completedToolIds }
+            teamSlices += SessionSlice(
+                sessionId = sid,
+                messages = allMsgs,
+                runningTools = live,
+                ownerLabel = label,
+                lane = lane,
+                laneOrder = lane,
+                childSessionId = sid,
+                turnStartedAtMs = minTimestamp
+            )
+        }
+        addTeamSessionSlice(activeTeam.coordinatorSessionId, sessionLabels[activeTeam.coordinatorSessionId] ?: "B·协调")
+        for (task in activeTeam.tasks) {
+            val execSid = task.activeSessionId ?: task.sessionId
+            addTeamSessionSlice(execSid, "C·" + task.title.take(10))
+            val revSid = task.reviewSessionId
+            if (!revSid.isNullOrBlank() && revSid != execSid &&
+                (task.status == TeamTaskStatus.AWAITING_REVIEW || revSid in runningSessionIds ||
+                    childRecentMessages[revSid].orEmpty().any { it.timestamp >= minTimestamp })
+            ) {
+                addTeamSessionSlice(revSid, "审查·" + task.title.take(8))
+            }
+        }
+    }
+
+    val slices = listOf(rootSlice) + subSlices + teamSlices
     for (slice in slices) {
         val runningIds = slice.runningTools.mapTo(HashSet()) { it.messageId }
 
@@ -514,6 +611,181 @@ internal fun buildExecutionVisualModel(
         .toList()
         .takeLast(5)
 
+    val defaultOwner = "主 Agent"
+    val thoughts = ArrayList<VisualThoughtItem>()
+    for (slice in slices) {
+        val sliceRunning = if (slice.childSessionId == null) {
+            running
+        } else {
+            slice.childSessionId in runningSessionIds || slice.runningTools.isNotEmpty()
+        }
+        val sliceThoughts = slice.messages.filter {
+            it.role == MessageRole.ASSISTANT && !it.reasoning.isNullOrBlank() &&
+                !it.isCompactionMarker && !it.isContextSummary && !it.isCompactionFailure && !it.isBackgroundNotification
+        }
+        val lastThoughtId = sliceThoughts.lastOrNull()?.id
+        for (m in sliceThoughts) {
+            thoughts += VisualThoughtItem(
+                id = (slice.sessionId ?: "main") + ":" + m.id,
+                text = m.reasoning!!.trim(),
+                ownerLabel = slice.ownerLabel ?: defaultOwner,
+                lane = slice.lane,
+                timestampMs = m.timestamp,
+                isRunning = sliceRunning && m.id == lastThoughtId
+            )
+        }
+    }
+    val sortedThoughts = thoughts.sortedBy { it.timestampMs }
+
+    val actions = ArrayList<VisualActionItem>()
+    val terminalsInternal = ArrayList<VisualTerminalEntry>()
+    var actionSeq = 0L
+    for (slice in slices) {
+        val runningIds = slice.runningTools.mapTo(HashSet()) { it.messageId }
+        val liveByMessageId = slice.runningTools.associateBy { it.messageId }
+        val sliceRunning = if (slice.childSessionId == null) {
+            running
+        } else {
+            slice.childSessionId in runningSessionIds || slice.runningTools.isNotEmpty()
+        }
+        val owner = slice.ownerLabel ?: defaultOwner
+        val seenIds = HashSet<String>()
+        for (m in slice.messages) {
+            if (m.role != MessageRole.TOOL || m.isCompactionFailure) continue
+            seenIds += m.id
+            actionSeq++
+            val pendingPrefix = m.content.trimStart().let {
+                it.startsWith(SessionUseCase.PENDING_TOOL_MARKER) || it.startsWith(SessionUseCase.LEGACY_PENDING_TOOL_MARKER)
+            }
+            val inProgress = pendingPrefix && (sliceRunning || m.id in runningIds)
+            val status = when {
+                m.isError -> VisualActionStatus.ERROR
+                inProgress -> VisualActionStatus.RUNNING
+                m.content.contains(SessionUseCase.LEGACY_STOPPED_TOOL_MARKER) -> VisualActionStatus.STOPPED
+                else -> VisualActionStatus.DONE
+            }
+            val (actionKind, title, summary) = visualActionSpecFor(m.toolName, m.toolArgs)
+            val rawOutput = if (inProgress) {
+                val liveText = liveByMessageId[m.id]?.text.orEmpty().trimStart()
+                if (liveText.startsWith(SessionUseCase.PENDING_TOOL_MARKER) ||
+                    liveText.startsWith(SessionUseCase.LEGACY_PENDING_TOOL_MARKER)
+                ) "" else liveText
+            } else {
+                commandOutputFromResult(m.content)
+            }
+            val outLines = rawOutput.lineSequence().map { it.trimEnd() }.filter { it.isNotBlank() }.toList().takeLast(30)
+            val item = VisualActionItem(
+                id = (slice.sessionId ?: "main") + ":" + m.id + ":" + actionSeq,
+                toolName = m.toolName.orEmpty(),
+                kind = actionKind,
+                title = title,
+                summary = summary,
+                outputLines = outLines,
+                status = status,
+                durationMs = m.durationMillis?.toLong()?.takeIf { !inProgress && it >= 0L },
+                lane = slice.lane,
+                ownerLabel = owner,
+                subSessionId = slice.childSessionId,
+                timestampMs = m.timestamp
+            )
+            actions += item
+            if (actionKind == VisualActionKind.COMMAND) {
+                val cmd = summary.ifBlank { extractCommandFromToolResult(m.content).orEmpty() }
+                if (cmd.isNotBlank()) {
+                    terminalsInternal += VisualTerminalEntry(
+                        id = item.id,
+                        command = cmd,
+                        outputLines = outLines.takeLast(8),
+                        running = inProgress,
+                        ownerLabel = owner
+                    )
+                }
+            }
+        }
+        for (rt in slice.runningTools) {
+            if (rt.messageId in seenIds) continue
+            actionSeq++
+            val (actionKind, title, summary) = visualActionSpecFor(rt.toolName, rt.toolArgs)
+            val item = VisualActionItem(
+                id = (slice.sessionId ?: "main") + ":live:" + rt.messageId + ":" + actionSeq,
+                toolName = rt.toolName,
+                kind = actionKind,
+                title = title,
+                summary = summary,
+                outputLines = emptyList(),
+                status = VisualActionStatus.RUNNING,
+                durationMs = null,
+                lane = slice.lane,
+                ownerLabel = owner,
+                subSessionId = slice.childSessionId,
+                timestampMs = (slice.messages.lastOrNull()?.timestamp ?: 0L) + actionSeq
+            )
+            actions += item
+            if (actionKind == VisualActionKind.COMMAND && summary.isNotBlank()) {
+                terminalsInternal += VisualTerminalEntry(
+                    id = item.id,
+                    command = summary,
+                    outputLines = emptyList(),
+                    running = true,
+                    ownerLabel = owner
+                )
+            }
+        }
+    }
+    val sortedActions = actions.sortedBy { it.timestampMs }
+    val sortedTerminals = terminalsInternal.takeLast(20)
+
+    val teamLanes = ArrayList<VisualTeamLaneItem>()
+    if (activeTeam != null) {
+        val rootRunning = if (currentSessionId == null || currentSessionId == activeTeam.rootSessionId) {
+            running || activeTeam.rootSessionId in runningSessionIds
+        } else {
+            activeTeam.rootSessionId in runningSessionIds
+        }
+        teamLanes += VisualTeamLaneItem(
+            key = "team-a:" + activeTeam.id,
+            roleTag = "A·主会话",
+            title = activeTeam.goal.lineSequence().firstOrNull().orEmpty().take(28).ifBlank { activeTeam.rootSessionId },
+            sessionId = activeTeam.rootSessionId,
+            statusLabel = if (rootRunning) "运行中" else "在线",
+            running = rootRunning,
+            lane = 0,
+            latestAction = sortedActions.lastOrNull { it.lane == 0 }?.title
+        )
+        val coordSid = activeTeam.coordinatorSessionId
+        val coordLane = teamSessionLane[coordSid] ?: 1
+        val coordRunning = coordSid in runningSessionIds || childRunningTools[coordSid].orEmpty().isNotEmpty()
+        teamLanes += VisualTeamLaneItem(
+            key = "team-b:" + activeTeam.id,
+            roleTag = "B·协调",
+            title = sessionLabels[coordSid] ?: "协调与验收",
+            sessionId = coordSid,
+            statusLabel = if (coordRunning) "运行中" else "待命",
+            running = coordRunning,
+            lane = coordLane,
+            latestAction = sortedActions.lastOrNull { it.lane == coordLane }?.title
+        )
+        for (task in activeTeam.tasks) {
+            val sid = task.activeSessionId ?: task.sessionId
+            val lane = sid?.let { teamSessionLane[it] } ?: (laneCursor++)
+            val taskRunning = task.status == TeamTaskStatus.RUNNING ||
+                (sid != null && (sid in runningSessionIds || childRunningTools[sid].orEmpty().isNotEmpty()))
+            val roleTag = if (task.readOnly) "C·调研" else "C·执行"
+            teamLanes += VisualTeamLaneItem(
+                key = "team-task:" + task.id,
+                roleTag = roleTag,
+                title = task.title,
+                sessionId = sid,
+                statusLabel = teamTaskStatusLabel(task.status),
+                running = taskRunning,
+                lane = lane,
+                latestAction = sortedActions.lastOrNull { it.lane == lane }?.let { last ->
+                    if (last.summary.isNotBlank() && last.kind == VisualActionKind.COMMAND) last.title else last.title
+                }
+            )
+        }
+    }
+
     return ExecutionVisualModel(
         turnKey = turnKey,
         running = running,
@@ -523,8 +795,114 @@ internal fun buildExecutionVisualModel(
         subAgents = subItems,
         terminalCommand = latestCommand,
         terminalLines = tailLines,
-        terminalRunning = latestCommandRunning
+        terminalRunning = latestCommandRunning,
+        thoughts = sortedThoughts,
+        actions = sortedActions,
+        teamLanes = teamLanes,
+        terminals = sortedTerminals
     )
+}
+
+private fun stringArgFromToolArgs(raw: String?, vararg keys: String): String? {
+    if (raw.isNullOrBlank()) return null
+    parseFullObject(raw)?.let { obj ->
+        for (k in keys) {
+            val v = (obj[k] as? JsonPrimitive)?.contentOrNull
+            if (!v.isNullOrBlank()) return v.trim()
+        }
+    }
+    for (k in keys) {
+        val v = PartialToolArgsReader.stringField(raw, k)
+        if (!v.isNullOrBlank()) return v.trim()
+    }
+    return null
+}
+
+internal fun visualActionSpecFor(toolName: String?, rawArgs: String?): Triple<VisualActionKind, String, String> {
+    val name = toolName.orEmpty()
+    val lower = name.lowercase()
+    val toolKind = toolKindFor(toolName)
+    val commandText = commandFromToolArgs(rawArgs)
+    if (isCommandTool(toolName) || (commandText != null && (toolKind == ToolVisualKind.OTHER || lower.startsWith("mcp__")))) {
+        return Triple(VisualActionKind.COMMAND, "执行命令", commandText.orEmpty())
+    }
+    when (toolKind) {
+        ToolVisualKind.FILE_WRITE -> {
+            val path = toolPathFromArgs(rawArgs).orEmpty()
+            val fileName = path.substringAfterLast('/')
+            return Triple(VisualActionKind.WRITE_FILE, if (fileName.isNotBlank()) "修改 $fileName" else "写入文件", path)
+        }
+        ToolVisualKind.SUBAGENT -> {
+            val desc = stringArgFromToolArgs(rawArgs, "description", "title", "prompt").orEmpty().take(80)
+            return Triple(VisualActionKind.SUBAGENT, "派发子代理", desc)
+        }
+        else -> Unit
+    }
+    if ("team" in lower) {
+        val summary = stringArgFromToolArgs(rawArgs, "title", "goal", "task", "description", "action").orEmpty().take(100)
+        return Triple(VisualActionKind.TEAM, "极速团队调度", summary)
+    }
+    if ("todo" in lower) {
+        val summary = stringArgFromToolArgs(rawArgs, "title", "text", "subject").orEmpty().take(100)
+        return Triple(VisualActionKind.PLAN_TODO, "更新待办", summary)
+    }
+    if (toolKind == ToolVisualKind.EXPLORE) {
+        val isSearch = "search" in lower || "grep" in lower || "find" in lower || "glob" in lower || name == "rs"
+        val q = stringArgFromToolArgs(rawArgs, "pattern", "query", "fragment", "keyword").orEmpty()
+        val path = toolPathFromArgs(rawArgs).orEmpty()
+        if (isSearch || q.isNotEmpty()) {
+            val title = if (q.isNotBlank()) "搜索 ${q.take(22)}" else "搜索代码与文件"
+            return Triple(VisualActionKind.SEARCH, title, path.ifBlank { q.take(120) })
+        }
+        val fileName = path.substringAfterLast('/')
+        val title = when {
+            "viewimage" in lower -> "查看图片"
+            fileName.isNotBlank() -> "读取 $fileName"
+            else -> "读取内容"
+        }
+        return Triple(VisualActionKind.READ_FILE, title, path)
+    }
+    val summary = stringArgFromToolArgs(rawArgs, "command", "path", "url", "description", "query", "text").orEmpty().take(120)
+    return Triple(VisualActionKind.OTHER, name.ifBlank { "工具调用" }, summary)
+}
+
+internal fun teamTaskStatusLabel(status: TeamTaskStatus): String = when (status) {
+    TeamTaskStatus.PENDING -> "排队中"
+    TeamTaskStatus.RUNNING -> "执行中"
+    TeamTaskStatus.AWAITING_REVIEW -> "待验收"
+    TeamTaskStatus.ACCEPTED -> "已验收"
+    TeamTaskStatus.FAILED -> "失败"
+    TeamTaskStatus.BLOCKED -> "受阻"
+    TeamTaskStatus.CANCELLED -> "已取消"
+}
+
+internal fun relatedTeamForCanvas(
+    teamRuns: List<TeamRun>,
+    currentSessionId: String?,
+    subAgents: List<SubAgentCardState>,
+    childRecentMessages: Map<String, List<AgentUIMessage>>
+): TeamRun? {
+    if (teamRuns.isEmpty()) return null
+    fun TeamRun.containsSession(sid: String?): Boolean {
+        if (sid == null) return false
+        if (rootSessionId == sid || coordinatorSessionId == sid || sid in dispatchedSessionIds || finalReviewSessionId == sid) return true
+        return tasks.any { sid == it.sessionId || sid == it.activeSessionId || sid == it.reviewSessionId }
+    }
+    if (currentSessionId != null) {
+        teamRuns.lastOrNull { it.rootSessionId == currentSessionId }?.let { return it }
+        teamRuns.lastOrNull { it.containsSession(currentSessionId) }?.let { return it }
+    }
+    val knownChildIds = HashSet<String>()
+    subAgents.forEach { knownChildIds += it.subSessionId }
+    knownChildIds += childRecentMessages.keys
+    teamRuns.lastOrNull { team ->
+        team.status == TeamStatus.RUNNING && (
+            (currentSessionId != null && team.rootSessionId == currentSessionId) ||
+                team.dispatchedSessionIds.any { it in knownChildIds } ||
+                team.tasks.any { (it.sessionId != null && it.sessionId in knownChildIds) || (it.activeSessionId != null && it.activeSessionId in knownChildIds) }
+        )
+    }?.let { return it }
+    return null
 }
 
 private fun looksLikeFailureExit(content: String): Boolean {

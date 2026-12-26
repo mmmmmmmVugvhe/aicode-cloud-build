@@ -44,7 +44,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -90,6 +92,17 @@ import com.aicode.feature.agent.presentation.middleEllipsis
 import compose.icons.FeatherIcons
 import compose.icons.feathericons.ArrowUp
 import compose.icons.feathericons.ChevronDown
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.vector.ImageVector
+import com.aicode.feature.agent.presentation.VisualActionItem
+import com.aicode.feature.agent.presentation.VisualActionKind
+import com.aicode.feature.agent.presentation.VisualActionStatus
+import com.aicode.feature.agent.presentation.VisualTeamLaneItem
+import com.aicode.feature.agent.presentation.VisualThoughtItem
+import compose.icons.feathericons.Check
+import compose.icons.feathericons.FileText
+import compose.icons.feathericons.GitBranch
+import compose.icons.feathericons.Search
 import compose.icons.feathericons.Cpu
 import compose.icons.feathericons.Maximize
 import compose.icons.feathericons.Terminal
@@ -623,9 +636,11 @@ internal fun InlineExecutionCard(
 
             if (model.stages.isEmpty()) {
                 Text(
-                    text = thinkingLabel,
+                    text = model.actions.lastOrNull()?.let { "${it.title}" } ?: thinkingLabel,
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
                 )
             } else {
                 Column {
@@ -672,6 +687,340 @@ internal fun InlineExecutionCard(
  * 全屏文件画布页：协作者泳道（主 + 分身）、逐作者成卡的代码与归属光标、底部真实终端流与排队输入栏。
  */
 @Composable
+internal fun CompletedTurnHeaderRow(
+    durationMs: Long?,
+    expanded: Boolean,
+    turnUsage: TurnUsage?,
+    onToggle: () -> Unit,
+    onOpenCanvas: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 2.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(modifier = Modifier.weight(1f)) {
+            TurnCollapseHeader(
+                running = false,
+                durationMs = durationMs,
+                expanded = expanded,
+                onToggle = onToggle,
+                turnUsage = turnUsage
+            )
+        }
+        Spacer(Modifier.width(Spacing.xs))
+        Row(
+            modifier = Modifier
+                .background(chatMutedSurfaceColor(), RoundedCornerShape(Radius.pill))
+                .border(ChatStyle.hairline, chatHairlineColor(), RoundedCornerShape(Radius.pill))
+                .clickable(onClick = onOpenCanvas)
+                .padding(horizontal = 10.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Icon(
+                imageVector = FeatherIcons.Maximize,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.size(11.dp)
+            )
+            Spacer(Modifier.width(4.dp))
+            Text(
+                text = stringResource(R.string.exec_viz_open_turn_canvas),
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Medium,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+        }
+    }
+}
+
+private fun actionIconFor(kind: VisualActionKind): ImageVector = when (kind) {
+    VisualActionKind.COMMAND -> FeatherIcons.Terminal
+    VisualActionKind.WRITE_FILE -> FeatherIcons.FileText
+    VisualActionKind.READ_FILE -> FeatherIcons.FileText
+    VisualActionKind.SEARCH -> FeatherIcons.Search
+    VisualActionKind.TEAM -> FeatherIcons.GitBranch
+    VisualActionKind.PLAN_TODO -> FeatherIcons.Check
+    VisualActionKind.SUBAGENT -> FeatherIcons.Cpu
+    VisualActionKind.OTHER -> FeatherIcons.Cpu
+}
+
+@Composable
+private fun actionStatusLabel(status: VisualActionStatus): String = when (status) {
+    VisualActionStatus.RUNNING -> stringResource(R.string.exec_viz_action_running)
+    VisualActionStatus.DONE -> stringResource(R.string.exec_viz_action_done)
+    VisualActionStatus.ERROR -> stringResource(R.string.exec_viz_status_error)
+    VisualActionStatus.STOPPED -> stringResource(R.string.exec_viz_action_stopped)
+}
+
+private fun formatActionDuration(ms: Long): String =
+    if (ms >= 1_000L) String.format(java.util.Locale.US, "%.1fs", ms / 1_000.0) else "${ms}ms"
+
+@Composable
+private fun CanvasFilterChip(label: String, selected: Boolean, onClick: () -> Unit) {
+    val shape = RoundedCornerShape(Radius.pill)
+    Box(
+        modifier = Modifier
+            .clip(shape)
+            .background(if (selected) Brand.Blue else chatMutedSurfaceColor())
+            .clickable(onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 6.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text = label,
+            fontSize = 12.sp,
+            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+            color = if (selected) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1
+        )
+    }
+}
+
+@Composable
+private fun TeamLaneCard(item: VisualTeamLaneItem, onOpenSession: (String) -> Unit) {
+    val laneColor = AgentCursorPalette.colorForLane(item.lane)
+    val sessionId = item.sessionId
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .then(if (sessionId != null) Modifier.clickable { onOpenSession(sessionId) } else Modifier),
+        shape = RoundedCornerShape(ChatStyle.cardCorner),
+        color = chatCardSurfaceColor(),
+        border = BorderStroke(ChatStyle.hairline, chatHairlineColor())
+    ) {
+        Column(modifier = Modifier.padding(Spacing.md)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(
+                    modifier = Modifier
+                        .size(8.dp)
+                        .background(if (item.running) Brand.Blue else laneColor, CircleShape)
+                )
+                Spacer(Modifier.width(6.dp))
+                Text(
+                    text = item.roleTag,
+                    fontSize = 10.5.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = laneColor,
+                    modifier = Modifier
+                        .background(laneColor.copy(alpha = 0.12f), RoundedCornerShape(4.dp))
+                        .padding(horizontal = 5.dp, vertical = 2.dp),
+                    maxLines = 1
+                )
+                Spacer(Modifier.width(Spacing.sm))
+                Text(
+                    text = item.title,
+                    style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+                Spacer(Modifier.width(Spacing.sm))
+                Text(
+                    text = item.statusLabel,
+                    fontSize = 10.5.sp,
+                    fontWeight = if (item.running) FontWeight.SemiBold else FontWeight.Normal,
+                    color = if (item.running) Brand.Blue else MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1
+                )
+            }
+            if (!item.latestAction.isNullOrBlank()) {
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    text = item.latestAction.orEmpty(),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ThoughtCard(item: VisualThoughtItem) {
+    var expanded by remember(item.id) { mutableStateOf(false) }
+    val laneColor = AgentCursorPalette.colorForLane(item.lane)
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(ChatStyle.cardCorner),
+        color = chatCardSurfaceColor(),
+        border = BorderStroke(ChatStyle.hairline, chatHairlineColor())
+    ) {
+        Column(modifier = Modifier.padding(Spacing.md)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(
+                    modifier = Modifier
+                        .width(3.dp)
+                        .height(14.dp)
+                        .background(laneColor, RoundedCornerShape(2.dp))
+                )
+                Spacer(Modifier.width(6.dp))
+                Text(
+                    text = item.ownerLabel,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = laneColor,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Spacer(Modifier.width(Spacing.sm))
+                if (item.isRunning) {
+                    Text(
+                        text = stringResource(R.string.exec_viz_thinking_now),
+                        fontSize = 10.5.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = Brand.Blue,
+                        modifier = Modifier
+                            .background(Brand.Blue.copy(alpha = 0.1f), RoundedCornerShape(Radius.pill))
+                            .padding(horizontal = 6.dp, vertical = 2.dp)
+                    )
+                }
+            }
+            Spacer(Modifier.height(6.dp))
+            SelectionContainer {
+                Text(
+                    text = item.text,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    lineHeight = 19.sp,
+                    maxLines = if (expanded) Int.MAX_VALUE else 5,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            if (item.text.length > 220) {
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    text = stringResource(if (expanded) R.string.exec_viz_collapse_text else R.string.exec_viz_expand_text),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.clickable { expanded = !expanded }
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ActionCard(item: VisualActionItem, onOpenSession: (String) -> Unit) {
+    var outputExpanded by remember(item.id) { mutableStateOf(false) }
+    val laneColor = AgentCursorPalette.colorForLane(item.lane)
+    val statusColor = when (item.status) {
+        VisualActionStatus.RUNNING -> Brand.Blue
+        VisualActionStatus.ERROR -> MaterialTheme.colorScheme.error
+        VisualActionStatus.STOPPED -> Color(0xFFB7791F)
+        VisualActionStatus.DONE -> MaterialTheme.colorScheme.onSurfaceVariant
+    }
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(ChatStyle.cardCorner),
+        color = chatCardSurfaceColor(),
+        border = BorderStroke(ChatStyle.hairline, chatHairlineColor())
+    ) {
+        Column(modifier = Modifier.padding(Spacing.md)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(
+                    imageVector = actionIconFor(item.kind),
+                    contentDescription = null,
+                    tint = laneColor,
+                    modifier = Modifier.size(14.dp)
+                )
+                Spacer(Modifier.width(6.dp))
+                Text(
+                    text = item.title,
+                    style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+                Spacer(Modifier.width(Spacing.sm))
+                Text(
+                    text = actionStatusLabel(item.status) + (item.durationMs?.takeIf { item.status != VisualActionStatus.RUNNING }?.let { " · ${formatActionDuration(it)}" } ?: ""),
+                    fontSize = 10.5.sp,
+                    color = statusColor,
+                    maxLines = 1
+                )
+            }
+            Spacer(Modifier.height(4.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = item.ownerLabel,
+                    fontSize = 10.5.sp,
+                    color = laneColor,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+                if (item.subSessionId != null) {
+                    Text(
+                        text = stringResource(R.string.exec_viz_view_subagent) + " ›",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.clickable { onOpenSession(item.subSessionId) }
+                    )
+                }
+            }
+            if (item.summary.isNotBlank()) {
+                Spacer(Modifier.height(6.dp))
+                Surface(
+                    color = chatMutedSurfaceColor(),
+                    shape = RoundedCornerShape(6.dp)
+                ) {
+                    SelectionContainer {
+                        Text(
+                            text = if (item.kind == VisualActionKind.COMMAND) ">_ ${item.summary}" else item.summary,
+                            fontFamily = FontFamily.Monospace,
+                            fontSize = 11.sp,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            lineHeight = 16.sp,
+                            maxLines = if (outputExpanded) 24 else 3,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp)
+                        )
+                    }
+                }
+            }
+            if (item.outputLines.isNotEmpty()) {
+                Spacer(Modifier.height(6.dp))
+                Surface(
+                    color = chatMutedSurfaceColor(),
+                    shape = RoundedCornerShape(6.dp)
+                ) {
+                    Column(modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp)) {
+                        val shown = if (outputExpanded) item.outputLines else item.outputLines.take(4)
+                        shown.forEach { line ->
+                            Text(
+                                text = line,
+                                fontFamily = FontFamily.Monospace,
+                                fontSize = 10.5.sp,
+                                lineHeight = 15.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = if (outputExpanded) 5 else 2,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                }
+                if (item.outputLines.size > 4 || item.outputLines.any { it.length > 80 }) {
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        text = if (outputExpanded) stringResource(R.string.exec_viz_collapse_text)
+                        else stringResource(R.string.exec_viz_view_result, item.outputLines.size),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.clickable { outputExpanded = !outputExpanded }
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
 internal fun ExecutionCanvasDialog(
     model: ExecutionVisualModel,
     thinkingLabel: String,
@@ -684,6 +1033,7 @@ internal fun ExecutionCanvasDialog(
     onOpenSession: (String) -> Unit
 ) {
     val canSend = inputDraft.isNotBlank()
+    var selectedFilter by remember { mutableIntStateOf(0) }
     val mainAgentLabel = stringResource(R.string.exec_viz_main_agent)
     Dialog(
         onDismissRequest = onClose,
@@ -721,9 +1071,11 @@ internal fun ExecutionCanvasDialog(
                         )
                         Text(
                             text = stringResource(
-                                R.string.exec_viz_canvas_subtitle,
+                                R.string.exec_viz_canvas_subtitle_full,
                                 model.files.size,
-                                model.subAgents.count { it.status == SubAgentCardStatus.RUNNING }
+                                model.thoughts.size,
+                                model.actions.size,
+                                model.subAgents.size + model.teamLanes.size
                             ),
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -740,6 +1092,35 @@ internal fun ExecutionCanvasDialog(
                         .background(chatHairlineColor())
                 )
 
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState())
+                        .padding(horizontal = Spacing.lg, vertical = Spacing.sm),
+                    horizontalArrangement = Arrangement.spacedBy(Spacing.sm)
+                ) {
+                    CanvasFilterChip(
+                        label = stringResource(R.string.exec_viz_filter_all),
+                        selected = selectedFilter == 0,
+                        onClick = { selectedFilter = 0 }
+                    )
+                    CanvasFilterChip(
+                        label = stringResource(R.string.exec_viz_filter_process),
+                        selected = selectedFilter == 1,
+                        onClick = { selectedFilter = 1 }
+                    )
+                    CanvasFilterChip(
+                        label = stringResource(R.string.exec_viz_filter_code),
+                        selected = selectedFilter == 2,
+                        onClick = { selectedFilter = 2 }
+                    )
+                    CanvasFilterChip(
+                        label = stringResource(R.string.exec_viz_filter_lanes),
+                        selected = selectedFilter == 3,
+                        onClick = { selectedFilter = 3 }
+                    )
+                }
+
                 LazyColumn(
                     modifier = Modifier
                         .weight(1f)
@@ -747,7 +1128,64 @@ internal fun ExecutionCanvasDialog(
                     contentPadding = PaddingValues(horizontal = Spacing.lg, vertical = Spacing.md),
                     verticalArrangement = Arrangement.spacedBy(Spacing.md)
                 ) {
-                    if (model.stages.isNotEmpty()) {
+                    if (selectedFilter == 0 || selectedFilter == 3) {
+                        if (model.teamLanes.isNotEmpty()) {
+                            item(key = "team_lanes_header") {
+                                Text(
+                                    text = stringResource(R.string.exec_viz_team_section),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            items(items = model.teamLanes, key = { "team:" + it.key }) { lane ->
+                                TeamLaneCard(item = lane, onOpenSession = onOpenSession)
+                            }
+                        }
+                        if (model.subAgents.isNotEmpty()) {
+                            if (model.teamLanes.isEmpty()) {
+                                item(key = "subagents_header") {
+                                    Text(
+                                        text = stringResource(R.string.exec_viz_team_section),
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+                            item(key = "subagents_strip") {
+                                SubAgentStrip(items = model.subAgents, compact = false, onOpenSession = onOpenSession)
+                            }
+                        }
+                        if (model.teamLanes.isEmpty() && model.subAgents.isEmpty() && selectedFilter == 3) {
+                            item(key = "solo_agent_card") {
+                                Surface(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    shape = RoundedCornerShape(ChatStyle.cardCorner),
+                                    color = chatCardSurfaceColor(),
+                                    border = BorderStroke(ChatStyle.hairline, chatHairlineColor())
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(Spacing.md),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Icon(
+                                            imageVector = FeatherIcons.Cpu,
+                                            contentDescription = null,
+                                            tint = Brand.Blue,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                        Spacer(Modifier.width(Spacing.sm))
+                                        Text(
+                                            text = mainAgentLabel + " · " + if (model.running) thinkingLabel else stringResource(R.string.exec_viz_action_done),
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurface
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    if ((selectedFilter == 0 || selectedFilter == 2) && model.stages.isNotEmpty()) {
                         item(key = "stages_card") {
                             Surface(
                                 modifier = Modifier.fillMaxWidth(),
@@ -769,125 +1207,157 @@ internal fun ExecutionCanvasDialog(
                         }
                     }
 
-                    if (model.subAgents.isNotEmpty()) {
-                        item(key = "subagents_header") {
-                            Text(
-                                text = stringResource(R.string.exec_viz_team_section),
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.padding(bottom = Spacing.xs)
-                            )
-                        }
-                        item(key = "subagents_strip") {
-                            SubAgentStrip(items = model.subAgents, compact = false, onOpenSession = onOpenSession)
-                        }
-                    }
-
-                    if (model.files.isEmpty()) {
-                        item(key = "empty_state") {
-                            Surface(
-                                modifier = Modifier.fillMaxWidth(),
-                                shape = RoundedCornerShape(ChatStyle.cardCorner),
-                                color = chatCardSurfaceColor(),
-                                border = BorderStroke(ChatStyle.hairline, chatHairlineColor())
-                            ) {
-                                Column(modifier = Modifier.padding(Spacing.lg)) {
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
-                                        Icon(
-                                            imageVector = FeatherIcons.Cpu,
-                                            contentDescription = null,
-                                            tint = Brand.Blue,
-                                            modifier = Modifier.size(16.dp)
+                    if (selectedFilter == 0 || selectedFilter == 2) {
+                        if (model.files.isNotEmpty()) {
+                            item(key = "files_header") {
+                                Text(
+                                    text = stringResource(R.string.exec_viz_files_section),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            items(items = model.files, key = { it.key }) { file ->
+                                Surface(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    shape = RoundedCornerShape(ChatStyle.cardCorner),
+                                    color = chatCardSurfaceColor(),
+                                    border = BorderStroke(ChatStyle.hairline, chatHairlineColor())
+                                ) {
+                                    Column(modifier = Modifier.padding(Spacing.md)) {
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                            Icon(
+                                                imageVector = fileTypeIconFor(file.name),
+                                                contentDescription = null,
+                                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                modifier = Modifier.size(15.dp)
+                                            )
+                                            Spacer(Modifier.width(Spacing.sm))
+                                            Text(
+                                                text = middleEllipsis(file.name, 38),
+                                                style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
+                                                color = MaterialTheme.colorScheme.onSurface,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                                modifier = Modifier.weight(1f)
+                                            )
+                                            Spacer(Modifier.width(Spacing.sm))
+                                            Text(
+                                                text = when (file.status) {
+                                                    VisualFileStatus.WRITING -> stringResource(R.string.exec_viz_status_writing)
+                                                    VisualFileStatus.WRITTEN -> stringResource(R.string.exec_viz_status_written)
+                                                    VisualFileStatus.ERROR -> stringResource(R.string.exec_viz_status_error)
+                                                },
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                maxLines = 1
+                                            )
+                                        }
+                                        Spacer(Modifier.height(3.dp))
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                            Text(
+                                                text = file.dirPath.ifBlank { file.path },
+                                                style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace),
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                                modifier = Modifier.weight(1f)
+                                            )
+                                            Spacer(Modifier.width(Spacing.sm))
+                                            if (file.statsKnown) DiffStat(added = file.added, removed = file.removed)
+                                        }
+                                        Spacer(Modifier.height(Spacing.sm))
+                                        VisualCodeBlockWithCursor(
+                                            lines = file.lines.take(if (selectedFilter == 2) 30 else 14),
+                                            status = file.status,
+                                            lane = file.lane,
+                                            ownerLabel = file.ownerLabel ?: mainAgentLabel
                                         )
-                                        Spacer(Modifier.width(Spacing.sm))
-                                        Text(
-                                            text = thinkingLabel,
-                                            style = MaterialTheme.typography.bodySmall,
-                                            fontWeight = FontWeight.Medium,
-                                            color = MaterialTheme.colorScheme.onSurface
-                                        )
+                                        if (file.subSessionId != null) {
+                                            Spacer(Modifier.height(Spacing.xs))
+                                            Text(
+                                                text = stringResource(R.string.exec_viz_view_subagent) + " ›",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.primary,
+                                                modifier = Modifier.clickable { onOpenSession(file.subSessionId) }
+                                            )
+                                        }
                                     }
-                                    Spacer(Modifier.height(Spacing.sm))
+                                }
+                            }
+                        } else if (selectedFilter == 2) {
+                            item(key = "code_empty_state") {
+                                Surface(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    shape = RoundedCornerShape(ChatStyle.cardCorner),
+                                    color = chatCardSurfaceColor(),
+                                    border = BorderStroke(ChatStyle.hairline, chatHairlineColor())
+                                ) {
                                     Text(
                                         text = stringResource(R.string.exec_viz_empty_state),
                                         style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.padding(Spacing.lg)
                                     )
                                 }
                             }
                         }
-                    } else {
-                        item(key = "files_header") {
-                            Text(
-                                text = stringResource(R.string.exec_viz_files_section),
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
+                    }
+
+                    if (selectedFilter == 0 || selectedFilter == 1) {
+                        if (model.thoughts.isNotEmpty()) {
+                            item(key = "thoughts_header") {
+                                Text(
+                                    text = stringResource(R.string.exec_viz_thoughts_section) + " (${model.thoughts.size})",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            items(
+                                items = model.thoughts.takeLast(if (selectedFilter == 1) 100 else 30),
+                                key = { "thought:" + it.id }
+                            ) { thought ->
+                                ThoughtCard(item = thought)
+                            }
                         }
-                        items(items = model.files, key = { it.key }) { file ->
-                            Surface(
-                                modifier = Modifier.fillMaxWidth(),
-                                shape = RoundedCornerShape(ChatStyle.cardCorner),
-                                color = chatCardSurfaceColor(),
-                                border = BorderStroke(ChatStyle.hairline, chatHairlineColor())
-                            ) {
-                                Column(modifier = Modifier.padding(Spacing.md)) {
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
-                                        Icon(
-                                            imageVector = fileTypeIconFor(file.name),
-                                            contentDescription = null,
-                                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            modifier = Modifier.size(15.dp)
-                                        )
-                                        Spacer(Modifier.width(Spacing.sm))
-                                        Text(
-                                            text = middleEllipsis(file.name, 38),
-                                            style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
-                                            color = MaterialTheme.colorScheme.onSurface,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                            modifier = Modifier.weight(1f)
-                                        )
-                                        Spacer(Modifier.width(Spacing.sm))
-                                        Text(
-                                            text = when (file.status) {
-                                                VisualFileStatus.WRITING -> stringResource(R.string.exec_viz_status_writing)
-                                                VisualFileStatus.WRITTEN -> stringResource(R.string.exec_viz_status_written)
-                                                VisualFileStatus.ERROR -> stringResource(R.string.exec_viz_status_error)
-                                            },
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            maxLines = 1
-                                        )
-                                    }
-                                    Spacer(Modifier.height(3.dp))
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
-                                        Text(
-                                            text = file.dirPath.ifBlank { file.path },
-                                            style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace),
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                            modifier = Modifier.weight(1f)
-                                        )
-                                        Spacer(Modifier.width(Spacing.sm))
-                                        if (file.statsKnown) DiffStat(added = file.added, removed = file.removed)
-                                    }
-                                    Spacer(Modifier.height(Spacing.sm))
-                                    VisualCodeBlockWithCursor(
-                                        lines = file.lines.take(14),
-                                        status = file.status,
-                                        lane = file.lane,
-                                        ownerLabel = file.ownerLabel ?: mainAgentLabel
-                                    )
-                                    if (file.subSessionId != null) {
-                                        Spacer(Modifier.height(Spacing.xs))
-                                        Text(
-                                            text = stringResource(R.string.exec_viz_view_subagent) + " ›",
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = MaterialTheme.colorScheme.primary,
-                                            modifier = Modifier.clickable { onOpenSession(file.subSessionId) }
-                                        )
+                        if (model.actions.isNotEmpty()) {
+                            item(key = "actions_header") {
+                                Text(
+                                    text = stringResource(R.string.exec_viz_actions_section) + " (${model.actions.size})",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            items(
+                                items = model.actions.takeLast(if (selectedFilter == 1) 200 else 60),
+                                key = { "action:" + it.id }
+                            ) { action ->
+                                ActionCard(item = action, onOpenSession = onOpenSession)
+                            }
+                        }
+                        if (model.thoughts.isEmpty() && model.actions.isEmpty()) {
+                            item(key = "process_empty_state") {
+                                Surface(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    shape = RoundedCornerShape(ChatStyle.cardCorner),
+                                    color = chatCardSurfaceColor(),
+                                    border = BorderStroke(ChatStyle.hairline, chatHairlineColor())
+                                ) {
+                                    Column(modifier = Modifier.padding(Spacing.lg)) {
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                            Icon(
+                                                imageVector = FeatherIcons.Cpu,
+                                                contentDescription = null,
+                                                tint = Brand.Blue,
+                                                modifier = Modifier.size(16.dp)
+                                            )
+                                            Spacer(Modifier.width(Spacing.sm))
+                                            Text(
+                                                text = if (model.running) thinkingLabel else stringResource(R.string.exec_viz_no_process),
+                                                style = MaterialTheme.typography.bodySmall,
+                                                fontWeight = FontWeight.Medium,
+                                                color = MaterialTheme.colorScheme.onSurface
+                                            )
+                                        }
                                     }
                                 }
                             }

@@ -342,4 +342,197 @@ class ExecutionVisualModelsTest {
         assertEquals(emptyList<String>(), model.terminalLines)
         assertTrue(model.terminalRunning)
     }
+
+    @Test
+    fun thoughtsAreCollectedPerLaneAndMarkedRunningOnlyForActiveLane() {
+        val mainMsgs = listOf(
+            AgentUIMessage(id = "a1", role = MessageRole.ASSISTANT, content = "中间说明", reasoning = "先分析结构", timestamp = 1_000L),
+            AgentUIMessage(id = "a2", role = MessageRole.ASSISTANT, content = "第二步", reasoning = "再检查细节", timestamp = 2_000L)
+        )
+        val childMsgs = mapOf(
+            "child_1" to listOf(
+                AgentUIMessage(id = "ca1", role = MessageRole.ASSISTANT, content = "子任务思考", reasoning = "子代理思考内容", timestamp = 1_500L)
+            )
+        )
+        val model = buildExecutionVisualModel(
+            turnKey = "turn:th",
+            turnMessages = mainMsgs,
+            running = true,
+            runningTools = emptyList(),
+            subAgents = listOf(subAgent("child_1", "Explore")),
+            childRecentMessages = childMsgs,
+            runningSessionIds = setOf("child_1")
+        )
+        assertEquals(3, model.thoughts.size)
+        assertEquals("先分析结构", model.thoughts[0].text)
+        assertFalse(model.thoughts[0].isRunning)
+        val mainLast = model.thoughts.first { it.text == "再检查细节" }
+        assertTrue("主会话在跑，其最后一条思考应标为思考中", mainLast.isRunning)
+        val childLast = model.thoughts.first { it.text == "子代理思考内容" }
+        assertTrue("子会话在 runningSessionIds 中，其思考也应独立标记为思考中", childLast.isRunning)
+        assertEquals("Explore", childLast.ownerLabel)
+    }
+
+    @Test
+    fun allToolKindsBecomeActionsAndPendingPlaceholderNeverLeaks() {
+        val msgs = listOf(
+            toolMsg("t1", "readFile", """{"path":"src/Foo.kt"}""", "line1\nline2", timestamp = 1_000L),
+            toolMsg("t2", "search", """{"pattern":"TerminalPreviewBlock"}""", "found at 496", timestamp = 2_000L),
+            toolMsg("t3", "Bash", """{"command":"ls -la"}""", "[running] Bash 执行中…", timestamp = 3_000L),
+            toolMsg("t4", "editFile", """{"path":"src/Bar.kt","old_string":"a","new_string":"b"}""", "{\"status\":\"success\",\"message\":\"ok\"}", timestamp = 4_000L),
+            toolMsg("t5", "task", """{"description":"审查模块"}""", "done", timestamp = 5_000L),
+            toolMsg("t6", "mcp__adbz__adb_shell", """{"command":"getprop ro.build.version.release"}""", "15", timestamp = 6_000L)
+        )
+        val model = buildExecutionVisualModel(
+            turnKey = "turn:act",
+            turnMessages = msgs,
+            running = true,
+            runningTools = emptyList(),
+            subAgents = emptyList()
+        )
+        assertEquals(6, model.actions.size)
+        assertEquals(VisualActionKind.READ_FILE, model.actions[0].kind)
+        assertEquals("读取 Foo.kt", model.actions[0].title)
+        assertEquals(VisualActionKind.SEARCH, model.actions[1].kind)
+        assertTrue(model.actions[1].title.contains("TerminalPreviewBlock"))
+        val pendingCmd = model.actions[2]
+        assertEquals(VisualActionKind.COMMAND, pendingCmd.kind)
+        assertEquals("ls -la", pendingCmd.summary)
+        assertEquals(VisualActionStatus.RUNNING, pendingCmd.status)
+        assertEquals("运行轮中 pending 占位文本绝不能作为输出", emptyList<String>(), pendingCmd.outputLines)
+        assertTrue(model.actions[3].title.contains("Bar.kt"))
+        assertEquals(VisualActionKind.SUBAGENT, model.actions[4].kind)
+        assertEquals(VisualActionKind.COMMAND, model.actions[5].kind)
+        assertEquals("getprop ro.build.version.release", model.actions[5].summary)
+    }
+
+    @Test
+    fun liveRunningToolsWithoutPersistedRowsAppearOnceAndDeduplicate() {
+        val rt = RunningToolOutput("live_t1", "", "Bash", """{"command":"./gradlew test"}""")
+        val first = buildExecutionVisualModel(
+            turnKey = "turn:live",
+            turnMessages = emptyList(),
+            running = true,
+            runningTools = listOf(rt),
+            subAgents = emptyList()
+        )
+        assertEquals(1, first.actions.size)
+        assertEquals(VisualActionStatus.RUNNING, first.actions[0].status)
+        assertEquals("./gradlew test", first.actions[0].summary)
+        assertTrue(first.actions[0].outputLines.isEmpty())
+
+        val persisted = listOf(toolMsg("live_t1", "Bash", """{"command":"./gradlew test"}""", "OK", timestamp = 20_000L))
+        val second = buildExecutionVisualModel(
+            turnKey = "turn:live",
+            turnMessages = persisted,
+            running = true,
+            runningTools = listOf(rt),
+            subAgents = emptyList()
+        )
+        assertEquals("已落库的同一工具不能在 actions 里重复出现", 1, second.actions.size)
+        assertEquals(VisualActionStatus.DONE, second.actions[0].status)
+    }
+
+    @Test
+    fun teamRunMapsCoordinatorAndWorkersIntoLanesAndFiltersUnrelatedTeams() {
+        val team = com.aicode.feature.agent.domain.team.TeamRun(
+            id = "team_1",
+            rootSessionId = "sA",
+            coordinatorSessionId = "sB",
+            goal = "修复画布执行可视化",
+            status = com.aicode.feature.agent.domain.team.TeamStatus.RUNNING,
+            createdAt = 50_000L,
+            updatedAt = 50_000L,
+            tasks = listOf(
+                com.aicode.feature.agent.domain.team.TeamTask(
+                    id = "task1", title = "改模型层", prompt = "", readOnly = false,
+                    status = com.aicode.feature.agent.domain.team.TeamTaskStatus.RUNNING, sessionId = "sC1"
+                ),
+                com.aicode.feature.agent.domain.team.TeamTask(
+                    id = "task2", title = "调研界面", prompt = "", readOnly = true,
+                    status = com.aicode.feature.agent.domain.team.TeamTaskStatus.ACCEPTED, sessionId = "sC2"
+                )
+            )
+        )
+        val unrelated = team.copy(id = "team_2", rootSessionId = "otherA", coordinatorSessionId = "otherB")
+        val childMsgs = mapOf(
+            "sB" to listOf(
+                AgentUIMessage(id = "b1", role = MessageRole.ASSISTANT, content = "分派", reasoning = "B协调思考：先拆任务", timestamp = 51_000L)
+            ),
+            "sC1" to listOf(
+                toolMsg("c1_edit", "editFile", """{"path":"src/CWorker.kt","old_string":"x","new_string":"y"}""", "{\"status\":\"success\"}", timestamp = 52_000L)
+            ),
+            "otherB" to listOf(
+                AgentUIMessage(id = "ob1", role = MessageRole.ASSISTANT, content = "别的团队", reasoning = "别的团队思考不应混入", timestamp = 53_000L)
+            )
+        )
+        val model = buildExecutionVisualModel(
+            turnKey = "turn:team",
+            turnMessages = emptyList(),
+            running = false,
+            runningTools = emptyList(),
+            subAgents = emptyList(),
+            childRecentMessages = childMsgs,
+            teamRuns = listOf(team, unrelated),
+            currentSessionId = "sA",
+            runningSessionIds = setOf("sB", "sC1")
+        )
+        assertEquals(4, model.teamLanes.size)
+        assertEquals("A·主会话", model.teamLanes[0].roleTag)
+        assertEquals("B·协调", model.teamLanes[1].roleTag)
+        assertEquals("C·执行", model.teamLanes[2].roleTag)
+        assertEquals("C·调研", model.teamLanes[3].roleTag)
+        val laneC1 = model.teamLanes.first { it.title == "改模型层" }
+        val laneC2 = model.teamLanes.first { it.title == "调研界面" }
+        assertTrue("C1 会话在跑，即使主会话不 busy 也应显示运行中", laneC1.running)
+        assertTrue(model.teamLanes[1].running)
+        assertFalse("C2 已验收且无运行状态，不应误报运行中", laneC2.running)
+
+        val cFile = model.files.firstOrNull { it.name == "CWorker.kt" }
+        assertNotNull("C 执行会话修改的文件应进入画布文件卡", cFile)
+        assertEquals("sC1", cFile!!.subSessionId)
+        assertEquals(laneC1.lane, cFile.lane)
+        assertTrue("B 的思考应进入思考流", model.thoughts.any { it.text == "B协调思考：先拆任务" })
+        assertFalse("不属于当前会话的其它团队思考不能串进来", model.thoughts.any { it.text.contains("别的团队") })
+    }
+
+    @Test
+    fun terminalHistoryCollectsMultipleCommandsWithoutPlaceholders() {
+        val msgs = listOf(
+            toolMsg("c1", "Bash", """{"command":"echo one"}""", "{\"status\":\"success\",\"data\":{\"output\":\"one\"},\"exit_code\":0}", timestamp = 1_000L),
+            toolMsg("c2", "Bash", """{"command":"echo two"}""", "[running] Bash 执行中…", timestamp = 2_000L)
+        )
+        val model = buildExecutionVisualModel(
+            turnKey = "turn:term",
+            turnMessages = msgs,
+            running = true,
+            runningTools = emptyList(),
+            subAgents = emptyList()
+        )
+        assertEquals(2, model.terminals.size)
+        assertEquals("echo one", model.terminals[0].command)
+        assertEquals(listOf("one"), model.terminals[0].outputLines)
+        assertEquals("echo two", model.terminals[1].command)
+        assertEquals(emptyList<String>(), model.terminals[1].outputLines)
+        assertEquals("最新命令预览同步取最后一条", "echo two", model.terminalCommand)
+    }
+
+    @Test
+    fun historicalTurnProducesCompletedThoughtsAndDurations() {
+        val msgs = listOf(
+            AgentUIMessage(id = "h1", role = MessageRole.ASSISTANT, content = "结论", reasoning = "历史思考", timestamp = 1_000L),
+            toolMsg("h2", "Bash", """{"command":"true"}""", "{\"status\":\"success\",\"data\":{\"output\":\"ok\"}}", timestamp = 2_000L).copy(durationMillis = 120)
+        )
+        val model = buildExecutionVisualModel(
+            turnKey = "turn:hist",
+            turnMessages = msgs,
+            running = false,
+            runningTools = emptyList(),
+            subAgents = emptyList()
+        )
+        assertTrue(model.thoughts.isNotEmpty())
+        assertFalse(model.thoughts.all { it.isRunning })
+        assertEquals(VisualActionStatus.DONE, model.actions.first().status)
+        assertEquals(120L, model.actions.first().durationMs)
+    }
 }

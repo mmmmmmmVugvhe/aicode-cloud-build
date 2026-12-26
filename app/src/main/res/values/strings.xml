@@ -2608,4 +2608,21 @@
     <string name="exec_viz_input_hint">补充指令，运行中会排队…</string>
     <string name="exec_viz_team_section">协作者泳道</string>
     <string name="exec_viz_files_section">实时文件画布</string>
+    <string name="exec_viz_canvas_subtitle_full">%1$d 个文件 · %2$d 个思考 · %3$d 次执行 · %4$d 个协作者</string>
+    <string name="exec_viz_filter_all">全部</string>
+    <string name="exec_viz_filter_process">思考与执行</string>
+    <string name="exec_viz_filter_code">代码</string>
+    <string name="exec_viz_filter_lanes">协作者</string>
+    <string name="exec_viz_thoughts_section">思考过程</string>
+    <string name="exec_viz_actions_section">全部执行记录</string>
+    <string name="exec_viz_expand_text">展开全文</string>
+    <string name="exec_viz_collapse_text">收起</string>
+    <string name="exec_viz_view_result">查看输出（%1$d 行）</string>
+    <string name="exec_viz_action_running">执行中</string>
+    <string name="exec_viz_action_done">已完成</string>
+    <string name="exec_viz_action_stopped">已停止</string>
+    <string name="exec_viz_thinking_now">正在思考</string>
+    <string name="exec_viz_open_turn_canvas">画布</string>
+    <string name="exec_viz_chat_clean_hint">思考与执行已收入画布</string>
+    <string name="exec_viz_no_process">这一轮暂无思考或工具执行记录</string>
 </resources>
