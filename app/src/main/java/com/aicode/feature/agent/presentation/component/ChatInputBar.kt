@@ -1361,11 +1361,11 @@ private fun ErrorBubble(
             }
             Spacer(Modifier.height(Spacing.sm))
             Row(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
-                Button(
-                    onClick = { onRetry?.invoke() },
-                    enabled = onRetry != null
-                ) {
-                    Text("重试")
+                // 重试未接线时不渲染按钮，避免留一个永远点不动的假控件。
+                if (onRetry != null) {
+                    Button(onClick = { onRetry?.invoke() }) {
+                        Text("重试")
+                    }
                 }
                 OutlinedButton(
                     onClick = { onOpenModelPicker?.invoke() },

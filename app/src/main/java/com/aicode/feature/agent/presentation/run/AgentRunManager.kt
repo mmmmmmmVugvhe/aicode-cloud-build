@@ -678,11 +678,11 @@ class AgentRunManager @Inject constructor(
         isAutoTrigger: Boolean = false,
         persistUserMessage: Boolean = true,
         targetSessionId: String? = null
-    ) {
-        val sid = targetSessionId ?: return
+    ): Boolean {
+        val sid = targetSessionId ?: return false
         if (teamRuntime?.canWake(sid) == false) {
             _teamControlError.value = "This team is paused or terminal; resume it explicitly from the team panel"
-            return
+            return false
         }
         val isCurrentRunning = sessionJobs[sid]?.isActive == true || sid in _runningCommandSessions.value
         if (isCurrentRunning) {
@@ -716,6 +716,7 @@ class AgentRunManager @Inject constructor(
                 persistUserMessage = persistUserMessage
             )
         }
+        return true
     }
 
     fun removeQueuedRequest(sessionId: String, id: String) {

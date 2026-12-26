@@ -434,7 +434,7 @@ internal fun buildChatItems(
                     key = headKey,
                     endMessageId = null,
                     running = running,
-                    expanded = turnOverrides[headKey] ?: running,
+                    expanded = turnOverrides[headKey] ?: (running || leading.any { it.isCompactionFailure }),
                 ),
                 turnProcess = process,
             )
@@ -451,7 +451,9 @@ internal fun buildChatItems(
         val resultId = if (running) null else turn.messages.lastOrNull { it.isResultCandidate() }?.id
         // 过程与常显项分开构建，展开时由主列表逐项组合。
         val process = buildTurnProcessItems(turn.messages, resultId, groupOverrides)
-        val expanded = turnOverrides[stableTurnKey] ?: running
+        // 压缩失败卡带「重试压缩」「换个模型」两个动作，折进折叠体等于没给入口：默认展开。
+        val hasCompactionFailure = turn.messages.any { it.isCompactionFailure }
+        val expanded = turnOverrides[stableTurnKey] ?: (running || hasCompactionFailure)
         if (process.isNotEmpty() || running) {
             items += ChatRenderItem(
                 message = turn.userMessage,
@@ -1440,7 +1442,7 @@ fun AIChatPanel(
             val images = if (modelSupportsVision) attachments.toAgentImages() else emptyList()
             // 统一走队列：AI 忙时入队（等本轮结束后自动发送下一条），空闲时直接发送。
             // 斜杠命令在 ViewModel 内（agent workflow 之前）分流执行，无需在此区分。
-            viewModel.enqueueAgentRequest(
+            val accepted = viewModel.enqueueAgentRequest(
                 request = text,
                 modelRequest = modelRequest,
                 currentFile = currentFile,
@@ -1449,11 +1451,14 @@ fun AIChatPanel(
                 inputImages = images,
                 inputAttachments = attachments.toAgentAttachments()
             )
-            viewModel.clearInputDraft()
-            followBottom = true
-            scope.launch {
-                kotlinx.coroutines.delay(0)
-                snapToBottom()
+            // 会话未建立或团队暂停时入队会被拒：草稿与附件必须留在输入框，否则不可恢复地丢失。
+            if (accepted) {
+                viewModel.clearInputDraft()
+                followBottom = true
+                scope.launch {
+                    kotlinx.coroutines.delay(0)
+                    snapToBottom()
+                }
             }
         }
     }

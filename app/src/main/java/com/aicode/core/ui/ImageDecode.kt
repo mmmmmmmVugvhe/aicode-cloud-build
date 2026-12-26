@@ -19,8 +19,8 @@ import com.aicode.core.util.FileLogger
  */
 private const val TAG = "ImageDecode"
 
-/** 缩略图档位：聊天附件预览卡只有 76dp，采样到 180 已有余量。 */
-const val THUMBNAIL_MAX_EDGE = 180
+/** 缩略图档位：最大显示边是发图画廊格子 128dp，3x 屏下 384px 正好 1:1，放大就会糊。 */
+const val THUMBNAIL_MAX_EDGE = 384
 
 /** Markdown 正文内嵌图片档位：显示高度上限 320dp。 */
 const val MARKDOWN_MAX_EDGE = 1024
@@ -123,7 +123,7 @@ data class ImageDecodeSpec(val maxEdge: Int, val maxPixels: Long)
 /**
  * 缩略图内存缓存：聊天列表里带图消息滑出视口就会被回收，滑回来时每次都要重新读盘解码原图。
  * 按路径索引：附件落盘时已保证文件名唯一，不会被原地替换；也因此 [peek] 在组合阶段调用时不做任何文件 IO。
- * 缩略图最大边 180px，单张约 130KB，条数上限即内存上限。
+ * 缩略图最大边 384px，正方形图单张约 590KB（手机截图按长边采样后约 290KB），条数上限即内存上限。
  */
 object ThumbnailCache {
     private const val MAX_ENTRIES = 96

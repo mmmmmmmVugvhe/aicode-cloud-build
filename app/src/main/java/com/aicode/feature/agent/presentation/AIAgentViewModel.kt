@@ -1738,13 +1738,13 @@ class AIAgentViewModel @Inject constructor(
         isAutoTrigger: Boolean = false,
         persistUserMessage: Boolean = true,
         targetSessionId: String? = null
-    ) {
+    ): Boolean {
         val ext = _activeExternalSession.value
         if (ext != null && (targetSessionId == null || targetSessionId == ext.id)) {
             sendExternalTurn(ext, request, modelRequest, projectRoot)
-            return
+            return true
         }
-        agentRunManager.enqueueAgentRequest(
+        return agentRunManager.enqueueAgentRequest(
             request = request,
             modelRequest = modelRequest,
             currentFile = currentFile,

@@ -288,13 +288,15 @@ private fun loadContainerThumbnail(path: String, fileAccess: FileAccessProvider?
 internal fun ThumbnailContent(
     load: ThumbnailLoad,
     contentDescription: String?,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    alignment: Alignment = Alignment.Center
 ) {
     when (load) {
         is ThumbnailLoad.Ready -> ComposeImage(
             bitmap = load.bitmap,
             contentDescription = contentDescription,
             contentScale = ContentScale.Crop,
+            alignment = alignment,
             modifier = modifier
         )
         ThumbnailLoad.Loading -> Box(

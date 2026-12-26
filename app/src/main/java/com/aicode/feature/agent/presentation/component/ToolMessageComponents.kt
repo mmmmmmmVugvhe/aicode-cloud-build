@@ -39,7 +39,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Construction
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -135,8 +134,7 @@ private val ViewImageThumbSize = 64.dp
 private val ViewImageItemWidth = 104.dp
 
 /** 画廊格尺寸与列数：2×2 网格。 */
-private val GalleryCellWidth = 128.dp
-private val GalleryCellHeight = 128.dp
+private val GalleryCellHeight = 180.dp
 private const val GALLERY_COLUMNS = 2
 
 internal const val DIFF_COLLAPSE_THRESHOLD = 20
@@ -1329,8 +1327,8 @@ private fun ViewImageStripItem(path: String, running: Boolean) {
 }
 
 /**
- * sendFile / generateImage 的图片卡片：运行中按参数先出骨架格，完成后换成 2×2 网格画廊；
- * 「全屏」「保存」放在标题行右侧，不占正文宽度。
+ * sendFile / generateImage 的图片：直接铺在聊天流里，没有卡片边框和标题行；
+ * 运行中按参数先出骨架格，完成后换成图片格；「全屏」「保存」贴着图片底部。
  */
 @Composable
 private fun ImageGalleryCard(
@@ -1342,23 +1340,35 @@ private fun ImageGalleryCard(
     val context = LocalContext.current
     val fileAccess = rememberChatFileAccess()
     val scope = rememberCoroutineScope()
-    Surface(
-        shape = RoundedCornerShape(Radius.xl),
-        color = MaterialTheme.colorScheme.surface,
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(top = Spacing.xs)
-    ) {
-        Column(modifier = Modifier.padding(Spacing.md)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    text = if (running) "正在发送 ${pending.size} 张图片" else "${images.size} 张图片已发送",
-                    color = MaterialTheme.colorScheme.onSurface,
-                    style = MaterialTheme.typography.labelLarge,
-                    fontWeight = FontWeight.Medium,
-                    modifier = Modifier.weight(1f)
-                )
-                if (!running && images.isNotEmpty()) {
+    Column(modifier = Modifier.fillMaxWidth().padding(top = Spacing.xs)) {
+        if (running) {
+            pending.chunked(GALLERY_COLUMNS).forEach { rowItems ->
+                Row(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+                    rowItems.forEach { item ->
+                        PendingGalleryCell(
+                            item = item,
+                            modifier = Modifier.weight(1f),
+                            onClick = { item.path?.let { viewer.show(markdownViewerRequest(it)) } }
+                        )
+                    }
+                }
+                Spacer(Modifier.height(Spacing.sm))
+            }
+        } else {
+            images.chunked(GALLERY_COLUMNS).forEach { rowItems ->
+                Row(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+                    rowItems.forEach { attachment ->
+                        AttachmentGalleryCell(
+                            attachment = attachment,
+                            modifier = Modifier.weight(1f),
+                            onClick = { viewer.show(attachment.toViewerRequest()) }
+                        )
+                    }
+                }
+                Spacer(Modifier.height(Spacing.sm))
+            }
+            if (images.isNotEmpty()) {
+                Row(horizontalArrangement = Arrangement.spacedBy(Spacing.xs)) {
                     GalleryActionButton(
                         text = "全屏",
                         contentColor = MaterialTheme.colorScheme.primary,
@@ -1377,50 +1387,31 @@ private fun ImageGalleryCard(
                     )
                 }
             }
-            Spacer(Modifier.height(Spacing.sm))
-            if (running) {
-                pending.chunked(GALLERY_COLUMNS).forEach { rowItems ->
-                    Row(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
-                        rowItems.forEach { item ->
-                            PendingGalleryCell(
-                                item = item,
-                                onClick = { item.path?.let { viewer.show(markdownViewerRequest(it)) } }
-                            )
-                        }
-                    }
-                    Spacer(Modifier.height(Spacing.sm))
-                }
-            } else {
-                images.chunked(GALLERY_COLUMNS).forEach { rowItems ->
-                    Row(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
-                        rowItems.forEach { attachment ->
-                            AttachmentGalleryCell(
-                                attachment = attachment,
-                                onClick = { viewer.show(attachment.toViewerRequest()) }
-                            )
-                        }
-                    }
-                    Spacer(Modifier.height(Spacing.sm))
-                }
-            }
         }
     }
 }
 
 @Composable
-private fun PendingGalleryCell(item: PendingGalleryImage, onClick: () -> Unit) {
+private fun PendingGalleryCell(item: PendingGalleryImage, modifier: Modifier = Modifier, onClick: () -> Unit) {
     val load = if (item.path != null) rememberContainerThumbnail(item.path) else ThumbnailLoad.Loading
-    GalleryCellContent(name = item.name, load = load, onClick = onClick, onClickLabel = item.name)
+    GalleryCellContent(
+        name = item.name,
+        load = load,
+        onClick = onClick,
+        onClickLabel = item.name,
+        modifier = modifier
+    )
 }
 
 @Composable
-private fun AttachmentGalleryCell(attachment: AgentAttachment, onClick: () -> Unit) {
+private fun AttachmentGalleryCell(attachment: AgentAttachment, modifier: Modifier = Modifier, onClick: () -> Unit) {
     val load = rememberHostThumbnail(attachment.localPath)
     GalleryCellContent(
         name = attachment.fileName.ifBlank { attachment.containerPath.substringAfterLast('/') },
         load = load,
         onClick = onClick,
-        onClickLabel = stringResource(R.string.chat_attachment_preview, attachment.fileName)
+        onClickLabel = stringResource(R.string.chat_attachment_preview, attachment.fileName),
+        modifier = modifier
     )
 }
 
@@ -1429,16 +1420,23 @@ private fun GalleryCellContent(
     name: String,
     load: ThumbnailLoad,
     onClick: () -> Unit,
-    onClickLabel: String
+    onClickLabel: String,
+    modifier: Modifier = Modifier
 ) {
     Box(
-        modifier = Modifier
-            .size(width = GalleryCellWidth, height = GalleryCellHeight)
+        modifier = modifier
+            .height(GalleryCellHeight)
             .clip(RoundedCornerShape(Radius.md))
             .clickable(onClickLabel = onClickLabel, onClick = onClick),
         contentAlignment = Alignment.Center
     ) {
-        ThumbnailContent(load = load, contentDescription = name, modifier = Modifier.fillMaxSize())
+        // 截图的关键信息在上部：顶部对齐裁切，居中会把标题栏裁掉。
+        ThumbnailContent(
+            load = load,
+            contentDescription = name,
+            modifier = Modifier.fillMaxSize(),
+            alignment = Alignment.TopCenter
+        )
         if (load is ThumbnailLoad.Failed) {
             Text(
                 text = stringResource(R.string.common_image_load_failed),
