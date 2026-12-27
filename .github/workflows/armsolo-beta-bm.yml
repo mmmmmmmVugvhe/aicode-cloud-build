@@ -99,6 +99,9 @@ jobs:
       - name: Install BM Python dependency
         run: python3 -m pip install --requirement tools/bm/cloud-requirements.txt
 
+      - name: Test BM input snapshots
+        run: python3 tools/bm/tests/test_android_source_compile_snapshot.py -v
+
       - name: Validate preinstalled Android SDK
         shell: bash
         run: |
@@ -122,6 +125,29 @@ jobs:
       - name: Set up Gradle for independent tests
         if: ${{ !inputs.skip_unit_tests }}
         uses: gradle/actions/setup-gradle@v4
+
+      - name: Cache Robolectric Android jars
+        if: ${{ !inputs.skip_unit_tests }}
+        uses: actions/cache@v4
+        with:
+          path: ~/.m2/repository/org/robolectric
+          key: robolectric-android-jars-v1
+
+      - name: Prefetch Robolectric SDK jar with retries
+        if: ${{ !inputs.skip_unit_tests }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          ver="9-robolectric-4913185-2-i7"
+          base="https://repo.maven.apache.org/maven2/org/robolectric/android-all-instrumented/$ver"
+          dir="$HOME/.m2/repository/org/robolectric/android-all-instrumented/$ver"
+          mkdir -p "$dir"
+          for ext in jar pom; do
+            target="$dir/android-all-instrumented-$ver.$ext"
+            if [[ ! -s "$target" ]]; then
+              curl -fL --retry 5 --retry-all-errors --connect-timeout 20 -o "$target" "$base/android-all-instrumented-$ver.$ext"
+            fi
+          done
 
       - name: Restore BM dependency cache
         uses: actions/cache@v4

@@ -81,10 +81,10 @@ def _input_digest(files: Sequence[Path], dependencies: Sequence[Path], *, comman
 
 def _input_digest_with_snapshot(files: Sequence[Path], dependencies: Sequence[Path], *,
                                 command: Sequence[str],
-                                options: dict[str, object]) -> tuple[str, dict[str, tuple[int, int]]]:
+                                options: dict[str, object]) -> tuple[str, dict[str, tuple[int, int, int]]]:
     digest = hashlib.sha256(json.dumps({"command": list(map(str, command)), "options": options},
                                        sort_keys=True, separators=(",", ":")).encode())
-    snapshot: dict[str, tuple[int, int]] = {}
+    snapshot: dict[str, tuple[int, int, int]] = {}
     buffer = memoryview(bytearray(1024 * 1024))
     for path in sorted(set(files) | set(dependencies)):
         if path.is_dir():
@@ -93,6 +93,8 @@ def _input_digest_with_snapshot(files: Sequence[Path], dependencies: Sequence[Pa
             pending = [(str(path), '')]
             while pending:
                 directory, relative = pending.pop()
+                st = Path(directory).stat()
+                snapshot[directory] = (st.st_size, st.st_mtime_ns, st.st_ctime_ns)
                 children = []
                 for entry in sorted(_entries(directory), key=lambda item: item.name):
                     if entry.is_symlink():
@@ -105,24 +107,24 @@ def _input_digest_with_snapshot(files: Sequence[Path], dependencies: Sequence[Pa
                         file_path = Path(entry.path)
                         st = file_path.stat()
                         _hash_file(digest, file_path, prefix, relative + entry.name, buffer)
-                        snapshot[str(file_path)] = (st.st_size, st.st_mtime_ns)
+                        snapshot[str(file_path)] = (st.st_size, st.st_mtime_ns, st.st_ctime_ns)
                 pending.extend(reversed(children))
         elif path.is_file() and not path.is_symlink():
             st = path.stat()
             _hash_file(digest, path, str(path.parent.resolve()).encode() + b"\0", path.name, buffer)
-            snapshot[str(path)] = (st.st_size, st.st_mtime_ns)
+            snapshot[str(path)] = (st.st_size, st.st_mtime_ns, st.st_ctime_ns)
         else:
             raise SourceCompileError(f"Missing classpath input: {path}")
     return digest.hexdigest(), snapshot
 
 
-def _stat_snapshot_matches(snapshot: dict[str, tuple[int, int]]) -> bool:
+def _stat_snapshot_matches(snapshot: dict[str, tuple[int, int, int]]) -> bool:
     for name, expected in snapshot.items():
         try:
             st = Path(name).stat()
         except OSError:
             return False
-        if (st.st_size, st.st_mtime_ns) != expected:
+        if (st.st_size, st.st_mtime_ns, st.st_ctime_ns) != expected:
             return False
     return True
 
