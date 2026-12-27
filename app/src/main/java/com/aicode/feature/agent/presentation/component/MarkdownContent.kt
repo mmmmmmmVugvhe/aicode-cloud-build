@@ -466,11 +466,14 @@ private fun buildHighlightedText(
     }
 }
 
-// 默认列表库每层把 listIndent * depth 叠加到所有祖先缩进上（总偏移随层数平方增长），且正文列
-// 未占满 Row 剩余宽度，深层列表会把正文挤成 1~2 字宽的竖排。这里按当前层做线性有界缩进，
-// 缩进层级封顶，并让正文列 weight(1f) 始终占满标记右侧的全部宽度。
+// 默认列表库每层 Row 加 padding(start = listIndent * depth) 并在父层正文 Column 内再嵌套子列表，
+// 各层偏移累加为 O(depth²)（如 depth=6 时仅缩进就达 21*listIndent ≈ 882px），加上各层非 weight 的
+// marker 宽度（"• " 约 50px/层）会超过屏幕可用宽，使未设 weight 的正文列宽度塌缩成 1 字竖排。
+// 这里按「目标总缩进 - 父层已施加缩进」只补差值，使总缩进严格封顶为 4 * listIndent（48.dp），
+// 并让正文列 weight(1f) 始终占满 marker 右侧的全部剩余宽度。
 private const val MaxListIndentLevels = 4
 private val LocalSafeListDepth = compositionLocalOf { 0 }
+private val LocalSafeListIndent = compositionLocalOf { 0.dp }
 
 @Composable
 private fun SafeMarkdownList(
@@ -485,7 +488,9 @@ private fun SafeMarkdownList(
     val markdownTypography = LocalMarkdownTypography.current
     val bulletHandler = LocalBulletListHandler.current
     val orderedListHandler = LocalOrderedListHandler.current
-    val listIndent = padding.listIndent * depth.coerceIn(0, MaxListIndentLevels)
+    val parentIndent = LocalSafeListIndent.current
+    val targetIndent = padding.listIndent * depth.coerceIn(0, MaxListIndentLevels)
+    val rowStartIndent = (targetIndent - parentIndent).coerceAtLeast(0.dp)
     val initialListNumber = node.findChildOfType(MarkdownElementTypes.LIST_ITEM)
         ?.getUnescapedTextInNode(content)
         ?.takeWhile(Char::isDigit)
@@ -505,13 +510,16 @@ private fun SafeMarkdownList(
                     UNORDERED_LIST -> child.findChildOfType(LIST_BULLET)
                     else -> null
                 }
-                CompositionLocalProvider(LocalSafeListDepth provides depth + 1) {
+                CompositionLocalProvider(
+                    LocalSafeListDepth provides depth + 1,
+                    LocalSafeListIndent provides parentIndent + rowStartIndent,
+                ) {
                     Row(
                         modifier = Modifier
                             .semantics { isTraversalGroup = true }
                             .fillMaxWidth()
                             .padding(
-                                start = listIndent,
+                                start = rowStartIndent,
                                 top = padding.listItemTop,
                                 bottom = padding.listItemBottom,
                             )
