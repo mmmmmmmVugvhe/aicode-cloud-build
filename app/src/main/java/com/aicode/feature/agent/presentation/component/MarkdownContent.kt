@@ -1,7 +1,10 @@
 package com.aicode.feature.agent.presentation.component
 
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
@@ -13,8 +16,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -26,6 +31,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.isTraversalGroup
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
@@ -39,11 +46,16 @@ import androidx.compose.ui.unit.sp
 import com.aicode.R
 import com.aicode.core.theme.semanticColors
 import com.mikepenz.markdown.compose.MarkdownElement
+import com.mikepenz.markdown.compose.LocalBulletListHandler
 import com.mikepenz.markdown.compose.LocalMarkdownColors
+import com.mikepenz.markdown.compose.LocalMarkdownComponents
 import com.mikepenz.markdown.compose.LocalMarkdownDimens
 import com.mikepenz.markdown.compose.LocalMarkdownPadding
+import com.mikepenz.markdown.compose.LocalMarkdownTypography
+import com.mikepenz.markdown.compose.LocalOrderedListHandler
 import com.mikepenz.markdown.compose.Markdown
 import com.mikepenz.markdown.compose.MarkdownSuccess
+import com.mikepenz.markdown.compose.components.MarkdownComponentModel
 import com.mikepenz.markdown.compose.components.MarkdownComponents
 import com.mikepenz.markdown.compose.components.markdownComponents
 import com.mikepenz.markdown.compose.elements.MarkdownCodeBackground
@@ -60,6 +72,15 @@ import com.mikepenz.markdown.model.markdownDimens
 import com.mikepenz.markdown.model.markdownPadding
 import com.mikepenz.markdown.model.rememberMarkdownState
 import com.mikepenz.markdown.model.State as MarkdownParseState
+import com.mikepenz.markdown.utils.getUnescapedTextInNode
+import org.intellij.markdown.MarkdownElementTypes
+import org.intellij.markdown.MarkdownElementTypes.ORDERED_LIST
+import org.intellij.markdown.MarkdownElementTypes.UNORDERED_LIST
+import org.intellij.markdown.MarkdownTokenTypes.Companion.LIST_BULLET
+import org.intellij.markdown.MarkdownTokenTypes.Companion.LIST_NUMBER
+import org.intellij.markdown.ast.ASTNode
+import org.intellij.markdown.ast.findChildOfType
+import org.intellij.markdown.flavours.gfm.GFMTokenTypes.CHECK_BOX
 import dev.snipme.highlights.Highlights
 import dev.snipme.highlights.model.BoldHighlight
 import dev.snipme.highlights.model.ColorHighlight
@@ -302,6 +323,24 @@ internal fun MarkdownContent(
                         },
                     )
                 },
+                orderedList = { model ->
+                    SafeMarkdownList(
+                        content = model.content,
+                        node = model.node,
+                        depth = LocalSafeListDepth.current,
+                        ordered = true,
+                        style = model.typography.ordered,
+                    )
+                },
+                unorderedList = { model ->
+                    SafeMarkdownList(
+                        content = model.content,
+                        node = model.node,
+                        depth = LocalSafeListDepth.current,
+                        ordered = false,
+                        style = model.typography.bullet,
+                    )
+                },
             )
 
             Markdown(
@@ -423,6 +462,126 @@ private fun buildHighlightedText(
                 is BoldHighlight -> SpanStyle(fontWeight = FontWeight.Bold)
             }
             addStyle(spanStyle, start, end)
+        }
+    }
+}
+
+// 默认列表库每层把 listIndent * depth 叠加到所有祖先缩进上（总偏移随层数平方增长），且正文列
+// 未占满 Row 剩余宽度，深层列表会把正文挤成 1~2 字宽的竖排。这里按当前层做线性有界缩进，
+// 缩进层级封顶，并让正文列 weight(1f) 始终占满标记右侧的全部宽度。
+private const val MaxListIndentLevels = 4
+private val LocalSafeListDepth = compositionLocalOf { 0 }
+
+@Composable
+private fun SafeMarkdownList(
+    content: String,
+    node: ASTNode,
+    depth: Int,
+    ordered: Boolean,
+    style: TextStyle,
+) {
+    val padding = LocalMarkdownPadding.current
+    val markdownComponents = LocalMarkdownComponents.current
+    val markdownTypography = LocalMarkdownTypography.current
+    val bulletHandler = LocalBulletListHandler.current
+    val orderedListHandler = LocalOrderedListHandler.current
+    val listIndent = padding.listIndent * depth.coerceIn(0, MaxListIndentLevels)
+    val initialListNumber = node.findChildOfType(MarkdownElementTypes.LIST_ITEM)
+        ?.getUnescapedTextInNode(content)
+        ?.takeWhile(Char::isDigit)
+        ?.toIntOrNull()
+        ?: 1
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = padding.list, bottom = padding.list)
+    ) {
+        var index = 0
+        node.children.forEach { child ->
+            if (child.type == MarkdownElementTypes.LIST_ITEM) {
+                val listIndicator = when (node.type) {
+                    ORDERED_LIST -> child.findChildOfType(LIST_NUMBER)
+                    UNORDERED_LIST -> child.findChildOfType(LIST_BULLET)
+                    else -> null
+                }
+                CompositionLocalProvider(LocalSafeListDepth provides depth + 1) {
+                    Row(
+                        modifier = Modifier
+                            .semantics { isTraversalGroup = true }
+                            .fillMaxWidth()
+                            .padding(
+                                start = listIndent,
+                                top = padding.listItemTop,
+                                bottom = padding.listItemBottom,
+                            )
+                    ) {
+                        Box {
+                            val checkboxNode = child.children.getOrNull(1)?.takeIf { it.type == CHECK_BOX }
+                            if (checkboxNode != null) {
+                                val model = MarkdownComponentModel(
+                                    content = content,
+                                    node = checkboxNode,
+                                    typography = markdownTypography,
+                                )
+                                markdownComponents.checkbox.invoke(model)
+                            } else if (ordered) {
+                                MarkdownBasicText(
+                                    text = orderedListHandler.transform(
+                                        type = LIST_NUMBER,
+                                        bullet = listIndicator?.getUnescapedTextInNode(content),
+                                        index = index,
+                                        listNumber = initialListNumber,
+                                        depth = depth
+                                    ),
+                                    style = style,
+                                )
+                            } else {
+                                MarkdownBasicText(
+                                    text = bulletHandler.transform(
+                                        type = LIST_BULLET,
+                                        bullet = listIndicator?.getUnescapedTextInNode(content),
+                                        index = index,
+                                        listNumber = initialListNumber,
+                                        depth = depth
+                                    ),
+                                    style = style,
+                                    modifier = Modifier.padding(bottom = padding.listItemBottom)
+                                )
+                            }
+                        }
+
+                        Column(modifier = Modifier.weight(1f)) {
+                            child.children.forEach { nestedChild ->
+                                when (nestedChild.type) {
+                                    ORDERED_LIST, UNORDERED_LIST -> {
+                                        val model = MarkdownComponentModel(
+                                            content = content,
+                                            node = nestedChild,
+                                            typography = markdownTypography,
+                                        )
+                                        if (nestedChild.type == ORDERED_LIST) {
+                                            markdownComponents.orderedList.invoke(model)
+                                        } else {
+                                            markdownComponents.unorderedList.invoke(model)
+                                        }
+                                    }
+
+                                    else -> {
+                                        MarkdownElement(
+                                            node = nestedChild,
+                                            components = markdownComponents,
+                                            content = content,
+                                            includeSpacer = false
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                index++
+            }
         }
     }
 }
