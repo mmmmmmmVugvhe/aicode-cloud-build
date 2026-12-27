@@ -1,5 +1,6 @@
 package com.aicode.feature.agent.domain.tool
 
+import com.aicode.feature.agent.domain.model.AgentMessage
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -86,4 +87,22 @@ private fun diffPreview(data: JsonObject): List<String>? {
         .flatMap { it.split("\n") }
         .map { if (it.length > 240) it.take(240) + "..." else it }
     return lines.take(6)
+}
+
+/**
+ * 真正发往模型的工具结果文本：保留原有精简投影正文不变，仅在开头附加该工具自己的
+ * 开始/结束/耗时行。投影正文保持纯 JSON/纯文本（供 [ReadProjection] 等内部逻辑读取），
+ * 历史轮次用 DB 同一 timestamp 与 durationMillis 还原后逐字节一致，不破坏前缀缓存。
+ */
+fun toolResultTextWithTiming(message: AgentMessage.ToolResultMessage): String {
+    val base = message.modelResult ?: modelToolResultText(message.toolName, message.result) ?: message.result
+    val header = formatToolTimingHeader(message.startedAtMs, message.endedAtMs, message.durationMs)
+    return if (header.isEmpty()) base else "$header\n$base"
+}
+
+internal fun formatToolTimingHeader(startedAtMs: Long, endedAtMs: Long, durationMs: Int): String {
+    if (startedAtMs <= 0L || endedAtMs <= 0L || durationMs < 0) return ""
+    val startIso = java.time.Instant.ofEpochMilli(startedAtMs).toString()
+    val endIso = java.time.Instant.ofEpochMilli(endedAtMs).toString()
+    return "[tool timing] start=$startIso end=$endIso duration=${durationMs}ms"
 }

@@ -16,6 +16,10 @@ interface AgentMessageDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertAll(messages: List<AgentMessageEntity>)
 
+    /** 单工具完成时原地更新其占位行的结果、完成时间戳与耗时，避免重复插入行。 */
+    @Query("UPDATE agent_messages SET content = :content, timestamp = :timestamp, isError = :isError, toolName = :toolName, toolArgs = :toolArgs, durationMillis = :durationMillis WHERE id = :id")
+    suspend fun updateToolResultRow(id: String, content: String, timestamp: Long, isError: Boolean, toolName: String?, toolArgs: String?, durationMillis: Int?): Int
+
     @Query("SELECT * FROM agent_messages WHERE sessionId = :sessionId ORDER BY timestamp ASC")
     fun getMessagesBySession(sessionId: String): Flow<List<AgentMessageEntity>>
 

@@ -42,7 +42,11 @@ sealed class AgentMessage {
         /** 仅喂模型的精简结果文本；null 时回退用 [result]。UI 与持久化仍用 result。 */
         val modelResult: String? = null,
         val messageId: String = "tool_$id",
-        val durationMs: Int = 0
+        val durationMs: Int = 0,
+        /** 单工具真实开始墙钟毫秒（非本批统一时刻）；0 表示旧数据未记录。 */
+        val startedAtMs: Long = 0L,
+        /** 单工具真实完成墙钟毫秒；持久化到 DB 的 timestamp 列，DB 回放时按 endedAtMs - durationMs 还原。 */
+        val endedAtMs: Long = 0L
     ) : AgentMessage()
 }
 

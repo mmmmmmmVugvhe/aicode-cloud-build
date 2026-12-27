@@ -225,7 +225,9 @@ class StatefulAgentWorkflow @Inject constructor(
         /** 仅 sendFile 等展示型工具：随结果附带的文件卡片元数据，供 UI 渲染，不回放进模型上下文。 */
         val attachments: List<AgentAttachment> = emptyList(),
         val images: List<AgentImage> = emptyList(),
-        val durationMs: Int = 0
+        val durationMs: Int = 0,
+        val startedAtMs: Long = 0L,
+        val endedAtMs: Long = 0L
     )
 
     /** 需要在外部环境中执行的副作用 (SideEffect) */
@@ -495,7 +497,9 @@ class StatefulAgentWorkflow @Inject constructor(
                             images = batchResult.images,
                             modelResult = if (batchResult.toolName == "readFile") reads.project(batchResult.result)
                                 else modelToolResultText(batchResult.toolName, batchResult.result),
-                            durationMs = batchResult.durationMs
+                            durationMs = batchResult.durationMs,
+                            startedAtMs = batchResult.startedAtMs,
+                            endedAtMs = batchResult.endedAtMs
                         )
                     )
                 }
@@ -1211,7 +1215,7 @@ class StatefulAgentWorkflow @Inject constructor(
         sendEvent: suspend (AgentEvent) -> Unit
     ): Pair<AgentContext, List<ToolBatchResult>> {
         var currentContext = context
-        val toolStartedAt = ConcurrentHashMap<String, Long>()
+        val modeLock = Mutex()
         toolCalls.forEach { toolCall ->
             if (toolCall.id !in delegations && (toolCall.name == "editFile" || toolCall.name == "writeFile")) {
                 (toolCall.arguments["path"] as? JsonPrimitive)?.contentOrNull?.let { path ->
@@ -1224,123 +1228,135 @@ class StatefulAgentWorkflow @Inject constructor(
             }
         }
 
-        val runResults = if (toolCalls.isEmpty()) {
+        val runResults: List<ToolBatchResult> = if (toolCalls.isEmpty()) {
             emptyList()
         } else {
             coroutineScope {
                 val pathLocks = ConcurrentHashMap<String, Mutex>()
                 toolCalls.map { toolCall ->
                     async {
-                        toolStartedAt[toolCall.id] = SystemClock.elapsedRealtime()
-                        pluginHookDispatcher.dispatchToolStarted(
-                            sessionId = hookSessionId,
-                            runId = hookRunId,
-                            callId = toolCall.id,
-                            toolName = toolCall.name,
-                            mode = currentContext.mode.name,
-                            scope = hookScope,
-                            agentName = hookAgentName
-                        )
-                        val run: suspend () -> ToolRunResult = {
-                            val delegation = delegations[toolCall.id]
-                            val tool = toolRegistry.getTool(toolCall.name)
-                            val denial = tool?.let { teamRuntime?.denial(it, toolCall.arguments, currentContext) }
-                                ?: if (toolCall.name != "team" && toolCalls.any { it.name == "team" && it.arguments["action"]?.jsonPrimitive?.contentOrNull != "read" }) "Run team control separately from other tools" else null
-                            if (denial != null) {
-                                ToolRunResult(ToolResult.Error(denial, "TEAM_BOUNDARY_DENIED").toTransportString(), true)
-                            } else if (delegation != null) {
-                                runToolDelegate(delegation, hookRunId, toolCall, sendEvent)
-                            } else if (tool is StreamingAgentTool) {
-                                runToolStream(tool, toolCall, currentContext, sendEvent)
-                            } else {
-                                runToolSync(tool, toolCall, currentContext, readChars, search)
+                        // 同路径串行等锁在计时之外，单工具耗时只统计真正开始执行到执行完成的区间。
+                        val execBlock: suspend () -> ToolBatchResult = {
+                            val startedElapsed = SystemClock.elapsedRealtime()
+                            val startedAtWallMs = System.currentTimeMillis()
+                            val ctxAtStart = modeLock.withLock { currentContext }
+                            pluginHookDispatcher.dispatchToolStarted(
+                                sessionId = hookSessionId,
+                                runId = hookRunId,
+                                callId = toolCall.id,
+                                toolName = toolCall.name,
+                                mode = ctxAtStart.mode.name,
+                                scope = hookScope,
+                                agentName = hookAgentName
+                            )
+                            val run: suspend () -> ToolRunResult = {
+                                val delegation = delegations[toolCall.id]
+                                val tool = toolRegistry.getTool(toolCall.name)
+                                val denial = tool?.let { teamRuntime?.denial(it, toolCall.arguments, ctxAtStart) }
+                                    ?: if (toolCall.name != "team" && toolCalls.any { it.name == "team" && it.arguments["action"]?.jsonPrimitive?.contentOrNull != "read" }) "Run team control separately from other tools" else null
+                                if (denial != null) {
+                                    ToolRunResult(ToolResult.Error(denial, "TEAM_BOUNDARY_DENIED").toTransportString(), true)
+                                } else if (delegation != null) {
+                                    runToolDelegate(delegation, hookRunId, toolCall, sendEvent)
+                                } else if (tool is StreamingAgentTool) {
+                                    runToolStream(tool, toolCall, ctxAtStart, sendEvent)
+                                } else {
+                                    runToolSync(tool, toolCall, ctxAtStart, readChars, search)
+                                }
                             }
+                            val runResult = run()
+                            val durationMs = (SystemClock.elapsedRealtime() - startedElapsed).toInt()
+                            var rawResult = runResult.raw
+                            var isError = runResult.isError
+
+                            val (newContext, updated) = modeLock.withLock {
+                                checkAndUpdateMode(toolCall, isError, currentContext)
+                            }
+                            if (updated) {
+                                val reason = (toolCall.arguments["reason"] as? JsonPrimitive)?.content?.trim()
+                                    ?: toolCall.arguments["reason"]?.toString()?.replace("\"", "")?.trim()
+                                    ?: ""
+                                sendEvent(AgentEvent.ModeChanged(newContext.mode, reason))
+
+                                val prevMode = modeLock.withLock { currentContext.mode }
+                                if (prevMode == AgentMode.PLAN && newContext.mode != AgentMode.PLAN) {
+                                    val choice = planApprovalManager.awaitApproval(reason, ctxAtStart.sessionId)
+                                    if (choice == PlanApprovalChoice.APPROVE) {
+                                        modeLock.withLock { currentContext = newContext }
+                                        rawResult = appendPlanModeNotice(rawResult, buildModeSwitchNotice(newContext.mode))
+                                    } else {
+                                        modeLock.withLock { currentContext = currentContext.withMode(AgentMode.PLAN) }
+                                        rawResult = ToolResult.Error(
+                                            appContext.getString(R.string.plan_mode_refinement_requested),
+                                            "MODE_SWITCH_REJECTED"
+                                        ).toTransportString()
+                                        isError = true
+                                    }
+                                } else {
+                                    modeLock.withLock { currentContext = newContext }
+                                    rawResult = appendPlanModeNotice(rawResult, buildModeSwitchNotice(newContext.mode))
+                                }
+                            }
+                            if (!isError && hookSessionId != null) {
+                                val transform = pluginHookDispatcher.afterToolCall(
+                                    sessionId = hookSessionId,
+                                    runId = hookRunId,
+                                    callId = toolCall.id,
+                                    toolName = toolCall.name,
+                                    mode = modeLock.withLock { currentContext.mode.name },
+                                    scope = hookScope,
+                                    agentName = hookAgentName,
+                                    data = { toolResultSuccessData(rawResult) }
+                                )
+                                transform.data?.let { rawResult = replaceToolResultData(rawResult, it) }
+                            }
+                            val endedAtWallMs = System.currentTimeMillis()
+                            pluginHookDispatcher.dispatchToolFinished(
+                                sessionId = hookSessionId,
+                                runId = hookRunId,
+                                callId = toolCall.id,
+                                toolName = toolCall.name,
+                                mode = modeLock.withLock { currentContext.mode.name },
+                                scope = hookScope,
+                                agentName = hookAgentName,
+                                status = if (isError) "error" else "success",
+                                durationMs = durationMs
+                            )
+                            // 单工具一完成立即下发 ToolCallFinished：UI 即时可见，落库写回各自的结束时间戳与真实耗时。
+                            sendEvent(
+                                AgentEvent.ToolCallFinished(
+                                    toolCall.id,
+                                    toolCall.name,
+                                    rawResult,
+                                    isError,
+                                    attachments = runResult.attachments,
+                                    durationMillis = durationMs,
+                                    startedAtMs = startedAtWallMs,
+                                    endedAtMs = endedAtWallMs
+                                )
+                            )
+                            ToolBatchResult(
+                                id = toolCall.id,
+                                toolName = toolCall.name,
+                                result = rawResult,
+                                isError = isError,
+                                attachments = runResult.attachments,
+                                images = runResult.images,
+                                durationMs = durationMs,
+                                startedAtMs = startedAtWallMs,
+                                endedAtMs = endedAtWallMs
+                            )
                         }
-                        // Same-path calls must remain serial; calls for different paths can still run concurrently.
                         val path = (toolCall.arguments["path"] as? JsonPrimitive)?.contentOrNull
-                        if (path.isNullOrBlank()) run()
-                        else pathLocks.computeIfAbsent(path) { Mutex() }.withLock { run() }
+                        if (path.isNullOrBlank()) execBlock()
+                        else pathLocks.computeIfAbsent(path) { Mutex() }.withLock { execBlock() }
                     }
                 }.awaitAll()
             }
         }
 
-        val batchResults = mutableListOf<ToolBatchResult>()
-        toolCalls.forEachIndexed { index, toolCall ->
-            delegations.remove(toolCall.id)
-            val runResult = runResults.getOrNull(index)
-                ?: ToolRunResult(ToolResult.Error("工具未执行", "TOOL_NOT_EXECUTED").toTransportString(), true)
-            var rawResult = runResult.raw
-            var isError = runResult.isError
-            val (newContext, updated) = checkAndUpdateMode(toolCall, isError, currentContext)
-            if (updated) {
-                val reason = (toolCall.arguments["reason"] as? JsonPrimitive)?.content?.trim()
-                    ?: toolCall.arguments["reason"]?.toString()?.replace("\"", "")?.trim()
-                    ?: ""
-                sendEvent(AgentEvent.ModeChanged(newContext.mode, reason))
-
-                if (currentContext.mode == AgentMode.PLAN && newContext.mode != AgentMode.PLAN) {
-                    val choice = planApprovalManager.awaitApproval(reason, currentContext.sessionId)
-                    if (choice == PlanApprovalChoice.APPROVE) {
-                        currentContext = newContext
-                        rawResult = appendPlanModeNotice(rawResult, buildModeSwitchNotice(newContext.mode))
-                    } else {
-                        currentContext = currentContext.withMode(AgentMode.PLAN)
-                        rawResult = ToolResult.Error(
-                            appContext.getString(R.string.plan_mode_refinement_requested),
-                            "MODE_SWITCH_REJECTED"
-                        ).toTransportString()
-                        isError = true
-                    }
-                } else {
-                    currentContext = newContext
-                    rawResult = appendPlanModeNotice(rawResult, buildModeSwitchNotice(newContext.mode))
-                }
-            }
-            if (!isError && hookSessionId != null) {
-                val transform = pluginHookDispatcher.afterToolCall(
-                    sessionId = hookSessionId,
-                    runId = hookRunId,
-                    callId = toolCall.id,
-                    toolName = toolCall.name,
-                    mode = currentContext.mode.name,
-                    scope = hookScope,
-                    agentName = hookAgentName,
-                    data = { toolResultSuccessData(rawResult) }
-                )
-                transform.data?.let { rawResult = replaceToolResultData(rawResult, it) }
-            }
-            val durationMs = toolStartedAt[toolCall.id]?.let {
-                (SystemClock.elapsedRealtime() - it).toInt()
-            } ?: 0
-            batchResults.add(
-                ToolBatchResult(
-                    id = toolCall.id,
-                    toolName = toolCall.name,
-                    result = rawResult,
-                    isError = isError,
-                    attachments = runResult.attachments,
-                    images = runResult.images,
-                    durationMs = durationMs
-                )
-            )
-        }
-
-        batchResults.forEach { result ->
-            val startedAt = toolStartedAt.remove(result.id)
-            val duration = startedAt?.let { (SystemClock.elapsedRealtime() - it).toInt() } ?: 0
-            pluginHookDispatcher.dispatchToolFinished(
-                sessionId = hookSessionId,
-                runId = hookRunId,
-                callId = result.id,
-                toolName = result.toolName,
-                mode = currentContext.mode.name,
-                scope = hookScope,
-                agentName = hookAgentName,
-                status = if (result.isError) "error" else "success",
-                durationMs = duration
-            )
-        }
+        toolCalls.forEach { delegations.remove(it.id) }
+        val batchResults = runResults.toMutableList()
 
         val notifySessionId = currentContext.sessionId
         val notifications = if (notifySessionId != null && batchResults.isNotEmpty()) {
@@ -1370,20 +1386,24 @@ class StatefulAgentWorkflow @Inject constructor(
             )
         }
 
-        batchResults.forEach { result ->
-            sendEvent(
-                AgentEvent.ToolCallFinished(
-                    result.id,
-                    result.toolName,
-                    result.result,
-                    result.isError,
-                    attachments = result.attachments,
-                    durationMillis = result.durationMs
-                )
-            )
-        }
         if (notifySessionId != null && notifications.isNotEmpty()) {
             agentNotificationCenter.ack(notifySessionId, notifications.map { it.seq })
+            val lastIdx = batchResults.lastIndex
+            if (lastIdx >= 0 && batchResults[lastIdx].result != runResults[lastIdx].result) {
+                val last = batchResults[lastIdx]
+                sendEvent(
+                    AgentEvent.ToolCallFinished(
+                        last.id,
+                        last.toolName,
+                        last.result,
+                        last.isError,
+                        attachments = last.attachments,
+                        durationMillis = last.durationMs,
+                        startedAtMs = last.startedAtMs,
+                        endedAtMs = last.endedAtMs
+                    )
+                )
+            }
         }
         return currentContext to batchResults
     }

@@ -15,7 +15,7 @@ import com.aicode.feature.agent.domain.model.ReasoningPlan
 import com.aicode.feature.agent.domain.model.ReasoningWire
 import com.aicode.feature.agent.domain.tool.AgentTool
 import com.aicode.feature.agent.domain.tool.ToolCall
-import com.aicode.feature.agent.domain.tool.modelToolResultText
+import com.aicode.feature.agent.domain.tool.toolResultTextWithTiming
 import com.google.gson.JsonParser
 import javax.inject.Inject
 import kotlin.coroutines.coroutineContext
@@ -1010,9 +1010,7 @@ class OpenAIAdapter @Inject constructor(
                 }
                 is AgentMessage.ToolResultMessage -> {
                     // 文件类工具喂模型用精简投影文本（减少完整 diff 回传的 token），UI/持久化仍走完整 result。
-                    val modelText = message.modelResult
-                        ?: modelToolResultText(message.toolName, message.result)
-                        ?: message.result
+                    val modelText = message.toolResultTextWithTiming()
                     val content: Any = if (message.images.isNotEmpty()) {
                         val parts = mutableListOf<Map<String, Any>>()
                         if (modelText.isNotBlank()) {

@@ -64,7 +64,6 @@ import com.mikepenz.markdown.compose.elements.MarkdownCodeFence
 import com.mikepenz.markdown.compose.elements.MarkdownTable
 import com.mikepenz.markdown.compose.elements.MarkdownTableHeader
 import com.mikepenz.markdown.compose.elements.MarkdownTableRow
-import com.mikepenz.markdown.compose.elements.material.MarkdownBasicText
 import com.mikepenz.markdown.m3.markdownColor
 import com.mikepenz.markdown.m3.markdownTypography
 import com.mikepenz.markdown.model.markdownAnimations
@@ -534,7 +533,7 @@ private fun SafeMarkdownList(
                                 )
                                 markdownComponents.checkbox.invoke(model)
                             } else if (ordered) {
-                                MarkdownBasicText(
+                                Text(
                                     text = orderedListHandler.transform(
                                         type = LIST_NUMBER,
                                         bullet = listIndicator?.getUnescapedTextInNode(content),
@@ -545,7 +544,7 @@ private fun SafeMarkdownList(
                                     style = style,
                                 )
                             } else {
-                                MarkdownBasicText(
+                                Text(
                                     text = bulletHandler.transform(
                                         type = LIST_BULLET,
                                         bullet = listIndicator?.getUnescapedTextInNode(content),

@@ -6,7 +6,7 @@ import com.aicode.feature.agent.domain.model.AgentImage
 import com.aicode.feature.agent.domain.model.AgentMessage
 import com.aicode.feature.agent.domain.tool.AgentTool
 import com.aicode.feature.agent.domain.tool.ToolCall
-import com.aicode.feature.agent.domain.tool.modelToolResultText
+import com.aicode.feature.agent.domain.tool.toolResultTextWithTiming
 import com.google.gson.JsonArray
 import com.google.gson.JsonElement
 import com.google.gson.JsonObject
@@ -144,9 +144,7 @@ private fun AgentMessage.UserMessage.toInteractionContent(): List<Map<String, An
  */
 private fun AgentMessage.ToolResultMessage.toInteractionResult(): Any {
     // 文件类工具喂模型用精简投影文本，UI/持久化仍走完整 result。
-    val modelText = modelResult
-        ?: modelToolResultText(toolName, result)
-        ?: result
+    val modelText = this.toolResultTextWithTiming()
     return if (modelText.isBlank()) {
         listOf(textContent(modelText))
     } else {

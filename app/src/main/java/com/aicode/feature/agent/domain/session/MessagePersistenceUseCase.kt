@@ -104,6 +104,11 @@ class MessagePersistenceUseCase @Inject constructor(
         return ts
     }
 
+    @Synchronized
+    fun bumpTimestampTo(value: Long) {
+        if (value > lastTimestamp) lastTimestamp = value
+    }
+
     suspend fun persist(
         sessionId: String,
         role: MessageRole,
@@ -193,35 +198,57 @@ class MessagePersistenceUseCase @Inject constructor(
         outputTokens: Int = 0,
         cachedInputTokens: Int = 0,
         ttfbMillis: Int? = null,
-        durationMillis: Int? = null
+        durationMillis: Int? = null,
+        explicitTimestamp: Long? = null
     ): Job {
         // 时间戳在这里同步取：与同步 persist 共用同一条单调序列，混用时也不会乱序。
-        val timestamp = nextTimestamp()
+        // 传了 explicitTimestamp（单工具真实完成时间）时优先原地更新该工具的占位行，不重复插行。
+        val reqTs = explicitTimestamp
+        val hasExplicit = reqTs != null && reqTs > 0L
+        val timestamp: Long = if (hasExplicit) {
+            bumpTimestampTo(reqTs)
+            reqTs
+        } else {
+            nextTimestamp()
+        }
         val job = writeQueue.launch(start = CoroutineStart.LAZY) {
             try {
-                agentMessageDao.insert(
-                    AgentMessageEntity(
+                val updatedRows = if (hasExplicit) {
+                    agentMessageDao.updateToolResultRow(
                         id = id,
-                        sessionId = sessionId,
-                        role = role.name,
                         content = sanitizeContent(content),
                         timestamp = timestamp,
-                        toolCallsJson = if (toolCalls.isNotEmpty()) capBytes(json.encodeToString(toolCalls), MAX_SNAPSHOT_BYTES) else null,
-                        toolCallId = toolCallId,
+                        isError = isError,
                         toolName = toolName,
                         toolArgs = toolArgs?.let { capBytes(it, MAX_TOOL_ARGS_BYTES) },
-                        isError = isError,
-                        reasoning = reasoning?.let { sanitizeContent(it) },
-                        signature = signature?.let { capBytes(it, MAX_SNAPSHOT_BYTES) },
-                        thinkingBlocksJson = thinkingBlocksJson?.let { capBytes(it, MAX_SNAPSHOT_BYTES) },
-                        attachmentsJson = if (attachments.isNotEmpty()) capBytes(json.encodeToString(attachments), MAX_ATTACHMENTS_BYTES) else null,
-                        inputTokens = inputTokens,
-                        outputTokens = outputTokens,
-                        cachedInputTokens = cachedInputTokens,
-                        ttfbMillis = ttfbMillis,
                         durationMillis = durationMillis
                     )
-                )
+                } else 0
+                if (updatedRows == 0) {
+                    agentMessageDao.insert(
+                        AgentMessageEntity(
+                            id = id,
+                            sessionId = sessionId,
+                            role = role.name,
+                            content = sanitizeContent(content),
+                            timestamp = timestamp,
+                            toolCallsJson = if (toolCalls.isNotEmpty()) capBytes(json.encodeToString(toolCalls), MAX_SNAPSHOT_BYTES) else null,
+                            toolCallId = toolCallId,
+                            toolName = toolName,
+                            toolArgs = toolArgs?.let { capBytes(it, MAX_TOOL_ARGS_BYTES) },
+                            isError = isError,
+                            reasoning = reasoning?.let { sanitizeContent(it) },
+                            signature = signature?.let { capBytes(it, MAX_SNAPSHOT_BYTES) },
+                            thinkingBlocksJson = thinkingBlocksJson?.let { capBytes(it, MAX_SNAPSHOT_BYTES) },
+                            attachmentsJson = if (attachments.isNotEmpty()) capBytes(json.encodeToString(attachments), MAX_ATTACHMENTS_BYTES) else null,
+                            inputTokens = inputTokens,
+                            outputTokens = outputTokens,
+                            cachedInputTokens = cachedInputTokens,
+                            ttfbMillis = ttfbMillis,
+                            durationMillis = durationMillis
+                        )
+                    )
+                }
                 // 写库提交后、Job 完成前同步递增版本号并清缓存：awaitQueued 返回时 dbVersion 必已反映本次写入，
                 // 不依赖 Room InvalidationTracker 异步回调时机。
                 invalidateHistory(sessionId)
@@ -466,13 +493,16 @@ class MessagePersistenceUseCase @Inject constructor(
                 MessageRole.TOOL -> {
                     val tcId = e.toolCallId
                     if (tcId != null && tcId in validIds) {
+                        val dur = e.durationMillis
                         result.add(
                             AgentMessage.ToolResultMessage(
                                 id = tcId,
                                 messageId = e.id,
                                 toolName = e.toolName ?: "unknown",
                                 result = e.content,
-                                durationMs = e.durationMillis ?: 0
+                                durationMs = dur ?: 0,
+                                startedAtMs = if (dur != null) e.timestamp - dur else 0L,
+                                endedAtMs = if (dur != null) e.timestamp else 0L
                             )
                         )
                     }

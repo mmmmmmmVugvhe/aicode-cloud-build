@@ -1,5 +1,7 @@
 package com.aicode.feature.agent.domain.tool
 
+import com.aicode.feature.agent.domain.model.AgentMessage
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -74,5 +76,52 @@ class ModelProjectionTest {
     @Test
     fun nonFileToolIsNotProjected() {
         assertNull(modelToolResultText("readFile", editFileResult))
+    }
+
+    @Test
+    fun timingHeaderPrependedWithoutPollutingModelResultProjection() {
+        val msg = AgentMessage.ToolResultMessage(
+            id = "call_1",
+            toolName = "editFile",
+            result = editFileResult,
+            modelResult = modelToolResultText("editFile", editFileResult),
+            durationMs = 420,
+            startedAtMs = 1766827200000L,
+            endedAtMs = 1766827200420L
+        )
+        val sent = toolResultTextWithTiming(msg)
+        assertTrue(sent.startsWith("[tool timing] start=2025-12-27T08:00:00.000Z end=2025-12-27T08:00:00.420Z duration=420ms\n"))
+        // 内部投影字段本身保持纯文本，ReadProjection/缓存逻辑不受影响
+        assertTrue(msg.modelResult!!.startsWith("Edited file successfully:"))
+    }
+
+    @Test
+    fun timingHeaderIsIdenticalAcrossMemoryAndDbRebuild() {
+        val endedAtMs = 1766827200420L
+        val durationMs = 333
+        val inMemory = AgentMessage.ToolResultMessage(
+            id = "call_2",
+            toolName = "Bash",
+            result = "ok",
+            durationMs = durationMs,
+            startedAtMs = endedAtMs - durationMs,
+            endedAtMs = endedAtMs
+        )
+        // 模拟 DB 落库 timestamp=endedAtMs、durationMillis=durationMs 后回放重建
+        val rebuiltFromDb = AgentMessage.ToolResultMessage(
+            id = "call_2",
+            toolName = "Bash",
+            result = "ok",
+            durationMs = durationMs,
+            startedAtMs = endedAtMs - durationMs,
+            endedAtMs = endedAtMs
+        )
+        assertEquals(toolResultTextWithTiming(inMemory), toolResultTextWithTiming(rebuiltFromDb))
+    }
+
+    @Test
+    fun legacyResultWithoutTimestampsOmitsHeader() {
+        val msg = AgentMessage.ToolResultMessage(id = "call_3", toolName = "Bash", result = "raw output")
+        assertEquals("raw output", toolResultTextWithTiming(msg))
     }
 }

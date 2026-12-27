@@ -2204,7 +2204,8 @@ class AgentRunManager @Inject constructor(
                             toolArgs = toolArgs,
                             isError = event.isError,
                             attachments = event.attachments,
-                            durationMillis = event.durationMillis
+                            durationMillis = event.durationMillis,
+                            explicitTimestamp = event.endedAtMs.takeIf { it > 0L }
                         )
                         event.persisted?.let { deferred ->
                             persistJob.invokeOnCompletion { deferred.complete(Unit) }
